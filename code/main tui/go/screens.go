@@ -1024,39 +1024,13 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.confirm.Message = m.pendingMsg
 			return m, nil
 		}
-		var lines []string
-		canDownload := false
-		page := ""
-		for _, a := range msg.items {
-			lines = append(lines, a.Name+" → "+a.Path)
-			if a.URL != "" {
-				canDownload = true
-			}
-			if a.Page != "" {
-				page = a.Page
-			}
-		}
-		if len(lines) == 0 {
+		if len(msg.items) == 0 {
 			m.pendingMsg = "No missing archive detected for " + msg.key + "."
 			m.confirm.Message = m.pendingMsg
 			return m, nil
 		}
-		verb := "Archive"
-		if len(lines) > 1 {
-			verb = "Archives"
-		}
-		m.pendingMsg = verb + " required for " + msg.key + "\n\n"
-		if canDownload && page != "" {
-			m.pendingMsg += "Choose Download to automatically download the archives into " +
-				lines[0][strings.Index(lines[0], "→")+2:] + ",\n" +
-				"or Open download page to access the vendor site."
-		} else if canDownload {
-			m.pendingMsg += "Choose Download to automatically download the archives into " +
-				lines[0][strings.Index(lines[0], "→")+2:] + "."
-		} else {
-			m.pendingMsg += "Choose Open download page to access the vendor site, " +
-				"then place the archives in ~/Downloads so mosquitomarchy can read them."
-		}
+		message, canDownload, page := assetPromptMessage(msg.key, msg.items)
+		m.pendingMsg = message
 		m.confirm = tuikit.NewConfirm(m.pendingMsg, "Cancel", "Download")
 		if page != "" {
 			m.confirm = m.confirm.WithExtra("Open download page", "o")

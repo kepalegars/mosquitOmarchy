@@ -918,6 +918,50 @@ type AssetMissing struct {
 	Path string `json:"path"`
 	URL  string `json:"url"`
 	Page string `json:"page"`
+	// Hint is the version requirement (or "any version") for this archive.
+	Hint string `json:"hint"`
+}
+
+// assetPromptMessage renders the short confirm body from the backend's current
+// missing list. It is rebuilt on every Enter, so an archive that has since
+// landed disappears from the text without any watcher in the prompt.
+func assetPromptMessage(key string, items []AssetMissing) (string, bool, string) {
+	title := "Missing archive"
+	if len(items) > 1 {
+		title = "Missing archives"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s for %s:\n\n", title, key)
+	for _, a := range items {
+		b.WriteString("• " + a.Name)
+		if a.Hint != "" {
+			b.WriteString(" — " + a.Hint)
+		}
+		b.WriteString("\n")
+	}
+	canDownload, page := false, ""
+	for _, a := range items {
+		if a.URL != "" {
+			canDownload = true
+		}
+		if a.Page != "" {
+			page = a.Page
+		}
+	}
+	them := "it"
+	if len(items) > 1 {
+		them = "them"
+	}
+	b.WriteString("\n")
+	if canDownload {
+		fmt.Fprintf(&b, "Download fetches %s into %s.", them, filepath.Dir(items[0].Path))
+		if page != "" {
+			b.WriteString("\nOpen download page uses the vendor site instead.")
+		}
+	} else {
+		b.WriteString("Open download page takes you to the vendor site; drop the archive in ~/Downloads and mosquitomarchy will file it away.")
+	}
+	return b.String(), canDownload, page
 }
 
 type assetMissingMsg struct {

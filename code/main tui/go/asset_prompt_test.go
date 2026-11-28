@@ -178,3 +178,46 @@ func TestLearnAssetsWatchesPresentRow(t *testing.T) {
 		t.Fatalf("note not learned: %q", m.asset.notes["k"])
 	}
 }
+
+// The prompt lists every still-missing archive with its version requirement,
+// and re-entering it after one lands shows only the remaining one.
+func TestAssetPromptListsMissingWithVersions(t *testing.T) {
+	state := func() model {
+		m := initialModel()
+		m.push(scrConfirm)
+		m.pendingAction = "download-assets-prompt"
+		m.pendingArgs = []string{"ableton-native"}
+		m.pendingMsg = "Checking required archives…"
+		m.confirm = tuikit.NewConfirm(m.pendingMsg, "Cancel", "Download")
+		return m
+	}
+	both := []AssetMissing{
+		{
+			Name: "Push3-RecoveryImage-2.4.7.zip", Path: "/apps/ableton/Push3-RecoveryImage-2.4.7.zip",
+			URL: "https://cdn.example/push", Hint: "Push 3 recovery image 2.4.7 — exact version",
+		},
+		{
+			Name: "ableton_live_suite_12.4.7_64.zip", Path: "/apps/ableton/ableton_live_suite_12.4.7_64.zip",
+			URL: "https://cdn.example/suite", Hint: "Live Suite 12.4.7 — exact version",
+		},
+	}
+	m, _ := state().update(assetMissingMsg{key: "ableton-native", items: both})
+	for _, want := range []string{
+		"Missing archives for ableton-native",
+		"Push3-RecoveryImage-2.4.7.zip", "Push 3 recovery image 2.4.7 — exact version",
+		"ableton_live_suite_12.4.7_64.zip", "Live Suite 12.4.7 — exact version",
+		"/apps/ableton",
+	} {
+		if !strings.Contains(m.pendingMsg, want) {
+			t.Errorf("prompt missing %q: %q", want, m.pendingMsg)
+		}
+	}
+
+	m, _ = state().update(assetMissingMsg{key: "ableton-native", items: both[1:]})
+	if !strings.Contains(m.pendingMsg, "Missing archive for ableton-native") {
+		t.Fatalf("one remaining archive not singular: %q", m.pendingMsg)
+	}
+	if strings.Contains(m.pendingMsg, "Push3") {
+		t.Fatalf("prompt still lists the landed archive: %q", m.pendingMsg)
+	}
+}

@@ -2012,6 +2012,23 @@ _manual_asset_spec(){ # appkey -> "expected-file|url" (empty: no manual file)
     *)         printf '' ;;
   esac
 }
+# What the prompt says about the version of a missing archive. One place so
+# the row note and the download prompt cannot disagree about what is required.
+_asset_hint(){ # key filename -> version sentence
+  case $1 in
+    ableton-native)
+      case $2 in
+        Push3*) printf '%s' 'Push 3 recovery image 2.4.7 — exact version' ;;
+        *)      printf '%s' 'Live Suite 12.4.7 — exact version' ;;
+      esac ;;
+    ableton-wires|ableton-wires-x11) printf '%s' 'any Live edition — no particular version required' ;;
+    bitwig)          printf '%s' 'Bitwig 6.1 — the version this module pins' ;;
+    guitarpro)       printf '%s' 'Guitar Pro 8 only' ;;
+    davinci|davinci-resolve) printf '%s' 'Studio or free — any version' ;;
+    spektrafilm)     printf '%s' 'any version' ;;
+  esac
+}
+
 _manual_asset_present(){ # appkey -> 0 if a complete installer file exists
   # A partial download in ~/Downloads must not open the gate: the same
   # completeness check the watcher uses decides, and a file in the module
@@ -3631,9 +3648,9 @@ _dl_notify_all_done(){
 # One row per archive still missing for a module key, with the direct URL when
 # mosquitomarchy can fetch it and the page URL when the user must download it.
 cmd_asset_missing(){
-  local key="${1:-}" name url page expected dl dir downloadable
-  dl="$(command -v xdg-user-dir >/dev/null 2>&1 && xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"
-  dir="$APPS_DIR/ableton"
+  local key="${1:-}" name url page expected dl dir hint
+  dl="$(_asset_dl)"
+  dir="$APPS_DIR/$(_asset_dir "$key")"
   page="$(_manual_asset_spec "$key")"; page="${page#*|}"
   printf '['
   local first=1
@@ -3642,13 +3659,17 @@ cmd_asset_missing(){
     [[ -f "$dir/$name" || -f "$dl/$name" ]] && continue
     ((first)) || printf ','
     first=0
-    printf '{"name":%s,"path":%s,"url":%s,"page":%s}' \
-      "$(json_str "$name")" "$(json_str "$dir/$name")" "$(json_str "$url")" "$(json_str "$page")"
+    hint="$(_asset_hint "$key" "$name")"
+    printf '{"name":%s,"path":%s,"url":%s,"page":%s,"hint":%s}' \
+      "$(json_str "$name")" "$(json_str "$dir/$name")" "$(json_str "$url")" \
+      "$(json_str "$page")" "$(json_str "$hint")"
   done < <(_asset_urls "$key")
   if ((first)) && [[ -n $page ]] && ! _manual_asset_present "$key"; then
     expected="$(_manual_asset_spec "$key")"; expected="${expected%%|*}"
-    printf '{"name":%s,"path":%s,"url":%s,"page":%s}' \
-      "$(json_str "$expected")" "$(json_str "$dir/")" '""' "$(json_str "$page")"
+    hint="$(_asset_hint "$key" "$expected")"
+    printf '{"name":%s,"path":%s,"url":%s,"page":%s,"hint":%s}' \
+      "$(json_str "$expected")" "$(json_str "$dir")" '""' "$(json_str "$page")" \
+      "$(json_str "$hint")"
   fi
   printf ']\n'
 }
