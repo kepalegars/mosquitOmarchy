@@ -140,6 +140,12 @@ inhibit_alive() {
   pgrep -f "[s]ystemd-inhibit --what=handle-lid-switch:sleep" >/dev/null
 }
 
+# The --monitor loop starts with the session and, unlike the inhibitor,
+# survives a suspend/resume. Lid closed + external monitor plugged + lid
+# opened is exactly that cycle: the inhibitor can be gone while the session
+# is still being watched, so it must not read as a reboot.
+monitor_alive() { pgrep -f "[m]ega-caffeine --monitor" >/dev/null; }
+
 # A reboot (or a kill) leaves state=on with no inhibitor behind: the coffee
 # icon stayed red and the menu entry stayed ticked, so the machine looked
 # like it was holding the user awake when nothing was running. The marker
@@ -149,6 +155,7 @@ inhibit_alive() {
 clear_stale_state() {
   is_running || return 0
   inhibit_alive && return 0
+  monitor_alive && return 0
   # Live mode owns its own indicator state and runs no inhibitor; if its
   # flag is there, the session is genuinely still on.
   is_live_mode && return 0
@@ -626,6 +633,9 @@ stop_caffeine() {
 monitor() {
   while is_running; do
     local t b override now end
+    # Resume after a lid-closed/monitor-hotplug cycle can drop the inhibitor
+    # while the session is still on: keep the lid-block armed.
+    inhibit_alive || start_lid_block || warn "could not re-arm the lid-block inhibitor."
     # During live mode the thermal guard is live-mode-watch (which caps CPU
     # frequency instead of killing the coffee mode), so skip temp/battery
     # auto-stops here.

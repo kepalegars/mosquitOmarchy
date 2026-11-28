@@ -159,8 +159,9 @@ $MENU_START
     // NOT a plain read of ~/.local/state/caffeine/state: a reboot leaves that
     // file saying "on" with no session behind it, so the entry stayed ticked
     // and clicking it ran a "turn it off" for something already dead. The
-    // script's --active checks the state AND that the inhibitor is really
-    // running, and clears the leftover on the way.
+    // script's --active checks the state AND a live session process (the
+    // inhibitor or the monitor loop, which survives suspend/resume), and
+    // clears a genuine leftover on the way.
     //
     // These MUST be // comments: the menu is JSONC and the installer validates
     // it by stripping // lines. A # line here produced a menu that looked
