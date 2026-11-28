@@ -11,6 +11,9 @@ import (
 func ugmModel(t *testing.T) model {
 	t.Helper()
 	m := initialModel()
+	// A locally installed profile can override the preset; these panel tests
+	// describe the native UGM frame, so bind it explicitly.
+	m.preset, m.blocks = "ugm192", presetBlocks("ugm192")
 	m.deviceID = drivers.DevUGM192
 	m.nav = []screen{scrDevices, scrControls}
 	m.w, m.h = 100, 26

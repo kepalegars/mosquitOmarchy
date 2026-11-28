@@ -575,21 +575,6 @@ func (m *model) syncPicker() {
 	}
 }
 
-// badgeField renders a state badge in the width of its offline twin, so both
-// brackets line up. An offline badge is the fixed reference, word and all; an
-// online one is a single filled dot centred in that same width.
-func badgeField(badge string) string {
-	if strings.HasPrefix(badge, "offline") {
-		return badge
-	}
-	w := len("offline")
-	if strings.HasSuffix(badge, "-beta") {
-		w = len("offline-beta")
-	}
-	left := (w - 1) / 2
-	return strings.Repeat(" ", left) + "●" + strings.Repeat(" ", w-1-left)
-}
-
 func (m model) deviceItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	specs := drivers.Registry()
@@ -617,16 +602,19 @@ func (m model) deviceItems() []tuikit.PickerItem {
 			badge = "offline-beta"
 		}
 		if online {
-			// The dot is the whole badge; badgeField centres it inside the
-			// offline width.
 			badge = "online"
 			if spec.Beta {
 				badge = "online-beta"
 			}
 		}
+		// Only the badge is greyed: the interface name and the row stay fully
+		// selectable. DimPrefix splits the padded name from "[badge]".
+		name := fmt.Sprintf("%-26s ", spec.Display)
 		items = append(items, tuikit.PickerItem{
-			Display: fmt.Sprintf("%-26s [%s]", spec.Display, badgeField(badge)),
-			Value:   spec.ID,
+			Display:   name + "[" + badge + "]",
+			Dim:       !online,
+			DimPrefix: len([]rune(name)),
+			Value:     spec.ID,
 		})
 	}
 	// The nav rows below always exist, so an empty card list must say why

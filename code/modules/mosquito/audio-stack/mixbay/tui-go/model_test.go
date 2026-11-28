@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"mosquitomarchy.local/mosquitomixbay-tui/drivers"
@@ -875,6 +874,42 @@ func TestOnlineOnlyFilter(t *testing.T) {
 	}
 	if got := loadUIPrefs(); got.Listed != listedConnected {
 		t.Errorf("filter choice did not persist")
+	}
+}
+
+func TestDeviceRowsUseBracketBadgesAndDimOnlyOffline(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := initialModel()
+	m.ui.Listed = listedAll // list every supported interface even with no card connected
+	found := false
+	for _, it := range m.deviceItems() {
+		if it.Value == "" || it.Value == "aggregate" || it.Value == "settings" || it.Value == "quit" {
+			continue
+		}
+		found = true
+		runes := []rune(it.Display)
+		if it.DimPrefix > len(runes) {
+			t.Fatalf("badge prefix out of range: %+v", it)
+		}
+		badge := string(runes[it.DimPrefix:])
+		switch badge {
+		case "[offline]", "[offline-beta]":
+			if !it.Dim {
+				t.Fatalf("offline badge must be greyed: %+v", it)
+			}
+		case "[online]", "[online-beta]":
+			if it.Dim {
+				t.Fatalf("online badge must not be greyed: %+v", it)
+			}
+		default:
+			t.Fatalf("unexpected bracket badge %q in %q", badge, it.Display)
+		}
+		if it.Disabled {
+			t.Fatalf("offline interface must stay selectable: %+v", it)
+		}
+	}
+	if !found {
+		t.Fatal("no interface rows to check")
 	}
 }
 
@@ -2427,31 +2462,6 @@ func TestEvoMixBusSwitchMovedToShiftM(t *testing.T) {
 	m.evoKey("M")
 	if m.evo.mixBus != 1 {
 		t.Fatalf("M did not switch the bus: %d", m.evo.mixBus)
-	}
-}
-
-// An offline badge is the fixed reference. An online one is a single centred
-// dot in the same width, so every bracket lines up.
-func TestBadgeFieldAlignsBrackets(t *testing.T) {
-	for _, b := range []string{"offline", "offline-beta"} {
-		if got := badgeField(b); got != b {
-			t.Errorf("badgeField(%q) = %q, want it unchanged", b, got)
-		}
-	}
-	for _, pair := range [][2]string{{"online", "offline"}, {"online-beta", "offline-beta"}} {
-		got, ref := badgeField(pair[0]), pair[1]
-		// The dot is one cell but three bytes: compare display cells.
-		if w := utf8.RuneCountInString(got); w != len(ref) {
-			t.Errorf("badgeField(%q) = %q (%d cells), want %d to align with %q", pair[0], got, w, len(ref), ref)
-		}
-		if strings.Count(got, "●") != 1 || strings.TrimSpace(got) != "●" {
-			t.Errorf("badgeField(%q) = %q, want one dot and nothing else", pair[0], got)
-		}
-		left := len(got) - len(strings.TrimLeft(got, " "))
-		right := len(got) - len(strings.TrimRight(got, " "))
-		if d := left - right; d < -1 || d > 1 {
-			t.Errorf("badgeField(%q) = %q, dot is not centred (%d left, %d right)", pair[0], got, left, right)
-		}
 	}
 }
 
