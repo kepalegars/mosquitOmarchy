@@ -1861,3 +1861,71 @@ func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 		t.Fatalf("P without the Move script must be inert: top=%v action=%q", m.top(), m.pendingAction)
 	}
 }
+
+// ← from a theme row closes the whole Themes category, like it does from any
+// other category's rows. It must not stop at the nested user/defaults folder.
+func TestSetupFoldFromNestedThemeRowClosesThemes(t *testing.T) {
+	m := initialModel()
+	m.nav = []screen{scrMain, scrSetup}
+	m.w, m.h = 100, 34
+	m.setupFolders = []FolderRec{
+		{Folder: "themes", Label: "Themes"},
+		{Folder: "user", Label: "user", Parent: "themes"},
+		{Folder: "defaults", Label: "defaults", Parent: "themes"},
+	}
+	m.setupItems = []SetupItemRec{
+		{Folder: "user", Key: "achraf67", Label: "achraf67"},
+		{Folder: "defaults", Key: "stocktheme:nord", Label: "nord"},
+	}
+	for _, it := range m.setupItems {
+		m.setupByValue[setupValue(it.Folder, it.Key)] = it
+	}
+	for _, f := range []string{"themes", "user", "defaults"} {
+		m.folderOpen[f] = true
+	}
+	m.setupPicker = m.rebuildSetup()
+
+	idx := -1
+	for i, it := range m.setupPicker.items {
+		if it.Value == setupValue("user", "achraf67") {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("achraf67 leaf not visible")
+	}
+	m.setupPicker = m.setupPicker.SelectIndex(idx)
+
+	mm, _ := m.update(tuikit.PickerSortMsg{Dir: -1})
+	if mm.folderOpen["themes"] {
+		t.Fatal("← from a theme row left Themes open")
+	}
+	if got := mm.setupPicker.SelectedValue(); got != folderValue("themes") {
+		t.Fatalf("cursor after fold = %q, want Themes folder", got)
+	}
+}
+
+// The battery-panel pointer is on every Info surface a user can reach: the
+// module row, its category, and the main-menu Status/overview info.
+func TestBatteryTempInfoEverywhere(t *testing.T) {
+	row := moduleInfo(SetupItemRec{Key: "battery-management", Label: "Battery management", Info: "battery icon"})
+	if !strings.Contains(row, "CPU/GPU temperatures") {
+		t.Fatalf("module info missing temperature pointer: %q", row)
+	}
+	if !strings.Contains(categoryPurpose["plugins"], "CPU/GPU temperatures") {
+		t.Fatal("plugins category info missing temperature pointer")
+	}
+	if !strings.Contains(homePageInfoFor("status"), "CPU/GPU temperatures") {
+		t.Fatal("main-menu Status info missing temperature pointer")
+	}
+}
+
+// A greyed row with no backend info stays silent: no "nothing left to do"
+// filler was added for it.
+func TestDisabledRowHasNoFillerInfo(t *testing.T) {
+	m := flatSetup()
+	m.setupItems[0].Disabled = true
+	if got := m.setupIndex(false)["apps"].rows[0].Info; got != "" {
+		t.Fatalf("greyed row gained filler info: %q", got)
+	}
+}

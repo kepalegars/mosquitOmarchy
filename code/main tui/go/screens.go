@@ -1236,6 +1236,18 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// ←/→ act on the folder the cursor is IN, not only on its title:
 			// walking down into a category and pressing ← closes that category.
 			if id, inTree := tuikit.TreeParentOf(m.setupPicker.items, m.setupPicker.SelectedValue()); inTree {
+				if msg.Dir < 0 && strings.HasPrefix(m.setupPicker.SelectedValue(), tuikit.TreeItemPrefix) {
+					// A leaf under a nested folder (Themes ▸ user/defaults)
+					// belongs to the top-level category too. ← must close that
+					// category, exactly as it does from any other category's
+					// rows, instead of stopping at the inner folder.
+					for _, it := range m.setupPicker.items {
+						if it.Value == tuikit.TreeValue(tuikit.TreeFolderPrefix, id) && it.Parent != "" {
+							id = it.Parent
+							break
+						}
+					}
+				}
 				if msg.Dir > 0 {
 					m.folderOpen[id] = true
 				} else {
@@ -5324,7 +5336,7 @@ func homePagesOverview() string {
 var categoryPurpose = map[string]string{
 	"apps":        "Full desktop applications, one folder per entry in code/modules/Apps. Each row installs one app; removing it leaves your project files and personal settings alone.",
 	"tuis":        "Terminal applications, one setup script per entry in code/modules/TUIs. They are installed as normal packages and their own configuration is kept on removal.",
-	"plugins":     "Omarchy and Hyprland shell plugins plus the small desktop-hardware modules. These change the desktop itself rather than adding an app.",
+	"plugins":     "Omarchy and Hyprland shell plugins plus the small desktop-hardware modules. These change the desktop itself rather than adding an app.\n\n" + batteryTempInfo,
 	"fixes":       "Idempotent repairs for known breakage. Uninstall lists only the fixes that are actually applied; nothing is removed speculatively.",
 	"tweaks":      "Optional, reversible preference changes. Nothing here is applied automatically, and each tweak has its own undo path.",
 	"mosquito":    "The project's own tools, including the manager itself: the deployer, the update watchdog, and the audio and desktop helpers built for this machine.",
@@ -5340,10 +5352,14 @@ func (m model) categoryInfo(folder string) string {
 }
 
 func moduleInfo(it SetupItemRec) string {
-	if it.Info == "" {
-		return it.Label
+	info := it.Label
+	if it.Info != "" {
+		info += "\n\n" + it.Info
 	}
-	return it.Label + "\n\n" + it.Info
+	if it.Key == "battery-management" {
+		info += "\n\n" + batteryTempInfo
+	}
+	return info
 }
 
 func categoryInfoFor(folder string, folders []FolderRec, items []SetupItemRec, checked map[string]bool) string {
@@ -5608,9 +5624,6 @@ func (m model) setupIndex(uninstall bool) map[string]*setupCategory {
 			// single greyed row used to be enough to make the whole Setup page
 			// render two lines per option, blank band included.
 			row.Disabled = true
-		}
-		if row.Disabled && row.Info == "" && it.Key != "remove-ai" {
-			row.Info = "nothing left to do here"
 		}
 		c.rows = append(c.rows, row)
 		c.total++
