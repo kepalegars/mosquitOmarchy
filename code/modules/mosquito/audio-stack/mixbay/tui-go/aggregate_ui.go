@@ -201,11 +201,11 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 		}
 		items = append(items, it)
 	}
-	// Navigation rows always end with Close; New sits immediately before it.
+	// Navigation rows end with the regular Back button; New sits right before
+	// it. There is no Close row on this screen.
 	return append(items,
-		tuikit.PickerItem{Display: "Back", Value: "back"},
 		tuikit.PickerItem{Display: "New aggregate (n)", Value: "new"},
-		tuikit.PickerItem{Display: "Close", Value: "quit"},
+		tuikit.PickerItem{Display: "Back", Value: "back"},
 	)
 }
 
@@ -336,6 +336,17 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 // the renderer used before, without painting a background block.
 func aggregateHighlight(s string) string { return tuikit.StyleAccent.Render(s) }
 
+// aggregateBackStyle mirrors tui-kit's terminalRowStyle for a "back" row:
+// the box inverts when focused. Using the same construction keeps the Back
+// button in the picker screen identical to the one in the menu above it.
+func aggregateBackStyle(selected bool) lipgloss.Style {
+	bg, fg := tuikit.ColorAccent, tuikit.BestContrastOn(tuikit.ColorAccent)
+	if selected {
+		bg, fg = fg, bg
+	}
+	return lipgloss.NewStyle().Background(bg).Foreground(fg).Padding(0, 1).Bold(true)
+}
+
 func padCell(s string, width int) string {
 	if n := width - lipgloss.Width(s); n > 0 {
 		return s + strings.Repeat(" ", n)
@@ -364,7 +375,7 @@ func (m model) aggregatePickView(w, h int) string {
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(padCell("Outputs", colW)+"  Inputs"), blockW))
 	b.WriteString("\n")
 
-	visible := h - 5
+	visible := h - 4
 	if visible < 3 {
 		visible = 3
 	}
@@ -389,11 +400,14 @@ func (m model) aggregatePickView(w, h int) string {
 		b.WriteString(padCell(slot+lp+"  "+rp, blockW))
 		b.WriteString("\n")
 	}
-	back := "Back"
+	// Same Back row as the menu above: 3-column indicator slot plus the
+	// boxed terminal style, with the cursor in front of the box, never on it.
+	indicator := "   "
 	if m.onBack() {
-		back = aggregateHighlight(back)
+		indicator = " ▶ "
 	}
-	b.WriteString(padCell(slot+back, blockW))
+	back := aggregateBackStyle(m.onBack()).Render("Back")
+	b.WriteString(padCell(indicator+back, blockW))
 	return b.String()
 }
 

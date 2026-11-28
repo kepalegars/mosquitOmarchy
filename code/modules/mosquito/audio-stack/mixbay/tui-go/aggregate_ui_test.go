@@ -201,11 +201,16 @@ func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 	if len(items) < 2 {
 		t.Fatal("menu is missing its navigation rows")
 	}
-	newRow, closeRow := items[len(items)-2], items[len(items)-1]
+	newRow, backRow := items[len(items)-2], items[len(items)-1]
 	if newRow.Value != "new" || !strings.Contains(newRow.Display, "New aggregate (n)") {
-		t.Fatalf("New aggregate row must sit just before Close: %+v", newRow)
+		t.Fatalf("New aggregate row must sit just before Back: %+v", newRow)
 	}
-	if closeRow.Value != "quit" || closeRow.Display != "Close" {
-		t.Fatalf("Close must be the last row: %+v", closeRow)
+	if backRow.Value != "back" || backRow.Display != "Back" {
+		t.Fatalf("Back must be the last row, with no Close: %+v", backRow)
+	}
+	for _, it := range items {
+		if it.Value == "quit" || it.Display == "Close" {
+			t.Fatalf("Close must not be listed: %+v", it)
+		}
 	}
 }
