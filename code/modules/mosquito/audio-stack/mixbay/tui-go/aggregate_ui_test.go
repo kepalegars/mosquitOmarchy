@@ -155,12 +155,12 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 		t.Fatalf("picker's own cursor must be hidden, glyph = %q", got)
 	}
 	line := m.aggregatePickItems()[1].Display
-	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ A analog") {
+	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ [ ]A analog") {
 		t.Fatalf("expected one cursor on the left column:\n%s", line)
 	}
 	m.aggregate.column = 1
 	line = m.aggregatePickItems()[1].Display
-	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ A microphone") {
+	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ [ ]A microphone") {
 		t.Fatalf("expected one cursor moved to the right column:\n%s", line)
 	}
 }

@@ -278,13 +278,14 @@ func (m model) aggregatePickCell(list []string, nodes map[string]patchbay.Node, 
 		mark = "[x]"
 	}
 	label := panelLabel(nodes[name])
-	// Exactly one cursor, immediately left of the active interface's text.
-	// Both forms are two columns wide so the two columns stay aligned.
+	// Exactly one cursor, before the selection box, and no gap between the
+	// box and the label. Both pointers are two columns wide so the two
+	// columns stay aligned whichever cell holds the cursor.
 	pointer := "  "
 	if m.aggregate.column == col && m.aggregate.row == row {
 		pointer = "▶ "
 	}
-	return mark + " " + pointer + label
+	return pointer + mark + label
 }
 
 func (m model) aggregatePickItems() []tuikit.PickerItem {
