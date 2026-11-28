@@ -142,8 +142,26 @@ spawn(){
   place
 }
 
+# wait_hyprland — at login hyprctl can lag the compositor by a few seconds.
+# The Hyprland autostart hook and the systemd unit both call --run, so the
+# readiness wait belongs here, not in either caller.
+wait_hyprland(){
+  command -v hyprctl >/dev/null 2>&1 || return 0
+  local i
+  for i in $(seq 1 40); do
+    hyprctl monitors -j >/dev/null 2>&1 && return 0
+    sleep 0.25
+  done
+}
+
 run(){
   [[ "$(pref launch_at_startup true)" == true ]] || exit 0
+  # Serialize the Hyprland hook and the systemd unit: whichever gets there
+  # first spawns, the other just parks the window that now exists.
+  local lock="${XDG_RUNTIME_DIR:-/tmp}/mixbay-startup.lock"
+  exec 9>"$lock" || exit 0
+  flock -n 9 || exit 0
+  wait_hyprland
   # Already open (toggled settings, or autostart raced a manual launch): park
   # or unpark the live window instead of spawning a duplicate.
   if [[ -n "$(window_addrs)" ]]; then place; exit 0; fi

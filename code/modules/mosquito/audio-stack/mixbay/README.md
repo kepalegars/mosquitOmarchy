@@ -631,7 +631,10 @@ dans le graphe vivant.
   `Only used` (les cartes déjà vues dans le journal de connexion).
 - **Launch Mixbay at startup** et **Launch Mixbay in scratchpad** : actifs par
   défaut à l'install. Le premier ajoute la ligne `o.launch_on_start` dans
-  `~/.config/hypr/autostart.lua` ; le second parque la TUI dans
+  `~/.config/hypr/autostart.lua` **et** enable `mixbay-autostart.service`
+  (chemins fiables quand l'événement Lua ne fire pas au login) ; `--run` est
+  protégé par `flock`, donc les deux chemins ne lancent qu'une seule TUI. Le
+  second parque la TUI dans
   `special:scratchpad` (bascule Omarchy habituelle) **immédiatement** :
   `mixbay-startup --place` déplace la fenêtre déjà ouverte, sans attendre le
   prochain login. `--run` réutilise aussi une instance existante au lieu d'en

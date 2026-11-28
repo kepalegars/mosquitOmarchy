@@ -101,8 +101,8 @@ if ((UNINSTALL)); then
   rm -f "$HOME/.config/mosquitomixbay/aggregate/lock" "$HOME/.config/mosquitomixbay/aggregate/unlocked"
   [[ -x "$BIN_DIR/mosquito-mixbay-actions" ]] && [[ -f "$HOME/.config/mosquitomixbay/aggregate/active.json" ]] \
     && "$BIN_DIR/mosquito-mixbay-actions" aggregate-deactivate >/dev/null 2>&1 || true
-  systemctl --user disable --now mixbay-aggregate-guard.service mixbay-aggregate.service mixbay-card-watcher.service >/dev/null 2>&1 || true
-  rm -f "$HOME/.config/systemd/user/mixbay-aggregate.service" "$HOME/.config/systemd/user/mixbay-aggregate-guard.service" "$HOME/.config/systemd/user/mixbay-card-watcher.service"
+  systemctl --user disable --now mixbay-autostart.service mixbay-aggregate-guard.service mixbay-aggregate.service mixbay-card-watcher.service >/dev/null 2>&1 || true
+  rm -f "$HOME/.config/systemd/user/mixbay-autostart.service" "$HOME/.config/systemd/user/mixbay-aggregate.service" "$HOME/.config/systemd/user/mixbay-aggregate-guard.service" "$HOME/.config/systemd/user/mixbay-card-watcher.service"
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   rm -f "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid" "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay.pid"
   rm -f "$BIN_DIR/mosquito-mixbay" "$BIN_DIR/mosquito-mixbay-actions" "$BIN_DIR/mosquito-mixbay-tui" "$BIN_DIR/mosquito-mixbay-compat" "$BIN_DIR/mixbay-audio-foundation" "$BIN_DIR/mixbay-audio-defaults" "$BIN_DIR/mixbay-setup-ssl12" "$BIN_DIR/mixbay-oscmix-gtk" "$BIN_DIR/mixbay-oscmix-qt" "$BIN_DIR/mixbay-startup" "$BIN_DIR/mixbay-reverse" "$BIN_DIR/mixbay-card-watcher" "$BIN_DIR/mixbay-aggregate-guard" "$BIN_DIR/move-audio"
@@ -292,6 +292,33 @@ EOF
     && ok "card watcher service enabled (event-driven, works while Mixbay is closed)" \
     || warn "could not start mixbay-card-watcher.service — run: systemctl --user enable --now mixbay-card-watcher"
 fi
+
+# -----------------------------------------------------------------------------
+# 2b2. Login autostart. The Hyprland autostart.lua line is kept for machines
+#      where the Lua hook fires, but a user unit is the reliable path: the
+#      event has been observed not to run on a cold UWSM/Hyprland start. Both
+#      call --run, which is flocked and idempotent while a Mixbay window exists.
+# -----------------------------------------------------------------------------
+UNIT_DIR="$HOME/.config/systemd/user"
+mkdir -p "$UNIT_DIR"
+cat > "$UNIT_DIR/mixbay-autostart.service" <<'EOF'
+[Unit]
+Description=Mixbay login autostart
+After=graphical-session.target
+ConditionPathExists=%h/.local/bin/mixbay-startup
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mixbay-startup --run
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+systemctl --user daemon-reload >/dev/null 2>&1 || true
+systemctl --user enable mixbay-autostart.service >/dev/null 2>&1 \
+  && ok "Mixbay login autostart unit enabled" \
+  || warn "autostart unit installed but not enabled"
 
 # -----------------------------------------------------------------------------
 # 2c. Aggregate devices: one service restores the active recipe at login, one
