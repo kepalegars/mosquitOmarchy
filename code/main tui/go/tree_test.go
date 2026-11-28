@@ -1862,70 +1862,56 @@ func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 	}
 }
 
-// ← from a theme row closes the whole Themes category, like it does from any
-// other category's rows. It must not stop at the nested user/defaults folder.
-func TestSetupFoldFromNestedThemeRowClosesThemes(t *testing.T) {
-	m := initialModel()
-	m.nav = []screen{scrMain, scrSetup}
-	m.w, m.h = 100, 34
-	m.setupFolders = []FolderRec{
-		{Folder: "themes", Label: "Themes"},
-		{Folder: "user", Label: "user", Parent: "themes"},
-		{Folder: "defaults", Label: "defaults", Parent: "themes"},
-	}
-	m.setupItems = []SetupItemRec{
-		{Folder: "user", Key: "achraf67", Label: "achraf67"},
-		{Folder: "defaults", Key: "stocktheme:nord", Label: "nord"},
-	}
-	for _, it := range m.setupItems {
-		m.setupByValue[setupValue(it.Folder, it.Key)] = it
-	}
-	for _, f := range []string{"themes", "user", "defaults"} {
-		m.folderOpen[f] = true
-	}
-	m.setupPicker = m.rebuildSetup()
+// ← closes the outermost category from anywhere inside it, nested folders
+// included. The gesture reads FolderRec.Parent, so it applies to any category
+// that gains a subfolder, not only Themes.
+func TestSetupFoldFromNestedRowClosesOuterFolder(t *testing.T) {
+	for _, tc := range []struct{ top, inner, leaf string }{
+		{"themes", "user", "achraf67"},
+		{"mosquito", "audio-stack", "apm"},
+	} {
+		t.Run(tc.top+"/"+tc.inner, func(t *testing.T) {
+			m := initialModel()
+			m.nav = []screen{scrMain, scrSetup}
+			m.w, m.h = 100, 34
+			m.setupFolders = []FolderRec{
+				{Folder: tc.top, Label: tc.top},
+				{Folder: tc.inner, Label: tc.inner, Parent: tc.top},
+			}
+			m.setupItems = []SetupItemRec{{Folder: tc.inner, Key: tc.leaf, Label: tc.leaf}}
+			for _, it := range m.setupItems {
+				m.setupByValue[setupValue(it.Folder, it.Key)] = it
+			}
+			m.folderOpen[tc.top] = true
+			m.folderOpen[tc.inner] = true
+			m.setupPicker = m.rebuildSetup()
 
-	idx := -1
-	for i, it := range m.setupPicker.items {
-		if it.Value == setupValue("user", "achraf67") {
-			idx = i
-		}
-	}
-	if idx < 0 {
-		t.Fatal("achraf67 leaf not visible")
-	}
-	m.setupPicker = m.setupPicker.SelectIndex(idx)
+			foldFrom := func(value string) {
+				idx := -1
+				for i, it := range m.setupPicker.items {
+					if it.Value == value {
+						idx = i
+					}
+				}
+				if idx < 0 {
+					t.Fatalf("row %q not visible", value)
+				}
+				m.setupPicker = m.setupPicker.SelectIndex(idx)
+				m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+				if m.folderOpen[tc.top] {
+					t.Fatalf("← from %q left %q open", value, tc.top)
+				}
+				if got := m.setupPicker.SelectedValue(); got != folderValue(tc.top) {
+					t.Fatalf("cursor after fold = %q, want %q", got, folderValue(tc.top))
+				}
+				m.folderOpen[tc.top] = true
+				m.folderOpen[tc.inner] = true
+				m.setupPicker = m.rebuildSetup()
+			}
 
-	mm, _ := m.update(tuikit.PickerSortMsg{Dir: -1})
-	if mm.folderOpen["themes"] {
-		t.Fatal("← from a theme row left Themes open")
-	}
-	if got := mm.setupPicker.SelectedValue(); got != folderValue("themes") {
-		t.Fatalf("cursor after fold = %q, want Themes folder", got)
-	}
-
-	// Same gesture from a nested folder's own header must close Themes too,
-	// not just that inner folder.
-	for _, f := range []string{"themes", "user", "defaults"} {
-		mm.folderOpen[f] = true
-	}
-	mm.setupPicker = mm.rebuildSetup()
-	idx = -1
-	for i, it := range mm.setupPicker.items {
-		if it.Value == folderValue("user") {
-			idx = i
-		}
-	}
-	if idx < 0 {
-		t.Fatal("user header not visible")
-	}
-	mm.setupPicker = mm.setupPicker.SelectIndex(idx)
-	mm, _ = mm.update(tuikit.PickerSortMsg{Dir: -1})
-	if mm.folderOpen["themes"] {
-		t.Fatal("← from the user header left Themes open")
-	}
-	if got := mm.setupPicker.SelectedValue(); got != folderValue("themes") {
-		t.Fatalf("cursor after header fold = %q, want Themes folder", got)
+			foldFrom(setupValue(tc.inner, tc.leaf)) // a row inside the subfolder
+			foldFrom(folderValue(tc.inner))         // the subfolder's own header
+		})
 	}
 }
 
