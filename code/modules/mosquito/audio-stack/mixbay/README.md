@@ -694,8 +694,11 @@ seule sortie virtuelle (et optionnellement une seule entrée) via
 `libpipewire-module-combine-stream`. Rien n'est écrit dans la config PipeWire,
 aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
-- `Devices → Aggregate devices`, touche `n` : **Pick the interfaces to
-  aggregate** affiche deux colonnes (outputs / inputs) partageant la même ligne
+- `Devices → Aggregate devices` : le menu liste les agrégats puis les liens
+  bruts dans deux sections alignées comme **Audio interface profiles**, avec
+  **New aggregate (n)** juste avant **Close** (la touche `n` fait la même chose).
+  `n` ouvre **Pick the interfaces to aggregate**, qui affiche deux colonnes
+  (outputs / inputs) partageant la même ligne
   et la même sélection. Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de

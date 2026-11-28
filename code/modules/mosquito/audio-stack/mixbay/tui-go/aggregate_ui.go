@@ -141,14 +141,13 @@ func isSuperwhisper(n patchbay.Node) bool {
 func (m model) aggregateItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	locked := m.aggregate.info.Locked && !m.aggregate.info.Unlocked
+	items = append(items, tuikit.PickerItem{Display: "Aggregate devices", Heading: true})
 	switch {
 	case m.aggregate.loading:
-		items = append(items, tuikit.PickerItem{Display: "Loading PipeWire graph…", Disabled: true})
+		items = append(items, tuikit.PickerItem{Display: "  loading…", Disabled: true})
 	case m.aggregate.err != "":
-		items = append(items, tuikit.PickerItem{Display: "Error: " + m.aggregate.err, Disabled: true})
+		items = append(items, tuikit.PickerItem{Display: "  error: " + m.aggregate.err, Disabled: true})
 	default:
-		// New aggregates and raw link presets are created/saved by shortcuts
-		// only; the picker stays a list of things you can act on.
 		if m.aggregate.info.Active != "" {
 			resampled := 0
 			for _, member := range m.aggregate.info.Members {
@@ -161,21 +160,24 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 				state += " (link missing)"
 			}
 			items = append(items, tuikit.PickerItem{
-				Display:  fmt.Sprintf("  %s: %s · %d Hz · resampling %d/%d", m.aggregate.info.Active, state, m.aggregate.info.Rate, resampled, len(m.aggregate.info.Members)),
+				Display: fmt.Sprintf("  %-28s %-12s %d Hz · resampling %d/%d",
+					m.aggregate.info.Active, state, m.aggregate.info.Rate, resampled, len(m.aggregate.info.Members)),
 				Disabled: true,
 			})
 		}
 		if len(m.aggregate.presets) == 0 {
-			items = append(items, tuikit.PickerItem{Display: "No aggregates yet", Disabled: true})
+			items = append(items, tuikit.PickerItem{Display: "  no aggregate yet", Disabled: true})
 		}
 		for _, p := range m.aggregate.presets {
-			mark := "  "
+			mark := "○"
+			state := "saved"
 			if m.aggregate.info.Active == p.Name {
-				mark = "● "
+				mark, state = "●", "active"
 			}
 			row := tuikit.PickerItem{
-				Display: fmt.Sprintf("%s%s  (%d out / %d in)", mark, p.Name, len(p.Outputs), len(p.Inputs)),
-				Value:   "aggregate:" + p.Name,
+				Display: fmt.Sprintf("%s %-28s %-12s %d out / %d in",
+					mark, p.Name, state, len(p.Outputs), len(p.Inputs)),
+				Value: "aggregate:" + p.Name,
 			}
 			if locked {
 				row.Disabled = true
@@ -184,19 +186,27 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			items = append(items, row)
 		}
 	}
-	// Raw link presets remain applyable, but their create/refresh rows are
-	// shortcut-only (s / r) and the old unselectable heading is gone.
+	// Raw link presets keep the same aligned columns as the profiles list.
+	items = append(items, tuikit.PickerItem{Display: "PipeWire links", Heading: true})
 	for _, it := range m.patchbayItems() {
 		switch it.Value {
-		case "save", "refresh":
+		case "save", "refresh", "back":
 			continue
 		}
-		if strings.HasPrefix(it.Value, "apply:") {
-			it.Display = "link: " + it.Display
+		if name, ok := strings.CutPrefix(it.Value, "apply:"); ok {
+			it.Display = fmt.Sprintf("○ %-28s %-12s", name, "apply")
+			if it.Disabled {
+				it.Display = fmt.Sprintf("  %-28s %-12s", name, "unavailable")
+			}
 		}
 		items = append(items, it)
 	}
-	return items
+	// Navigation rows always end with Close; New sits immediately before it.
+	return append(items,
+		tuikit.PickerItem{Display: "Back", Value: "back"},
+		tuikit.PickerItem{Display: "New aggregate (n)", Value: "new"},
+		tuikit.PickerItem{Display: "Close", Value: "quit"},
+	)
 }
 
 // aggregatePickLists splits the live graph into the two columns of the
@@ -444,6 +454,22 @@ func (m model) selectedAggregate() (string, bool) {
 	return strings.TrimPrefix(v, "aggregate:"), true
 }
 
+func (m *model) openNewAggregate() tea.Cmd {
+	if !m.aggregate.info.Available {
+		m.toast, _ = m.toast.SetWarn("Aggregate devices need pw-cli and pw-dump")
+		return nil
+	}
+	if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
+		m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
+		return nil
+	}
+	m.aggregate.picked = map[string]bool{}
+	m.aggregate.column, m.aggregate.row = 0, 0
+	m.push(scrAggregatePick)
+	m.syncAggregatePick()
+	return loadAggregateCmd()
+}
+
 func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
 	switch k {
@@ -456,19 +482,7 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.syncPicker()
 		return m, tea.Batch(loadAggregateCmd(), loadPatchbayCmd())
 	case "n":
-		if !m.aggregate.info.Available {
-			m.toast, _ = m.toast.SetWarn("Aggregate devices need pw-cli and pw-dump")
-			return m, nil
-		}
-		if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
-			m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
-			return m, nil
-		}
-		m.aggregate.picked = map[string]bool{}
-		m.aggregate.column, m.aggregate.row = 0, 0
-		m.push(scrAggregatePick)
-		m.syncAggregatePick()
-		return m, loadAggregateCmd()
+		return m, m.openNewAggregate()
 	case "s":
 		return m, m.promptPatchbaySave()
 	case "p":
@@ -501,9 +515,20 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.push(scrConfirm)
 		return m, nil
 	case "a", "enter", "l":
-		if m.picker.SelectedValue() == "back" {
+		switch m.picker.SelectedValue() {
+		case "back":
 			m.pop()
 			return m, nil
+		case "quit":
+			m.confirm = tuikit.NewConfirm("Quit mosquito-mixbay?", "No", "Yes")
+			m.confirmAct = func() tea.Cmd {
+				m.quit = true
+				return tea.Quit
+			}
+			m.push(scrConfirm)
+			return m, nil
+		case "new":
+			return m, m.openNewAggregate()
 		}
 		if m.picker.SelectedValue() == "refresh" {
 			m.aggregate.loading = true

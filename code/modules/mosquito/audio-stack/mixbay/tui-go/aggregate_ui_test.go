@@ -188,14 +188,24 @@ func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 	items := m.aggregateItems()
 	for _, it := range items {
 		switch it.Value {
-		case "new", "save", "refresh":
+		case "save", "refresh":
 			t.Fatalf("shortcut-only row %q must not be listed: %+v", it.Value, it)
 		}
-		if strings.Contains(it.Display, "PipeWire links") {
-			t.Fatalf("unselectable heading must be gone: %+v", it)
+		if it.Display == "PipeWire links" && !it.Heading {
+			t.Fatalf("section title must be a heading: %+v", it)
 		}
-		if it.Value == "apply:studio-links" && !strings.HasPrefix(it.Display, "link: ") {
-			t.Fatalf("link presets must be distinguishable: %+v", it)
+		if it.Value == "apply:studio-links" && !strings.Contains(it.Display, "studio-links") {
+			t.Fatalf("link preset row lost its name: %+v", it)
 		}
+	}
+	if len(items) < 2 {
+		t.Fatal("menu is missing its navigation rows")
+	}
+	newRow, closeRow := items[len(items)-2], items[len(items)-1]
+	if newRow.Value != "new" || !strings.Contains(newRow.Display, "New aggregate (n)") {
+		t.Fatalf("New aggregate row must sit just before Close: %+v", newRow)
+	}
+	if closeRow.Value != "quit" || closeRow.Display != "Close" {
+		t.Fatalf("Close must be the last row: %+v", closeRow)
 	}
 }
