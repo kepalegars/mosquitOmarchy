@@ -194,7 +194,14 @@ func (m model) View() string {
 			ch = 1
 		}
 		if h > lines {
-			content = lipgloss.PlaceVertical(ch, lipgloss.Center, content)
+			// The interface picker is a short list: center it like the other
+			// menus and it sits halfway down the pane. Pin it to the top so
+			// it reads like the profile list, with the version row above it.
+			align := lipgloss.Center
+			if m.top() == scrAggregatePick {
+				align = lipgloss.Top
+			}
+			content = lipgloss.PlaceVertical(ch, align, content)
 		}
 		return ver + "\n" + content
 	}
