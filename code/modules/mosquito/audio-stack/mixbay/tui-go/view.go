@@ -112,7 +112,7 @@ func (m model) View() string {
 		title, _ := m.accentBudget(h, "Pick the interfaces to aggregate")
 		b.WriteString(centerBlock(title, w))
 		b.WriteString("\n")
-		b.WriteString(m.aggregatePickView(w, h))
+		b.WriteString(centerBlock(m.aggregatePickView(w, h), w))
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
 	case scrFoundation:

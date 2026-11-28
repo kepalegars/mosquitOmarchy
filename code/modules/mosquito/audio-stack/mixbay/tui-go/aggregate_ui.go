@@ -322,13 +322,9 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 	return append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 }
 
-// aggregateHighlight styles ONE cell, never a whole row.
-func aggregateHighlight(s string) string {
-	return lipgloss.NewStyle().
-		Background(tuikit.ColorAccent).
-		Foreground(tuikit.BestContrastOn(tuikit.ColorAccent)).
-		Bold(true).Render(s)
-}
+// aggregateHighlight styles ONE cell, never a whole row: the same accent bold
+// the renderer used before, without painting a background block.
+func aggregateHighlight(s string) string { return tuikit.StyleAccent.Render(s) }
 
 func padCell(s string, width int) string {
 	if n := width - lipgloss.Width(s); n > 0 {
@@ -349,8 +345,13 @@ func (m model) aggregatePickView(w, h int) string {
 	if colW > 40 {
 		colW = 40
 	}
+	// The Picker reserved a 3-column indicator slot on every row; keep that
+	// margin and pad every line to one block width so the caller can center
+	// the whole grid instead of leaving Back stranded at the left edge.
+	const slot = "   "
+	blockW := len(slot) + colW + 2 + colW
 	var b strings.Builder
-	b.WriteString(tuikit.StyleHelp.Render(padCell("Outputs", colW) + "  Inputs"))
+	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(padCell("Outputs", colW)+"  Inputs"), blockW))
 	b.WriteString("\n")
 
 	visible := h - 5
@@ -375,14 +376,14 @@ func (m model) aggregatePickView(w, h int) string {
 		if m.aggregate.column == 1 && m.aggregate.row == r {
 			rp = aggregateHighlight(right) + strings.Repeat(" ", max(0, colW-lipgloss.Width(right)))
 		}
-		b.WriteString(lp + "  " + rp)
+		b.WriteString(padCell(slot+lp+"  "+rp, blockW))
 		b.WriteString("\n")
 	}
 	back := "Back"
 	if m.onBack() {
 		back = aggregateHighlight(back)
 	}
-	b.WriteString(back)
+	b.WriteString(padCell(slot+back, blockW))
 	return b.String()
 }
 
