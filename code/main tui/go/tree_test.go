@@ -1903,6 +1903,30 @@ func TestSetupFoldFromNestedThemeRowClosesThemes(t *testing.T) {
 	if got := mm.setupPicker.SelectedValue(); got != folderValue("themes") {
 		t.Fatalf("cursor after fold = %q, want Themes folder", got)
 	}
+
+	// Same gesture from a nested folder's own header must close Themes too,
+	// not just that inner folder.
+	for _, f := range []string{"themes", "user", "defaults"} {
+		mm.folderOpen[f] = true
+	}
+	mm.setupPicker = mm.rebuildSetup()
+	idx = -1
+	for i, it := range mm.setupPicker.items {
+		if it.Value == folderValue("user") {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("user header not visible")
+	}
+	mm.setupPicker = mm.setupPicker.SelectIndex(idx)
+	mm, _ = mm.update(tuikit.PickerSortMsg{Dir: -1})
+	if mm.folderOpen["themes"] {
+		t.Fatal("← from the user header left Themes open")
+	}
+	if got := mm.setupPicker.SelectedValue(); got != folderValue("themes") {
+		t.Fatalf("cursor after header fold = %q, want Themes folder", got)
+	}
 }
 
 // A greyed row with no backend info stays silent: no "nothing left to do"

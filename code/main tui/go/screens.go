@@ -1236,14 +1236,17 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// ←/→ act on the folder the cursor is IN, not only on its title:
 			// walking down into a category and pressing ← closes that category.
 			if id, inTree := tuikit.TreeParentOf(m.setupPicker.items, m.setupPicker.SelectedValue()); inTree {
-				if msg.Dir < 0 && strings.HasPrefix(m.setupPicker.SelectedValue(), tuikit.TreeItemPrefix) {
-					// A leaf under a nested folder (Themes ▸ user/defaults)
-					// belongs to the top-level category too. ← must close that
-					// category, exactly as it does from any other category's
-					// rows, instead of stopping at the inner folder.
+				if msg.Dir < 0 {
+					// ← always closes the TOP-level category the cursor sits
+					// in — including from a nested folder's own header (user /
+					// defaults under Themes) or any row inside it. The tree is
+					// two levels deep, so the selected row's Parent is already
+					// that category.
 					for _, it := range m.setupPicker.items {
-						if it.Value == tuikit.TreeValue(tuikit.TreeFolderPrefix, id) && it.Parent != "" {
-							id = it.Parent
+						if it.Value == m.setupPicker.SelectedValue() {
+							if it.Parent != "" {
+								id = it.Parent
+							}
 							break
 						}
 					}
