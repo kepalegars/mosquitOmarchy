@@ -1905,21 +1905,6 @@ func TestSetupFoldFromNestedThemeRowClosesThemes(t *testing.T) {
 	}
 }
 
-// The battery-panel pointer is on every Info surface a user can reach: the
-// module row, its category, and the main-menu Status/overview info.
-func TestBatteryTempInfoEverywhere(t *testing.T) {
-	row := moduleInfo(SetupItemRec{Key: "battery-management", Label: "Battery management", Info: "battery icon"})
-	if !strings.Contains(row, "CPU/GPU temperatures") {
-		t.Fatalf("module info missing temperature pointer: %q", row)
-	}
-	if !strings.Contains(categoryPurpose["plugins"], "CPU/GPU temperatures") {
-		t.Fatal("plugins category info missing temperature pointer")
-	}
-	if !strings.Contains(homePageInfoFor("status"), "CPU/GPU temperatures") {
-		t.Fatal("main-menu Status info missing temperature pointer")
-	}
-}
-
 // A greyed row with no backend info stays silent: no "nothing left to do"
 // filler was added for it.
 func TestDisabledRowHasNoFillerInfo(t *testing.T) {

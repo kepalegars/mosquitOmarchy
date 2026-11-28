@@ -1172,7 +1172,7 @@ MODULES=(
   "tidal:TIDAL Hi-Fi (TidaLuna) — native Tidal client, menu bar hidden and SUPER+SHIFT+M bound to it"
   "apps:Apps, tuis (one folder + setup script per entry in code/modules/TUIs)"
   "remove-ai:remove omarchy's agentic stuff — the Agents bar widget and the AI-diagnosis crash toasts, i.e. exactly what Omarchy ships."
-  "battery-management:Battery management — profile-colored battery icon/panel, replaces the stock power widget in place"
+  "battery-management:Battery management — profile-colored battery icon/panel replacing the stock power widget; its status line shows live CPU/GPU temperatures"
   "omaskpinpass:Omarchy SSH askpass + GnuPG pinentry dialogs, built per-user from source (installs Rust/Cargo if missing); sets SSH_ASKPASS_REQUIRE=prefer"
   "downloads:Downloads — themed popup for recent files (SUPER + ALT + D)"
   "taskq:TaskQ — bar-based task list with deadlines"
