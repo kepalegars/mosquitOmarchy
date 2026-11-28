@@ -142,6 +142,29 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 	}
 }
 
+func TestAggregatePickHasOneMovingCursor(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 30
+	m.nav = append(m.nav, scrAggregatePick)
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
+		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
+	}}
+	m.syncAggregatePick()
+	if got := m.picker.BusyGlyph(); got != "  " {
+		t.Fatalf("picker's own cursor must be hidden, glyph = %q", got)
+	}
+	line := m.aggregatePickItems()[1].Display
+	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ A analog") {
+		t.Fatalf("expected one cursor on the left column:\n%s", line)
+	}
+	m.aggregate.column = 1
+	line = m.aggregatePickItems()[1].Display
+	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ A microphone") {
+		t.Fatalf("expected one cursor moved to the right column:\n%s", line)
+	}
+}
+
 func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 	m := initialModel()
 	m.aggregate.info.Available = true

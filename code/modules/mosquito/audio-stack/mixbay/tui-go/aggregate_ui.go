@@ -258,6 +258,10 @@ func (m *model) clampAggregateRow() {
 func (m *model) syncAggregatePick() {
 	m.clampAggregateRow()
 	m.syncPicker()
+	// The Picker's own row cursor is hidden here (two spaces keep its 3-column
+	// slot stable). The single visible cursor lives in aggregatePickCell and
+	// moves with (row, column), so switching columns moves it left or right.
+	m.picker = m.picker.SetBusyGlyph("  ")
 	outputs, inputs, _ := m.aggregatePickLists()
 	if max(len(outputs), len(inputs)) > 0 {
 		m.picker = m.picker.SelectValue(aggregateRowValue(m.aggregate.row))
@@ -274,10 +278,13 @@ func (m model) aggregatePickCell(list []string, nodes map[string]patchbay.Node, 
 		mark = "[x]"
 	}
 	label := panelLabel(nodes[name])
+	// Exactly one cursor, immediately left of the active interface's text.
+	// Both forms are two columns wide so the two columns stay aligned.
+	pointer := "  "
 	if m.aggregate.column == col && m.aggregate.row == row {
-		return mark + " " + label + " ◀"
+		pointer = "▶ "
 	}
-	return mark + " " + label
+	return mark + " " + pointer + label
 }
 
 func (m model) aggregatePickItems() []tuikit.PickerItem {
