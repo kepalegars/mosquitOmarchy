@@ -696,9 +696,11 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
 - `Devices → Aggregate devices`, touche `n` : **Pick the interfaces to
   aggregate** affiche deux colonnes (outputs / inputs) partageant la même ligne
-  et la même sélection. `j/k` ou `↑/↓` changent de ligne, `h/l` ou `←/→`
-  basculent de colonne, `space`/`enter` cochent l'interface active, `n` demande
-  un nom. Le sélecteur affiche les mêmes libellés que le panneau audio
+  et la même sélection. Un seul curseur, placé avant la case `[x]`, surligne
+  uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
+  changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
+  colonne, `tab` coche/décoche, `enter`/`l` demandent un nom sur une interface
+  et retournent en arrière sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
   (`alc257 analog`, etc.) et **exclut toujours Superwhisper**.
 - `a` active/désactive la recette sélectionnée. L'activation charge le module
   avec `pw-cli load-module` (pas de redémarrage du graphe) et crée un sink

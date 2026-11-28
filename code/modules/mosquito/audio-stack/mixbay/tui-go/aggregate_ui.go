@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"mosquitomarchy.local/mosquitomixbay-tui/aggregate"
 	"mosquitomarchy.local/mosquitomixbay-tui/patchbay"
 	tuikit "mosquitomarchy.local/tui-kit"
@@ -238,8 +239,13 @@ func aggregateRowValue(row int) string { return fmt.Sprintf("row:%d", row) }
 func (m *model) clampAggregateRow() {
 	outputs, inputs, _ := m.aggregatePickLists()
 	rows := max(len(outputs), len(inputs))
-	if rows == 0 {
+	if m.aggregate.row < 0 {
 		m.aggregate.row = 0
+	}
+	if m.aggregate.row > rows {
+		m.aggregate.row = rows // Back is a real, reachable row
+	}
+	if m.aggregate.row == rows {
 		return
 	}
 	list := outputs
@@ -255,17 +261,17 @@ func (m *model) clampAggregateRow() {
 	}
 }
 
-func (m *model) syncAggregatePick() {
-	m.clampAggregateRow()
-	m.syncPicker()
-	// The Picker's own row cursor is hidden here (two spaces keep its 3-column
-	// slot stable). The single visible cursor lives in aggregatePickCell and
-	// moves with (row, column), so switching columns moves it left or right.
-	m.picker = m.picker.SetBusyGlyph("  ")
+func (m model) aggregateRows() int {
 	outputs, inputs, _ := m.aggregatePickLists()
-	if max(len(outputs), len(inputs)) > 0 {
-		m.picker = m.picker.SelectValue(aggregateRowValue(m.aggregate.row))
-	}
+	return max(len(outputs), len(inputs))
+}
+
+func (m model) onBack() bool { return m.aggregate.row >= m.aggregateRows() }
+
+func (m *model) syncAggregatePick() {
+	// This screen renders its own two-column grid; the shared Picker would
+	// highlight a whole row, so it is not used here at all.
+	m.clampAggregateRow()
 }
 
 func (m model) aggregatePickCell(list []string, nodes map[string]patchbay.Node, row, col int) string {
@@ -314,6 +320,70 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 		})
 	}
 	return append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
+}
+
+// aggregateHighlight styles ONE cell, never a whole row.
+func aggregateHighlight(s string) string {
+	return lipgloss.NewStyle().
+		Background(tuikit.ColorAccent).
+		Foreground(tuikit.BestContrastOn(tuikit.ColorAccent)).
+		Bold(true).Render(s)
+}
+
+func padCell(s string, width int) string {
+	if n := width - lipgloss.Width(s); n > 0 {
+		return s + strings.Repeat(" ", n)
+	}
+	return s
+}
+
+// aggregatePickView draws the two-column grid itself. tuikit.Picker always
+// styles the whole selected row, so it is deliberately not used here.
+func (m model) aggregatePickView(w, h int) string {
+	outputs, inputs, nodes := m.aggregatePickLists()
+	rows := max(len(outputs), len(inputs))
+	colW := (w - 6) / 2
+	if colW < 12 {
+		colW = 12
+	}
+	if colW > 40 {
+		colW = 40
+	}
+	var b strings.Builder
+	b.WriteString(tuikit.StyleHelp.Render(padCell("Outputs", colW) + "  Inputs"))
+	b.WriteString("\n")
+
+	visible := h - 5
+	if visible < 3 {
+		visible = 3
+	}
+	start := 0
+	if rows > visible && m.aggregate.row >= visible {
+		start = m.aggregate.row - visible + 1
+	}
+	if maxRows := max(0, rows-visible); start > maxRows {
+		start = maxRows
+	}
+	end := min(rows, start+visible)
+	for r := start; r < end; r++ {
+		left := m.aggregatePickCell(outputs, nodes, r, 0)
+		right := m.aggregatePickCell(inputs, nodes, r, 1)
+		lp, rp := padCell(left, colW), padCell(right, colW)
+		if m.aggregate.column == 0 && m.aggregate.row == r {
+			lp = aggregateHighlight(left) + strings.Repeat(" ", max(0, colW-lipgloss.Width(left)))
+		}
+		if m.aggregate.column == 1 && m.aggregate.row == r {
+			rp = aggregateHighlight(right) + strings.Repeat(" ", max(0, colW-lipgloss.Width(right)))
+		}
+		b.WriteString(lp + "  " + rp)
+		b.WriteString("\n")
+	}
+	back := "Back"
+	if m.onBack() {
+		back = aggregateHighlight(back)
+	}
+	b.WriteString(back)
+	return b.String()
 }
 
 // aggregateActiveNode is the interface under the shared (row, column) cursor.
@@ -490,19 +560,19 @@ func (m *model) toggleAggregateActive() {
 	m.syncAggregatePick()
 }
 
-// aggregatePickKey owns the 2-column grid. Picker's own h is "back" on every
-// plain list, so it MUST be intercepted here: in this grid h/l switch columns.
+// aggregatePickKey owns the 2-column grid. It handles every key itself:
+// tuikit.Picker is not used here, and h/arrows move the cursor to the other
+// column while tab toggles selection and enter/l is the action key.
 func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	k := msg.String()
-	switch k {
+	switch msg.String() {
 	case "esc", "backspace":
 		m.pop()
 		return m, nil
-	case "h", "l", "left", "right":
-		// Vim and arrow keys both switch columns; j/k/up/down stay on the
-		// shared row. With two columns either direction toggles.
-		m.aggregate.column = 1 - m.aggregate.column
-		m.syncAggregatePick()
+	case "h", "left", "right":
+		if !m.onBack() {
+			m.aggregate.column = 1 - m.aggregate.column
+			m.syncAggregatePick()
+		}
 		return m, nil
 	case "j", "down":
 		m.aggregate.row++
@@ -514,20 +584,17 @@ func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.syncAggregatePick()
 		return m, nil
-	case "enter":
-		if m.picker.SelectedValue() == "back" {
+	case "tab":
+		if !m.onBack() {
+			m.toggleAggregateActive()
+		}
+		return m, nil
+	case "enter", "l":
+		if m.onBack() {
 			m.pop()
 			return m, nil
 		}
-		m.toggleAggregateActive()
-		return m, nil
-	case " ":
-		m.toggleAggregateActive()
-		return m, nil
-	case "n":
 		return m, m.promptAggregateName()
 	}
-	var cmd tea.Cmd
-	m.picker, cmd = m.picker.Update(msg)
-	return m, cmd
+	return m, nil
 }

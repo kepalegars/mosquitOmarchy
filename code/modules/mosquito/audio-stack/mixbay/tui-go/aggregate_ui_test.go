@@ -130,12 +130,16 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 	if m.aggregate.row != 0 || active() != "in_a" {
 		t.Fatalf("switching to the shorter column must clamp the row, got row=%d active=%s", m.aggregate.row, active())
 	}
-	key(" ")
+	key("tab")
 	if !m.aggregate.picked["in_a"] {
-		t.Fatal("space must toggle the active interface")
+		t.Fatal("tab must toggle the active interface")
+	}
+	key("n")
+	if got := m.top(); got != scrAggregatePick {
+		t.Fatalf("n must no longer open the name prompt, top=%v", got)
 	}
 
-	m.picker = m.picker.SelectValue("back")
+	m.aggregate.row = m.aggregateRows()
 	key("enter")
 	if got := m.top(); got != scrDevices {
 		t.Fatalf("enter on Back must leave the picker, got top=%v", got)
@@ -151,17 +155,28 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
 	}}
 	m.syncAggregatePick()
-	if got := m.picker.BusyGlyph(); got != "  " {
-		t.Fatalf("picker's own cursor must be hidden, glyph = %q", got)
+	view := m.aggregatePickView(100, 30)
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A analog") {
+		t.Fatalf("one cursor on the active left cell, got:\n%s", view)
 	}
-	line := m.aggregatePickItems()[1].Display
-	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ [ ]A analog") {
-		t.Fatalf("expected one cursor on the left column:\n%s", line)
+	if !strings.Contains(view, "  [ ]A microphone") {
+		t.Fatalf("the other cell must still be listed:\n%s", view)
 	}
 	m.aggregate.column = 1
-	line = m.aggregatePickItems()[1].Display
-	if strings.Count(line, "▶") != 1 || !strings.Contains(line, "▶ [ ]A microphone") {
-		t.Fatalf("expected one cursor moved to the right column:\n%s", line)
+	view = m.aggregatePickView(100, 30)
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A microphone") {
+		t.Fatalf("the one cursor must move to the right cell:\n%s", view)
+	}
+	if !strings.Contains(view, "  [ ]A analog") {
+		t.Fatalf("the left cell must still be listed:\n%s", view)
+	}
+	for i := 0; i <= m.aggregateRows(); i++ {
+		m.aggregate.row = i
+		m.syncAggregatePick()
+	}
+	m.aggregate.row = m.aggregateRows()
+	if !m.onBack() {
+		t.Fatal("the cursor must be able to reach Back")
 	}
 }
 

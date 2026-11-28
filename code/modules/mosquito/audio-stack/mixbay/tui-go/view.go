@@ -100,16 +100,19 @@ func (m model) View() string {
 		b.WriteString(m.picker.View())
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
-	case scrAggregate, scrAggregatePick:
-		titleText := "Aggregate devices"
-		if m.top() == scrAggregatePick {
-			titleText = "Pick the interfaces to aggregate"
-		}
-		title, rows := m.accentBudget(h, titleText)
+	case scrAggregate:
+		title, rows := m.accentBudget(h, "Aggregate devices")
 		m.picker = m.picker.SetSize(w, rows)
 		b.WriteString(centerBlock(title, w))
 		b.WriteString("\n")
 		b.WriteString(m.picker.View())
+		b.WriteString("\n")
+		b.WriteString(m.footer(w, ""))
+	case scrAggregatePick:
+		title, _ := m.accentBudget(h, "Pick the interfaces to aggregate")
+		b.WriteString(centerBlock(title, w))
+		b.WriteString("\n")
+		b.WriteString(m.aggregatePickView(w, h))
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
 	case scrFoundation:
@@ -349,7 +352,7 @@ func (m model) legendLine(w int) string {
 	case scrAggregate:
 		hint = "n new · a activate/deactivate · d delete · p repair · A lock · s save links · r refresh · esc/h back"
 	case scrAggregatePick:
-		hint = "j/k row · h/l column · space/enter toggle · n name & save · esc back"
+		hint = "j/k row · h/←/→ column · tab toggle · enter/l name & save or Back · esc back"
 	case scrFoundation:
 		hint = "enter/l install/remove · d default · r refresh · esc/h back"
 		if _, ok := m.selectedSplitCard(); ok {
