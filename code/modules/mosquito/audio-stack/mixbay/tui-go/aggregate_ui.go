@@ -797,13 +797,16 @@ func (m model) aggregatePickView(w, h int) string {
 	}
 	// A tentative link is shown when the cursor has already validated one
 	// side and now hovers an unvalidated cell in the other column.
+	suggestRow := -1
 	if !m.onBack() && m.aggregate.row < rows {
 		r := m.aggregate.row
 		if m.aggregate.column == 0 && !selected(rowsInfo[r].left) && hasSelR && rowsInfo[r].left != nil && !rowsInfo[r].left.empty {
 			leftBranch[r] = true
+			suggestRow = r
 		}
 		if m.aggregate.column == 1 && !selected(rowsInfo[r].right) && hasSelL && rowsInfo[r].right != nil && !rowsInfo[r].right.empty {
 			rightBranch[r] = true
+			suggestRow = r
 		}
 	}
 	minL, maxL, minR, maxR := -1, -1, -1, -1
@@ -827,16 +830,22 @@ func (m model) aggregatePickView(w, h int) string {
 	leftSpineAccent := make([]bool, rows)
 	rightSpineAccent := make([]bool, rows)
 	if showTree {
-		lo, hi := max(minL, minR), min(maxL, maxR)
-		if lo > hi {
-			center = (minL + maxR) / 2
+		// A preview puts the bar on the hovered row: the grey lead then always
+		// ends on the bar, never somewhere in the middle of a spine.
+		if suggestRow >= 0 {
+			center = suggestRow
 		} else {
-			center = (lo + hi) / 2
+			lo, hi := max(minL, minR), min(maxL, maxR)
+			if lo > hi {
+				center = (minL + maxR) / 2
+			} else {
+				center = (lo + hi) / 2
+			}
+			center = max(center, minL)
+			center = min(center, maxL)
+			center = max(center, minR)
+			center = min(center, maxR)
 		}
-		center = max(center, minL)
-		center = min(center, maxL)
-		center = max(center, minR)
-		center = min(center, maxR)
 		// The spines always reach the centre bar, even when the two sides do
 		// not overlap: otherwise a vertical would stop in mid-air.
 		leftTop, leftBot = min(minL, center), max(maxL, center)
@@ -859,6 +868,10 @@ func (m model) aggregatePickView(w, h int) string {
 	}
 	// Left spine: dashes come from the input circle and the bar leaves to
 	// the right. The right spine is the mirror image.
+	// Every glyph carries an arm for each line that actually reaches the
+	// cell: a corner without the arm of the dash that stops on it leaves a
+	// half-cell hole. A bar row that is also a branch is therefore a tee
+	// (┬/┴) or a cross (┼), never a bare corner.
 	leftGlyph := func(r int) string {
 		if leftTop == leftBot {
 			return "─"
@@ -866,16 +879,25 @@ func (m model) aggregatePickView(w, h int) string {
 		switch r {
 		case leftTop:
 			if r == center {
+				if leftBranch[r] {
+					return "┬"
+				}
 				return "┌"
 			}
 			return "┐"
 		case leftBot:
 			if r == center {
+				if leftBranch[r] {
+					return "┴"
+				}
 				return "└"
 			}
 			return "┘"
 		}
 		if r == center {
+			if leftBranch[r] {
+				return "┼"
+			}
 			return "├"
 		}
 		if leftBranch[r] {
@@ -890,16 +912,25 @@ func (m model) aggregatePickView(w, h int) string {
 		switch r {
 		case rightTop:
 			if r == center {
+				if rightBranch[r] {
+					return "┬"
+				}
 				return "┐"
 			}
 			return "┌"
 		case rightBot:
 			if r == center {
+				if rightBranch[r] {
+					return "┴"
+				}
 				return "┘"
 			}
 			return "└"
 		}
 		if r == center {
+			if rightBranch[r] {
+				return "┼"
+			}
 			return "┤"
 		}
 		if rightBranch[r] {
@@ -933,6 +964,9 @@ func (m model) aggregatePickView(w, h int) string {
 			if r == center {
 				centerPart = strings.Repeat("─", centerW)
 			}
+			// A lead is grey only when it is the hover suggestion; a spine
+			// cell is accent whenever a checked branch uses it to reach the
+			// bar, and the bar is accent once both sides have a checked cell.
 			style := func(accent bool) lipgloss.Style {
 				if accent {
 					return tuikit.StyleAccent

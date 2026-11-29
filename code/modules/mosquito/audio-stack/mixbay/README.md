@@ -707,10 +707,13 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   il se réorganise au fur et à mesure des liens. Pas d'arbre pour une carte qui
   n'a qu'un côté (HDMI). Le trait part du rond de l'entrée, rejoint l'épine
   verticale, traverse une barre centrale de longueur fixe, puis refait le chemin
-  en miroir vers la sortie. Une liaison validée est en couleur d'accent ; une
-  simple suggestion au survol reste grise jusqu'à la barre, jamais interrompue
-  dans le vide. Les jonctions se referment par un angle (`┌ ┐ └ ┘`) même quand
-  les deux côtés ne partagent aucune ligne. La largeur des colonnes est calculée en split on, donc elle ne bouge
+  en miroir vers la sortie. Une liaison validée est en couleur d'accent. Une
+  suggestion au survol place la barre sur sa propre ligne : son trait gris va
+  donc toujours du rond à la barre, jamais plus loin ni interrompu dans le vide.
+  Chaque glyphe porte une branche pour chaque trait qui l'atteint : une ligne
+  de barre qui est aussi une branche est un `┬`/`┴` ou un `┼`, jamais un coin
+  sans bras, et les jonctions se referment même quand les deux côtés ne
+  partagent aucune ligne. La largeur des colonnes est calculée en split on, donc elle ne bouge
   pas au basculement ; le trait de sortie ne s'allonge que sur l'output sous le
   curseur. En mode groupé, une direction est toujours un bloc entier ; le
   sous-ensemble précis est mémorisé par côté et revient au re-split.

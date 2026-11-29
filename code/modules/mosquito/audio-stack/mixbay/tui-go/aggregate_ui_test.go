@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -297,6 +298,75 @@ func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
 	}
 }
 
+// A dash that stops on a spine needs a glyph with an arm on that side. A
+// corner without the arm leaves a half-cell hole, so a bar row that is also a
+// branch must be a tee or a cross.
+func TestAggregateTreeJoinsEveryArm(t *testing.T) {
+	cases := []struct {
+		name     string
+		in, out  []int
+		connects []string
+	}{
+		{"all four", []int{0, 1, 2, 3}, []int{0, 1, 2, 3}, []string{"──────┼───┼──────", "──────┘   └──────"}},
+		{"four in, one out", []int{0, 1, 2, 3}, []int{0}, []string{"──────┬──────────"}},
+		{"one in, four out", []int{0}, []int{0, 1, 2, 3}, []string{"──────────┬──────"}},
+		{"two in over one out", []int{1, 2}, []int{0}, []string{"      ┌──────────"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var nodes []patchbay.Node
+			picked := map[string]bool{}
+			for i := 0; i < 4; i++ {
+				nodes = append(nodes, patchbay.Node{Name: fmt.Sprintf("in%d", i), Class: "Audio/Source", Nick: fmt.Sprintf("In %d", i), CardName: "Card", Card: "1"})
+				nodes = append(nodes, patchbay.Node{Name: fmt.Sprintf("out%d", i), Class: "Audio/Sink", Nick: fmt.Sprintf("Out %d", i), CardName: "Card", Card: "1"})
+			}
+			for _, i := range tc.in {
+				picked[fmt.Sprintf("in%d", i)] = true
+			}
+			for _, i := range tc.out {
+				picked[fmt.Sprintf("out%d", i)] = true
+			}
+			m := initialModel()
+			m.w, m.h = 100, 26
+			m.aggregate.graph = patchbay.Graph{Nodes: nodes}
+			m.aggregate.split = true
+			m.aggregate.picked = picked
+			m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
+			view := stripANSI(m.aggregatePickView(100, 26))
+			for _, want := range tc.connects {
+				if !strings.Contains(view, want) {
+					t.Fatalf("missing %q in:\n%s", want, view)
+				}
+			}
+		})
+	}
+}
+
+// A hover suggestion puts the bar on its own row, so the grey lead always
+// ends on the horizontal bar instead of somewhere along a spine.
+func TestAggregateSuggestionPutsBarOnItsRow(t *testing.T) {
+	var nodes []patchbay.Node
+	picked := map[string]bool{"in0": true, "out0": true}
+	for i := 0; i < 4; i++ {
+		nodes = append(nodes,
+			patchbay.Node{Name: fmt.Sprintf("in%d", i), Class: "Audio/Source", Nick: fmt.Sprintf("In %d", i), CardName: "Card", Card: "1"},
+			patchbay.Node{Name: fmt.Sprintf("out%d", i), Class: "Audio/Sink", Nick: fmt.Sprintf("Out %d", i), CardName: "Card", Card: "1"})
+	}
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.aggregate.graph = patchbay.Graph{Nodes: nodes}
+	m.aggregate.split = true
+	m.aggregate.picked = picked
+	m.aggregate.column, m.aggregate.row = 0, 2 // hover the unchecked In 2
+	view := stripANSI(m.aggregatePickView(100, 26))
+	if !strings.Contains(view, "──────┴───┘") {
+		t.Fatalf("the bar must sit on the hovered row:\n%s", view)
+	}
+	if !strings.Contains(view, "──────┐   ┌──────") {
+		t.Fatalf("the checked row must have no bar:\n%s", view)
+	}
+}
+
 // When the two sides do not share a row, the spine must still reach the bar:
 // corners close the gap instead of a vertical stopping in mid-air.
 func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
@@ -309,6 +379,7 @@ func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
 	}}
 	m.aggregate.split = true
 	m.aggregate.picked = map[string]bool{"in2": true, "out1": true}
+	m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
 	view := stripANSI(m.aggregatePickView(100, 26))
 	lines := strings.Split(view, "\n")
 	bar, branch := -1, -1
