@@ -705,17 +705,21 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   proposé quand une direction est déjà validée et que le curseur survole une
   cellule de l'autre colonne, puis reste affiché quand les deux sont validées ;
   il se réorganise au fur et à mesure des liens. Pas d'arbre pour une carte qui
-  n'a qu'un côté (HDMI). Le trait part de la fin du dernier mot de l'entrée,
-  rejoint l'épine verticale, traverse une barre centrale de longueur fixe, puis
-  refait le chemin en miroir vers la sortie. Il est **toujours grisé**, jamais
-  coloré. La largeur des colonnes est calculée en split on, donc elle ne bouge
+  n'a qu'un côté (HDMI). Le trait part du rond de l'entrée, rejoint l'épine
+  verticale, traverse une barre centrale de longueur fixe, puis refait le chemin
+  en miroir vers la sortie. Une liaison validée est en couleur d'accent ; une
+  simple suggestion au survol reste grise jusqu'à la barre, jamais interrompue
+  dans le vide. Les jonctions se referment par un angle (`┌ ┐ └ ┘`) même quand
+  les deux côtés ne partagent aucune ligne. La largeur des colonnes est calculée en split on, donc elle ne bouge
   pas au basculement ; le trait de sortie ne s'allonge que sur l'output sous le
   curseur. En mode groupé, une direction est toujours un bloc entier ; le
   sous-ensemble précis est mémorisé par côté et revient au re-split.
   Les cases deviennent des ronds `○`/`●` comme dans les autres TUI : côté
   input le rond est à droite du texte avec le curseur `◀` à sa droite, côté
   output le curseur `▶` est à gauche du rond ; un seul espace sépare chaque
-  rond de son mot, et les textes sont alignés vers le centre avec les titres.
+  rond de son mot ; les titres de colonnes s'alignent sur le texte (`Inputs`
+  contre la fin des libellés, `Outputs` sur leur première lettre), y compris
+  pour une ligne dont l'autre côté est vide.
   Les cartes ayant les deux côtés sont affichées avant les cartes unilatérales
   (HDMI après Quantum ES 4). Le curseur ne surligne que la cellule active,
   jamais toute la ligne. `j/k` ou `↑/↓`

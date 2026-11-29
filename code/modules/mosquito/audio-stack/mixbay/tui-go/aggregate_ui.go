@@ -697,10 +697,13 @@ func padLeft(s string, width int) string {
 
 // aggregateCell draws the label right-aligned against the centre on the input
 // side and left-aligned on the output side, with the filled/hollow circle
-// facing the connector. The cursor sits immediately before the circle.
+// facing the connector. The cursor sits on the far side of the circle, so the
+// two columns mirror each other.
 func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	if e == nil || e.empty {
-		return strings.Repeat(" ", textW+2)
+		// Same width as a filled cell, or an empty side would shift the other
+		// column by one on that row.
+		return strings.Repeat(" ", textW+3)
 	}
 	circle := "○"
 	if m.aggregate.picked[e.key] {
@@ -762,8 +765,12 @@ func (m model) aggregatePickView(w, h int) string {
 	blockW := len(slot) + cellW + leadW + 1 + centerW + 1 + leadW + cellW
 
 	var b strings.Builder
-	// Column titles line up with the text, not with the circle column.
-	header := padLeft("Inputs", labelW) + strings.Repeat(" ", cellW-labelW+leadW+1+centerW+1+leadW) + padCell("Outputs", labelW)
+	// Column titles line up with the text, not with the circle column: the
+	// input side is right-aligned like its labels, the output side starts on
+	// the first letter of its labels.
+	header := padLeft("Inputs", labelW) +
+		strings.Repeat(" ", cellW-labelW+leadW+1+centerW+1+leadW+3) +
+		padCell("Outputs", labelW)
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
@@ -816,6 +823,9 @@ func (m model) aggregatePickView(w, h int) string {
 	}
 	showTree := minL >= 0 && minR >= 0
 	center := 0
+	leftTop, leftBot, rightTop, rightBot := 0, 0, 0, 0
+	leftSpineAccent := make([]bool, rows)
+	rightSpineAccent := make([]bool, rows)
 	if showTree {
 		lo, hi := max(minL, minR), min(maxL, maxR)
 		if lo > hi {
@@ -823,18 +833,79 @@ func (m model) aggregatePickView(w, h int) string {
 		} else {
 			center = (lo + hi) / 2
 		}
-		if center < minL {
-			center = minL
+		center = max(center, minL)
+		center = min(center, maxL)
+		center = max(center, minR)
+		center = min(center, maxR)
+		// The spines always reach the centre bar, even when the two sides do
+		// not overlap: otherwise a vertical would stop in mid-air.
+		leftTop, leftBot = min(minL, center), max(maxL, center)
+		rightTop, rightBot = min(minR, center), max(maxR, center)
+		// A spine cell is full colour while it carries a checked branch to
+		// the bar. Cells that only serve a hover suggestion stay grey, and
+		// they stay grey all the way up to the bar.
+		for r := 0; r < rows; r++ {
+			if leftValid[r] {
+				for x := min(r, center); x <= max(r, center); x++ {
+					leftSpineAccent[x] = true
+				}
+			}
+			if rightValid[r] {
+				for x := min(r, center); x <= max(r, center); x++ {
+					rightSpineAccent[x] = true
+				}
+			}
 		}
-		if center > maxL {
-			center = maxL
+	}
+	// Left spine: dashes come from the input circle and the bar leaves to
+	// the right. The right spine is the mirror image.
+	leftGlyph := func(r int) string {
+		if leftTop == leftBot {
+			return "─"
 		}
-		if center < minR {
-			center = minR
+		switch r {
+		case leftTop:
+			if r == center {
+				return "┌"
+			}
+			return "┐"
+		case leftBot:
+			if r == center {
+				return "└"
+			}
+			return "┘"
 		}
-		if center > maxR {
-			center = maxR
+		if r == center {
+			return "├"
 		}
+		if leftBranch[r] {
+			return "┤"
+		}
+		return "│"
+	}
+	rightGlyph := func(r int) string {
+		if rightTop == rightBot {
+			return "─"
+		}
+		switch r {
+		case rightTop:
+			if r == center {
+				return "┐"
+			}
+			return "┌"
+		case rightBot:
+			if r == center {
+				return "┘"
+			}
+			return "└"
+		}
+		if r == center {
+			return "┤"
+		}
+		if rightBranch[r] {
+			return "├"
+		}
+		return "│"
 	}
 
 	end := min(rows, start+visible)
@@ -847,67 +918,32 @@ func (m model) aggregatePickView(w, h int) string {
 		spineL, spineR, centerPart := " ", " ", strings.Repeat(" ", centerW)
 		if showTree {
 			lineDash := strings.Repeat("─", leadW)
+			if r >= leftTop && r <= leftBot {
+				spineL = leftGlyph(r)
+				if leftBranch[r] {
+					leftDash = lineDash
+				}
+			}
+			if r >= rightTop && r <= rightBot {
+				spineR = rightGlyph(r)
+				if rightBranch[r] {
+					rightDash = lineDash
+				}
+			}
 			if r == center {
 				centerPart = strings.Repeat("─", centerW)
 			}
-			// A link between two single blocks is a plain horizontal line:
-			// no vertical segment belongs to a side with only one row.
-			if r >= minL && r <= maxL && minL != maxL {
-				if leftBranch[r] {
-					leftDash = lineDash
-					switch {
-					case r == minL:
-						spineL = "┐"
-					case r == maxL:
-						spineL = "┘"
-					case r == center:
-						spineL = "┼"
-					default:
-						spineL = "┤"
-					}
-				} else if r == center {
-					spineL = "├"
-				} else {
-					spineL = "│"
-				}
-			} else if r == minL && leftBranch[r] {
-				leftDash = lineDash
-				spineL = "─"
-			}
-			if r >= minR && r <= maxR && minR != maxR {
-				if rightBranch[r] {
-					rightDash = lineDash
-					switch {
-					case r == minR:
-						spineR = "┌"
-					case r == maxR:
-						spineR = "└"
-					case r == center:
-						spineR = "┼"
-					default:
-						spineR = "├"
-					}
-				} else if r == center {
-					spineR = "┤"
-				} else {
-					spineR = "│"
-				}
-			} else if r == minR && rightBranch[r] {
-				rightDash = lineDash
-				spineR = "─"
-			}
-			// Only a hovered, unvalidated endpoint is grey. Every segment
-			// ending at a checked point stays in full accent; the centre bar
-			// is accent as soon as a real link exists somewhere.
-			style := func(valid bool) lipgloss.Style {
-				if valid {
+			style := func(accent bool) lipgloss.Style {
+				if accent {
 					return tuikit.StyleAccent
 				}
 				return tuikit.StyleDisabled
 			}
-			conn := style(leftValid[r]).Render(leftDash+spineL) +
+			conn := style(leftValid[r]).Render(leftDash) +
+				style(leftSpineAccent[r]).Render(spineL) +
 				style(hasSelL && hasSelR).Render(centerPart) +
-				style(rightValid[r]).Render(spineR+rightDash)
+				style(rightSpineAccent[r]).Render(spineR) +
+				style(rightValid[r]).Render(rightDash)
 			b.WriteString(padCell(slot+leftCell+conn+rightCell, blockW))
 		} else {
 			b.WriteString(padCell(slot+leftCell+spaces+strings.Repeat(" ", centerW+2)+spaces+rightCell, blockW))

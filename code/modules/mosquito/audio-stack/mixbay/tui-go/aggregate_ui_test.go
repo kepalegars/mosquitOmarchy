@@ -297,6 +297,67 @@ func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
 	}
 }
 
+// When the two sides do not share a row, the spine must still reach the bar:
+// corners close the gap instead of a vertical stopping in mid-air.
+func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "in1", Class: "Audio/Source", Nick: "In one", CardName: "Card", Card: "1"},
+		{Name: "in2", Class: "Audio/Source", Nick: "In two", CardName: "Card", Card: "1"},
+		{Name: "out1", Class: "Audio/Sink", Nick: "Out one", CardName: "Card", Card: "1"},
+	}}
+	m.aggregate.split = true
+	m.aggregate.picked = map[string]bool{"in2": true, "out1": true}
+	view := stripANSI(m.aggregatePickView(100, 26))
+	lines := strings.Split(view, "\n")
+	bar, branch := -1, -1
+	for i, l := range lines {
+		if strings.Contains(l, "Out one") {
+			bar = i
+		}
+		if strings.Contains(l, "In two") {
+			branch = i
+		}
+	}
+	if bar < 0 || branch < 0 {
+		t.Fatalf("rows not rendered:\n%s", view)
+	}
+	if !strings.Contains(lines[bar], "┌") || !strings.Contains(lines[branch], "┘") {
+		t.Fatalf("spine must turn into the bar instead of stopping in mid-air:\n%s", view)
+	}
+}
+
+// Every output label starts on the same column as the "Outputs" title, even
+// on a row whose input side is empty.
+func TestAggregatePickerOutputLabelsAlignWithTitle(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "in", Class: "Audio/Source", Nick: "In", CardName: "Card", Card: "1"},
+		{Name: "out", Class: "Audio/Sink", Nick: "Out one", CardName: "Card", Card: "1"},
+		{Name: "solo", Class: "Audio/Sink", Nick: "Solo out", CardName: "Solo", Card: "2"},
+	}}
+	m.aggregate.split = true
+	lines := strings.Split(stripANSI(m.aggregatePickView(100, 26)), "\n")
+	title := runeCol(lines[0], "Outputs")
+	for _, l := range lines[1:] {
+		for _, label := range []string{"Out one", "Solo out"} {
+			if col := runeCol(l, label); col >= 0 && col != title {
+				t.Fatalf("%q starts at %d, title at %d:\n%s", label, col, title, strings.Join(lines, "\n"))
+			}
+		}
+	}
+}
+
+func runeCol(line, needle string) int {
+	i := strings.Index(line, needle)
+	if i < 0 {
+		return -1
+	}
+	return len([]rune(line[:i]))
+}
+
 func TestAggregateCardsWithBothSidesComeFirst(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
