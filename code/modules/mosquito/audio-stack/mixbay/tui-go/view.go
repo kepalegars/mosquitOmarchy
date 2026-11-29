@@ -340,7 +340,7 @@ func (m model) legendLine(w int) string {
 	var hint string
 	switch m.top() {
 	case scrDevices:
-		hint = "↑/k up · ↓/j down · enter/l open · h/q quit · r refresh"
+		hint = "↑/k up · ↓/j down · enter/l open · esc/h/q quit · r refresh"
 	case scrControls:
 		if hasControls(m.status) {
 			if m.controlModel() == modelGrid {
