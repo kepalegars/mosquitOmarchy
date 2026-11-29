@@ -44,14 +44,13 @@ func boolVal(b bool) string {
 	return "no"
 }
 
-// mainHelpKeys names the main screen's two non-obvious keys: Enter both opens
-// a row and toggles a boolean, and Left/Right change the value under the
-// cursor. The old hint said "thermal limit", which was only ever true for one
-// row.
+// mainHelpKeys names the main screen's non-obvious keys. R is a shortcut
+// rather than a row, so the legend is the only place that advertises it;
+// it uses the same "R reset all" wording as the EVO mixer.
 func mainHelpKeys() []key.Binding {
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")),
 		key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
-		key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset defaults")),
+		key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset all")),
 	}
 }

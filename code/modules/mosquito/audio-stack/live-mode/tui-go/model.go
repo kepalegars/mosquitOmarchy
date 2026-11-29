@@ -80,7 +80,8 @@ type model struct {
 
 func initialModel() model {
 	m := model{nav: []screen{scrMain}, settings: loadSettings(), cursor: tuikit.NewCursorMemory()}
-	m.picker = tuikit.NewPicker("", m.mainItems()).SetSize(m.contentSize())
+	m.picker = tuikit.NewPicker("", m.mainItems()).SetSize(m.contentSize()).
+		SetHelpKeys(mainHelpKeys()...)
 	// Build the apps picker up front: Update() calls SetSize on both pickers
 	// for every WindowSizeMsg, and a zero Picker has no delegate — SetSize on
 	// it would nil-deref inside bubbles' updatePagination and crash the TUI

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -38,5 +39,12 @@ func TestResetDefaultsNeedsConfirmation(t *testing.T) {
 	}
 	if confirmed.top() != scrMain {
 		t.Fatalf("confirmed reset left top=%d, want home", confirmed.top())
+	}
+}
+
+func TestResetShortcutAppearsInFirstDrawLegend(t *testing.T) {
+	m := initialModel()
+	if !strings.Contains(m.picker.ShortcutsHint(), "R reset all") {
+		t.Fatalf("first-draw legend missing R: %q", m.picker.ShortcutsHint())
 	}
 }
