@@ -23,6 +23,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/../vst-env.sh"
 ARCHIVE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LIB="$SCRIPT_DIR/../../../lib/elevate.bash"
 if [[ -f $LIB ]]; then
@@ -274,6 +275,7 @@ do_install(){
   fi
   tag_desktop_entry
   link_yabridge_vst3
+  configure_ableton_vst
   ok "Native Ableton Live Suite 12.4.7 installed."
 }
 
