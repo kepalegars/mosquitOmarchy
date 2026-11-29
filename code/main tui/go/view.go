@@ -10,9 +10,9 @@ import (
 
 // appVersion is the version of this SCRIPT (the mosquitOmarchy module), shown
 // top-left on the first page. It is not the version of anything it installs.
-// The installers inject the root VERSION with -X main.appVersion; "dev" only
-// appears in local builds that skip them.
-var appVersion = "dev"
+// The installers inject the root VERSION with -X main.appVersion. An
+// un-injected local build shows no version at all, never "vdev".
+var appVersion = ""
 
 // contentPolicy is the shared sizing policy (tuikit.ManagerContent). Declared
 // here once so the setup TUI and the four managers agree on how wide and how
@@ -205,7 +205,9 @@ func (m model) View() string {
 	m.runner = m.runner.SetSize(m.contentSize())
 	switch m.top() {
 	case scrMain:
-		version = "v" + appVersion
+		if appVersion != "" {
+			version = "v" + appVersion
+		}
 		title = m.homeTitle()
 		body = m.mainPicker.View()
 		bar = barLine(m.mainPicker.ShortcutsHint())

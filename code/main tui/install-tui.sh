@@ -208,7 +208,8 @@ build_tui() {
   ensure_repo_source || return 1
   info "Building the TUI (Go/Bubble Tea)…"
   local version
-  version="$(cat "$REPO/VERSION" 2>/dev/null || echo dev)"
+  version="$(cat "$REPO/VERSION" 2>/dev/null)"
+  [[ -n $version ]] || { err "Cannot read $REPO/VERSION — refusing to build a TUI with an unknown version."; return 1; }
   (cd "$TUI_GO" && "$GO_BIN" build -ldflags "-X main.appVersion=$version" -o "$TUI_BIN" .) || { err "TUI build failed."; return 1; }
   ok "TUI built and deployed: $TUI_BIN"
   install -m 0755 "$DISPATCHER" "$DISPATCHER_DST"

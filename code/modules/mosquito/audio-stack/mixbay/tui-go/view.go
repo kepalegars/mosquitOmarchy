@@ -12,7 +12,7 @@ import (
 // appVersion is the version of this SCRIPT (the mosquitomixbay module),
 // pinned top-left on every screen like the other managers. The installer
 // injects the root VERSION with -X main.appVersion.
-var appVersion = "dev"
+var appVersion = ""
 
 // versionRow renders the script version at column 0 of a full-width row, so
 // it stays glued to the top-left corner even inside centered blocks.

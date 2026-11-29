@@ -433,6 +433,20 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				// A failed stage stops the ordered install; the remaining
 				// special apps are not started behind the failure.
 				m.installStageQueue = nil
+				if strings.Contains(out, "\"error\":\"elevation_failed\"") {
+					// No command ran at all: say why, keep the ticks, and offer
+					// the log instead of a generic "finished with errors".
+					m.toast, _ = m.toast.SetWarn("elevation cancelled — nothing was changed")
+					m.pendingAction = "elevation-failed"
+					m.pendingMsg = "Elevation was cancelled or failed (sudo / polkit).\n\n" +
+						"Nothing was installed or removed, and your selection is still ticked.\n\n" +
+						"View the full log, or go back?"
+					m.pendingNo = "Back"
+					m.pendingYes = "View the log"
+					m.push(scrConfirm)
+					m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
+					return m, nil
+				}
 				// One dated log per failed run + clickable AI diagnosis; the
 				// exit code goes in the header so a success-looking log with
 				// a non-zero exit is diagnosable on sight.
@@ -1787,7 +1801,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.info = tuikit.NewInfo(m.lastOutput).SetSize(m.contentSize())
 			m.push(scrInfo)
 			return m, nil
-		case "run-errors", "run-done-log":
+		case "elevation-failed", "run-errors", "run-done-log":
 			// Show the full streamed log in the scrollable Info screen; the
 			// prompt itself was already popped, so closing the log returns to
 			// the previous menu. "run-done-log" is the same prompt on the

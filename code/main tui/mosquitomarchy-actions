@@ -4053,7 +4053,13 @@ shift || true
 # queries must stay silent, so only mutating subcommands prime it.
 case $sub in
   space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel) : ;;
-  *) mq_elevate_once ;;
+  *)
+    if ! mq_elevate_once; then
+      printf 'mosquitomarchy: elevation failed — sudo/polkit authentication was cancelled or could not be completed; no action was run.\n' >&2
+      printf '{"error":"elevation_failed"}\n'
+      exit 3
+    fi
+    ;;
 esac
 # Elevation is primed ONCE per action (mq_sudo_prime, called from
 # exec_modules/run_fixes/uninstall_module and lazily by mq_sudo): the first root

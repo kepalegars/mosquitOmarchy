@@ -360,26 +360,28 @@ mq_sudo() {
 # already prefers omaskpinpass and falls back to mosquitomarchy's themed askpass
 # / pkexec. The flock serialises simultaneous launches: the first primes sudo's
 # timestamp, the rest find it cached and return without a second prompt.
-# Best effort: a declined prompt must not abort work that needs no root.
+# A declined or failed prompt is a FAILURE: the caller must abort the action
+# instead of carrying on without root and failing halfway through the work.
 mq_elevate_once() {
   [[ -n ${MQ_ELEVATED_ONCE:-} ]] && return 0
   if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
     MQ_ELEVATED_ONCE=1; export MQ_ELEVATED_ONCE; return 0
   fi
-  local lock="${XDG_RUNTIME_DIR:-/tmp}/mq-elevate.lock" fd=""
-  exec {fd}>"$lock" 2>/dev/null || fd=""
+  local lock="${XDG_RUNTIME_DIR:-/tmp}/mq-elevate.lock" fd="" primed=1
+  exec {fd}>"$lock" || fd=""
   [[ -n $fd ]] && flock -x "$fd" 2>/dev/null || true
   # Another launch may have primed while we waited for the lock.
   if sudo -n -v 2>/dev/null; then
     MQ_SUDO_PRIMED=1; MQ_PRIME_KIND=sudo
   else
-    mq_sudo_prime || true
+    mq_sudo_prime || primed=0
   fi
   if [[ -n $fd ]]; then
     flock -u "$fd" 2>/dev/null || true
-    exec {fd}>&- 2>/dev/null || true
+    exec {fd}>&- || true
   fi
   MQ_ELEVATED_ONCE=1
   export MQ_ELEVATED_ONCE MQ_SUDO_PRIMED MQ_PRIME_KIND
+  (( primed )) || return 1
   return 0
 }
