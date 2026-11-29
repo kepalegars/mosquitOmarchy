@@ -703,9 +703,13 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   lignes, groupées par carte, jamais entrelacées. Une carte qui n'a qu'un côté
   (HDMI, par exemple) n'a **aucun** arbre. Sinon, un trait horizontal part de la
   fin du dernier mot de l'entrée, rejoint une épine verticale qui relie tous les
-  blocs de la carte, traverse un trait central de longueur fixe, puis refait le
-  même chemin en miroir vers la sortie. Les blocs ne partagent jamais de lignes,
-  donc les arbres ne se chevauchent pas.
+  blocs de la carte, traverse un trait central de longueur fixe centré sur les
+  épines, puis refait le même chemin en miroir vers la sortie (angles `┐ ┌ ┤ ├ ┘ └`
+  collés au trait, un seul espace après le dernier mot). Les blocs ne partagent
+  jamais de lignes, donc les arbres ne se chevauchent pas. L'arbre est grisé
+  tant que toutes ses extrémités ne sont pas cochées, et prend l'accent quand
+  elles le sont. La largeur des colonnes est calculée en split on, donc elle ne
+  bouge pas quand on bascule.
   Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de

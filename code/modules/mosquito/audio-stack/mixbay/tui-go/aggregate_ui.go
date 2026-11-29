@@ -641,6 +641,7 @@ type pickRow struct {
 	left, right *pickEntry
 	cardRows    int
 	sub         int
+	cardKey     string
 	linked      bool // both sides exist, so this card gets a tree
 }
 
@@ -650,7 +651,7 @@ func (m model) aggregatePickRows() []pickRow {
 		n := max(len(c.inputs), len(c.outputs))
 		linked := len(c.inputs) > 0 && len(c.outputs) > 0
 		for i := 0; i < n; i++ {
-			r := pickRow{cardRows: n, sub: i, linked: linked}
+			r := pickRow{cardRows: n, sub: i, cardKey: c.key, linked: linked}
 			if i < len(c.inputs) {
 				e := c.inputs[i]
 				r.left = &e
@@ -684,6 +685,23 @@ func (m model) aggregateCellText(e *pickEntry, row, col int) string {
 	return text
 }
 
+// aggregateTreeStyle greys a card's tree until every endpoint is selected;
+// then it takes the same accent as a selected cell.
+func (m model) aggregateTreeStyle(key string) lipgloss.Style {
+	for _, c := range m.pickCards() {
+		if c.key != key {
+			continue
+		}
+		for _, e := range append(append([]pickEntry{}, c.inputs...), c.outputs...) {
+			if !m.aggregate.picked[e.key] {
+				return tuikit.StyleDisabled
+			}
+		}
+		return tuikit.StyleAccent
+	}
+	return tuikit.StyleDisabled
+}
+
 // aggregatePickView draws inputs on the left and outputs on the right. Cards
 // are rendered as consecutive blocks, so their two sides align even when one
 // has more nodes than the other. A card block is tied together by a small tree:
@@ -692,8 +710,13 @@ func (m model) aggregateCellText(e *pickEntry, row, col int) string {
 func (m model) aggregatePickView(w, h int) string {
 	rowsInfo := m.aggregatePickRows()
 	rows := len(rowsInfo)
+	// Measure the columns in SPLIT ON mode even while grouped mode is shown:
+	// grouped labels are shorter, so using them would shift both columns when
+	// the user presses s. The budget must be a property of the interface set.
+	probe := m
+	probe.aggregate.split = true
 	labelW := 8
-	for _, r := range rowsInfo {
+	for _, r := range probe.aggregatePickRows() {
 		for _, e := range []*pickEntry{r.left, r.right} {
 			if e == nil || e.empty {
 				continue
@@ -703,16 +726,18 @@ func (m model) aggregatePickView(w, h int) string {
 			}
 		}
 	}
+	// One extra column guarantees at least one dash before every spine.
+	labelW++
 	if labelW > 36 {
 		labelW = 36
 	}
 	const centerW = 3
 	const slot = "   "
-	blockW := len(slot) + labelW + 1 + 1 + centerW + 1 + labelW + 1
+	blockW := len(slot) + labelW + 1 + centerW + 1 + labelW
 
 	var b strings.Builder
-	header := padCell("Inputs", labelW+1) + " " + strings.Repeat(" ", centerW) + " " +
-		strings.Repeat(" ", labelW+1-len("Outputs")) + "Outputs"
+	header := padCell("Inputs", labelW) + " " + strings.Repeat(" ", centerW) + " " +
+		strings.Repeat(" ", labelW-len("Outputs")) + "Outputs"
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
@@ -740,28 +765,55 @@ func (m model) aggregatePickView(w, h int) string {
 		leftW, rightW := lipgloss.Width(leftText), lipgloss.Width(rightText)
 		if !info.linked {
 			// No counterpart on the other side: no tree at all.
-			line := slot + padCell(leftText, labelW+1) + strings.Repeat(" ", centerW+2) +
-				strings.Repeat(" ", labelW+1-rightW) + rightText
+			line := slot + padCell(leftText, labelW) + strings.Repeat(" ", centerW+2) +
+				strings.Repeat(" ", labelW-rightW) + rightText
 			b.WriteString(padCell(line, blockW))
 			b.WriteString("\n")
 			continue
 		}
-		center := info.cardRows / 2
+		center := (info.cardRows - 1) / 2
+		top, bottom := info.sub == 0, info.sub == info.cardRows-1
 		spineL, spineR, centerPart := "│", "│", strings.Repeat(" ", centerW)
-		if info.cardRows == 1 {
+		switch {
+		case info.cardRows == 1:
 			spineL, spineR, centerPart = "─", "─", strings.Repeat("─", centerW)
-		} else if info.sub == center {
+		case info.sub == center:
 			spineL, spineR, centerPart = "┼", "┼", strings.Repeat("─", centerW)
+		default:
+			// Corners join flush: a branch from the left enters ┐/┤/┘ and a
+			// branch to the right leaves ┌/├/└. No free-floating dashes.
+			if leftW > 0 {
+				switch {
+				case top:
+					spineL = "┐"
+				case bottom:
+					spineL = "┘"
+				default:
+					spineL = "┤"
+				}
+			}
+			if rightW > 0 {
+				switch {
+				case top:
+					spineR = "┌"
+				case bottom:
+					spineR = "└"
+				default:
+					spineR = "├"
+				}
+			}
 		}
-		leftDash := strings.Repeat(" ", labelW+1-leftW)
+		// Exactly one space after the last letter, then dashes up to the
+		// spine; mirrored on the output side before its first letter.
+		leftDash, rightDash := strings.Repeat(" ", labelW-leftW), strings.Repeat(" ", labelW-rightW)
 		if leftW > 0 {
-			leftDash = strings.Repeat("─", labelW+1-leftW)
+			leftDash = " " + strings.Repeat("─", labelW-leftW-1)
 		}
-		rightDash := strings.Repeat(" ", labelW+1-rightW)
 		if rightW > 0 {
-			rightDash = strings.Repeat("─", labelW+1-rightW)
+			rightDash = strings.Repeat("─", labelW-rightW-1) + " "
 		}
-		line := slot + leftText + leftDash + spineL + centerPart + spineR + rightDash + rightText
+		tree := m.aggregateTreeStyle(info.cardKey).Render(leftDash + spineL + centerPart + spineR + rightDash)
+		line := slot + leftText + tree + rightText
 		b.WriteString(padCell(line, blockW))
 		b.WriteString("\n")
 	}

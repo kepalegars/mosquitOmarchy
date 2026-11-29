@@ -213,6 +213,21 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	}
 }
 
+func TestAggregatePickerColumnsDoNotMoveOnSplitToggle(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8 very long output label", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+	}}
+	columns := func() string { return strings.Split(m.aggregatePickView(100, 26), "\n")[0] }
+	grouped := columns()
+	m.aggregate.split = true
+	if got := columns(); got != grouped {
+		t.Fatalf("split toggle must not move the columns:\ngrouped: %q\nsplit:   %q", grouped, got)
+	}
+}
+
 func TestAggregateGroupingSeparatesHdmiFromAnalog(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
