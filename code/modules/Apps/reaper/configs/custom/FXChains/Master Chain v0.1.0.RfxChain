@@ -1,0 +1,30 @@
+BYPASS 0 0
+<JS "BirdBird ReaScript Testing/Global Sampler/BirdBird_Global Sampler.jsfx" ""
+  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+>
+FXID {85AE0B77-3A0D-BFFE-3DFB-4D0AE03319DC}
+WAK 0 0
+BYPASS 0 0
+<JS "ReaTeam JSFX/Utility/zenomod_VU Meter (ZenoMOD).jsfx" ""
+  1 0 -18 -6 50 0.0053 0 1 0 0 1 0 0 - - - - - - -20 -20 0 0 -21 -21 -316.5 -316.5 - - - - - - - - - - - - 3 2 3 0 1 0 0 12 300 1.25 0 - - - - - - - - - - - - - 1
+>
+FXID {D214DBDD-D097-C789-C656-3AD65B1E5FC1}
+WAK 0 2
+BYPASS 0 0
+<JS ReJJ/ReSpectrum/ReSpectrum.jsfx ""
+  3 0 0 0 3 1 2 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+>
+FXID {6C193D12-5416-DE16-8A17-B42BB2139F2E}
+WAK 0 2
+BYPASS 0 0
+<JS loser/gfxGoniometer ""
+  0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+>
+FXID {F0FAE0A1-4D76-024C-96B9-B24A3AC5EAAF}
+WAK 0 2
+BYPASS 0 0
+<JS analysis/gfxscope ""
+  5000 -10 0 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+>
+FXID {333C6F86-D160-7FC3-D52F-8EBE5491475C}
+WAK 0 2

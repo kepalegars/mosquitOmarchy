@@ -8,3 +8,4 @@
 # NEVER list extensions managed by the modules (they would be overwritten with
 # stale binaries): reaper_reapack-*.so, reaper_sws-*.so, reaper_imgui-*.so.
 reaper_playhead-x64.so
+reaper_js_ReaScriptAPI64.so

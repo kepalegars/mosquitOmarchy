@@ -34,16 +34,22 @@ variant="$mode"
 
 font_mode="$(cat "$STATE/font-mode" 2>/dev/null || echo system)"
 font=""
-if [[ $font_mode == system ]]; then
-  font="$(omarchy-font-current 2>/dev/null || true)"
-  if [[ -z $font ]] && command -v fc-match >/dev/null 2>&1; then
-    font="$(fc-match monospace -f '%{family}\n' | head -1 | cut -d, -f1)"
-  fi
-else
-  # Reapertips choice: the theme keeps its Fira Sans, and the native menus get
-  # the same family instead of libSwell's stock Liberation Sans.
-  font="Fira Sans"
-fi
+case $font_mode in
+  system)
+    font="$(omarchy-font-current 2>/dev/null || true)"
+    if [[ -z $font ]] && command -v fc-match >/dev/null 2>&1; then
+      font="$(fc-match monospace -f '%{family}\n' | head -1 | cut -d, -f1)"
+    fi
+    ;;
+  reapertips)
+    # Kept for installs made before --fonts accepted a family name.
+    font='Fira Sans'
+    ;;
+  *)
+    # Explicit family name: use it for the theme and the native menus alike.
+    font="$font_mode"
+    ;;
+esac
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

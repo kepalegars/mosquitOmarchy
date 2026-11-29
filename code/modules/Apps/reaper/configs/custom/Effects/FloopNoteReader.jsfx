@@ -1,0 +1,164 @@
+desc:Floop Note Reader
+// @version 2.1.2
+// @author Floop-s
+// @about Static JSFX reader for Floop Scratchpad. Uses gmem to receive notes and @serialize for auto-persistence.
+
+slider1:0<0,1000000,1>-Track ID (Hidden)
+slider2:0<0,1000000,1>-Project ID (Hidden)
+
+options:gmem=FloopScratchpad
+
+@init
+last_version = -1;
+last_track_id = -1;
+force_init = 1;
+
+@serialize
+file_var(0, font_scale);
+file_var(0, force_big);
+file_var(0, bg_r);
+file_var(0, bg_g);
+file_var(0, bg_b);
+file_string(0, #note_text);
+file_var(0, slider2);
+
+// Detect fresh uninitialized plugin (font_scale is 0 in fresh memory)
+(font_scale == 0) ? (
+  font_scale = 1.30;
+  bg_r = 0.93;
+  bg_g = 0.95;
+  bg_b = 0.65;
+);
+
+@gfx 400 140
+// DPI support for Retina macOS / HiDPI Windows
+scale = max(gfx_ext_retina, 1);
+
+track_id = slider1;
+proj_id = slider2;
+offset = track_id * 1024;
+
+// Read only if the global gmem[0] matches this plugin's Project ID
+gmem_active = (gmem[0] == proj_id);
+
+gmem_active ? (
+  version = gmem[offset + 1023];
+) : (
+  version = last_version; // don't update if inactive project
+);
+
+// Update only if Lua bumps version for this track.
+gmem_active && (track_id != last_track_id || version != last_version) ? (
+  last_track_id = track_id;
+  last_version = version;
+  
+  version > 0 ? (
+    len = gmem[offset];
+    #note_text = "";
+    i = 0;
+    // Fast native string building via strcpy avoidance
+    while (i < len && i < 1000) (
+      str_setchar(#note_text, i, gmem[offset + 1 + i]);
+      i += 1;
+    );
+    str_setlen(#note_text, i);
+    
+    font_scale = gmem[offset + 1018];
+    font_scale <= 0 ? font_scale = 1.30 : font_scale;
+    force_big = gmem[offset + 1019];
+    bg_r = gmem[offset + 1020];
+    bg_g = gmem[offset + 1021];
+    bg_b = gmem[offset + 1022];
+    
+    force_init = 1;
+  );
+);
+
+gfx_r = bg_r; gfx_g = bg_g; gfx_b = bg_b;
+gfx_rect(0,0,gfx_w,gfx_h);
+
+pad = 6 * scale;
+area_w = max(10, gfx_w - pad*2);
+area_h = max(10, gfx_h - pad*2);
+
+compact = (gfx_w < 260 * scale) || (gfx_h < 90 * scale);
+base_sz = (compact ? 14 : 18) * font_scale * scale;
+sz = min(max(base_sz, 12 * scale), 40 * scale);
+
+force_big ? (
+  sz = sz;
+) : (
+  while (sz > 10 * scale && area_w < (sz*3)) (
+    sz -= 1;
+  );
+);
+
+gfx_setfont(1, "sans-serif", sz);
+
+strlen(#note_text) > 0 ? (
+    // Lazy String Wrapping Optimization
+    (force_init || gfx_w != last_gfx_w || font_scale != last_font_scale) ? (
+      last_gfx_w = gfx_w;
+      last_font_scale = font_scale;
+      force_init = 0;
+      
+      #wrapped_text = "";
+      #word = "";
+      j = 0;
+      text_len = strlen(#note_text);
+      curr_x = pad;
+      
+      while (j <= text_len) (
+        c = j < text_len ? str_getchar(#note_text, j) : 32;
+        
+        c == 13 ? (
+          0; // Ignore \r
+        ) : (
+          (c == 32 || c == 10 || j == text_len) ? (
+            gfx_measurestr(#word, w, h);
+            
+            (curr_x + w > gfx_w - pad) && (curr_x > pad) ? (
+               strcat(#wrapped_text, "\n");
+               curr_x = pad;
+            );
+            
+            strcat(#wrapped_text, #word);
+            curr_x += w;
+            
+            (c == 32 && j < text_len) ? (
+               strcat(#wrapped_text, " ");
+               gfx_measurestr(" ", spc_w, h);
+               curr_x += spc_w;
+            );
+            
+            (c == 10) ? (
+               strcat(#wrapped_text, "\n");
+               curr_x = pad;
+            );
+            
+            #word = "";
+            str_setlen(#word, 0);
+          ) : (
+            w_len = strlen(#word);
+            str_setchar(#word, w_len, c);
+            str_setlen(#word, w_len + 1);
+          );
+        );
+        j += 1;
+      );
+    );
+
+  // Dynamic text color based on background luminance
+  luma = (0.299 * bg_r) + (0.587 * bg_g) + (0.114 * bg_b);
+  luma < 0.4 ? (
+    gfx_r = 0.95; gfx_g = 0.95; gfx_b = 0.95; // Light text
+  ) : (
+    gfx_r = 0.15; gfx_g = 0.15; gfx_b = 0.15; // Dark text
+  );
+  
+  gfx_x = pad; gfx_y = pad;
+  gfx_drawstr(#wrapped_text);
+) : (
+  gfx_r = 0.8; gfx_g = 0.5; gfx_b = 0.5;
+  gfx_x = pad; gfx_y = pad; gfx_drawstr("No saved note for this track");
+);

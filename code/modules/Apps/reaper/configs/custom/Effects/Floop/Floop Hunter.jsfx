@@ -1,0 +1,62 @@
+desc:Floop Hunter (Unified)
+version: 1.2.1
+author: Floop
+about: Unified artifact reduction. Slider 1 for Gain, Slider 2 for Plosive HPF.
+
+slider1:0<-60,12,0.1>Artifact Gain (dB)
+slider2:20<20,500,1>Plosive HPF Cutoff (Hz)
+
+@init
+db_scale = 1/20;
+smooth = 0.999;
+current_gain = 1;
+current_hpf_hz = 20;
+
+// HPF Biquad Init
+hpf_b0=1; hpf_b1=0; hpf_b2=0; hpf_a1=0; hpf_a2=0;
+hpf_x1=0; hpf_x2=0; hpf_y1=0; hpf_y2=0;
+hpf_rx1=0; hpf_rx2=0; hpf_ry1=0; hpf_ry2=0;
+
+function update_hpf(fc, Q) (
+  w0 = 2 * $pi * fc / srate;
+  cosw0 = cos(w0);
+  sinw0 = sin(w0);
+  alpha = sinw0 / (2 * Q);
+  
+  a0 = 1 + alpha;
+  hpf_b0 = ((1 + cosw0) / 2) / a0;
+  hpf_b1 = (-(1 + cosw0)) / a0;
+  hpf_b2 = ((1 + cosw0) / 2) / a0;
+  hpf_a1 = (-2 * cosw0) / a0;
+  hpf_a2 = (1 - alpha) / a0;
+);
+update_hpf(20, 0.707);
+
+@slider
+target_gain = 10 ^ (slider1 * db_scale);
+target_hpf_hz = slider2;
+
+@sample
+// Smooth parameters per sample to avoid zipper noise during rapid envelopes
+current_gain = current_gain * smooth + target_gain * (1 - smooth);
+current_hpf_hz = current_hpf_hz * smooth + target_hpf_hz * (1 - smooth);
+
+// Update coefficients dynamically if the frequency has meaningfully changed
+abs(current_hpf_hz - last_hpf_hz) > 0.5 ? (
+  update_hpf(current_hpf_hz, 0.707);
+  last_hpf_hz = current_hpf_hz;
+);
+
+spl0 *= current_gain;
+spl1 *= current_gain;
+
+// HPF Processing ALWAYS ON (even at 20Hz) to prevent phase-jump clicks
+out0 = hpf_b0*spl0 + hpf_b1*hpf_x1 + hpf_b2*hpf_x2 - hpf_a1*hpf_y1 - hpf_a2*hpf_y2;
+hpf_x2 = hpf_x1; hpf_x1 = spl0;
+hpf_y2 = hpf_y1; hpf_y1 = out0;
+spl0 = out0;
+
+out1 = hpf_b0*spl1 + hpf_b1*hpf_rx1 + hpf_b2*hpf_rx2 - hpf_a1*hpf_ry1 - hpf_a2*hpf_ry2;
+hpf_rx2 = hpf_rx1; hpf_rx1 = spl1;
+hpf_ry2 = hpf_ry1; hpf_ry1 = out1;
+spl1 = out1;

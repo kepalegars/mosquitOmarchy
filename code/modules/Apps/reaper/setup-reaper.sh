@@ -179,4 +179,10 @@ case "$LSP" in
     ;;
 esac
 
+# Native Wayland SWELL + ReaImGui abort on exit (core dump at plugin teardown).
+# Silence only REAPER's crash toast; cores still land in systemd-coredump.
+if [[ $MODE == wayland ]] && command -v omarchy-crash-mute >/dev/null 2>&1; then
+  omarchy-crash-mute reaper >/dev/null 2>&1 || true
+fi
+
 echo "Done. Launch REAPER from the launcher (or: ~/.local/bin/reaper-launch)."

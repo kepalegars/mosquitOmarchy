@@ -19,7 +19,9 @@
 # The manifest in .mosquitomarchy/ records only what a revert owns: reaper.ini,
 # the generated theme, the splash, libSwell colours and the toolbar icons.
 #
-# Usage: setup-reaper-config.sh [--fonts=system|reapertips] [--revert]
+# Usage: setup-reaper-config.sh [--fonts=system|reapertips|<font family>] [--revert]
+# Any other --fonts value is used verbatim as the font family name. A name
+# pinned in ~/.local/state/mosquitomarchy/reaper-font replaces "system".
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo
 set -euo pipefail
@@ -37,14 +39,19 @@ MODE=install
 FONTS=system
 for a in "$@"; do
   case "$a" in
-    --fonts=system|--fonts=reapertips) FONTS="${a#*=}" ;;
+    --fonts=*) FONTS="${a#*=}" ;;
     --revert) MODE=revert ;;
   esac
 done
-case "$FONTS" in
-  system|reapertips) ;;
-  *) echo "Unknown font choice: $FONTS (expected system or reapertips)" >&2; exit 1 ;;
-esac
+# A pinned family name replaces the "system" choice: that is how the config
+# install selects a named font instead of Omarchy's current (monospace) one.
+FONT_PIN="$HOME/.local/state/mosquitomarchy/reaper-font"
+if [[ $FONTS == system && -s $FONT_PIN ]]; then
+  FONTS="$(<"$FONT_PIN")"
+fi
+[[ -n $FONTS ]] || { echo "Empty font choice" >&2; exit 1; }
+FONT_NAME="$FONTS"
+[[ $FONT_NAME == reapertips ]] && FONT_NAME='Fira Sans'
 
 # REAPER holds these files open. Replacing the ini/theme under a running app
 # crashes it; fail early even when this script is called directly.
@@ -261,8 +268,8 @@ echo "== 2/7 ReaPack + SWS ="
 # so the user can pick a version. Non-fatal, like the LSP step.
 bash "$HERE/reaper-addons.bash" install "$RES/UserPlugins" || true
 
-echo "== 3/7 Fonts ($FONTS) =="
-if [[ $FONTS == reapertips && -d $FONTDIR ]]; then
+echo "== 3/7 Fonts ($FONT_NAME) =="
+if [[ $FONTS != system && -d $FONTDIR ]]; then
   mkdir -p "$HOME/.local/share/fonts"
   for f in "$FONTDIR"/*.ttf; do
     [[ -f $f ]] || continue
@@ -271,9 +278,19 @@ if [[ $FONTS == reapertips && -d $FONTDIR ]]; then
     cp -f -- "$f" "$dst"
   done
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$HOME/.local/share/fonts" >/dev/null || true
-  echo "Installed the Reapertips fonts (Fira Sans, Roboto)."
+  echo "Installed the bundled fonts (Fira Sans, Roboto)."
 else
-  echo "Using Omarchy's system font."
+  echo "Using the font already available on this system."
+fi
+
+# The theme archive only ships Roboto Bold. Without a Regular, every REAPER
+# label would render in bold, so fetch it when Roboto is the chosen family.
+if [[ $FONT_NAME == Roboto ]] \
+   && ! fc-match 'Roboto:style=Regular' -f '%{family}\n' 2>/dev/null | grep -qx Roboto; then
+  mkdir -p "$HOME/.local/share/fonts"
+  curl -fsSL --max-time 60 -o "$HOME/.local/share/fonts/Roboto.ttf" \
+    'https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf' || true
+  command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$HOME/.local/share/fonts" >/dev/null || true
 fi
 
 echo "== 4/7 Custom config (backup first) =="
@@ -305,7 +322,7 @@ cp -f -- "$THEME_DARK" "$STATE/reapertips-base-dark.ReaperThemeZip"
 if [[ -n $THEME_LIGHT ]]; then
   cp -f -- "$THEME_LIGHT" "$STATE/reapertips-base-light.ReaperThemeZip"
 fi
-printf '%s\n' "$FONTS" >"$STATE/font-mode"
+printf '%s\n' "$FONT_NAME" >"$STATE/font-mode"
 if [[ -f $COLORTHEME ]]; then
   [[ -f $STATE/libSwell-base.colortheme ]] || cp -f -- "$COLORTHEME" "$STATE/libSwell-base.colortheme"
 fi
@@ -349,5 +366,10 @@ if [[ -f $SPLASH ]]; then
   set_ini splashimage "$RES/splash.png"
 fi
 
+# The shipped reaper.ini records/peaks into this tree; create it only now,
+# after every config step above succeeded.
+mkdir -p "$HOME/Music/Reaper/Temp/Recordings" "$HOME/Music/Reaper/Temp/ReaPeaks"
+
 echo "Backup: $BK"
+echo "Recording/peak folders ready: $HOME/Music/Reaper/Temp"
 echo "Done. Launch REAPER from the launcher (or: ~/.local/bin/reaper-launch)."

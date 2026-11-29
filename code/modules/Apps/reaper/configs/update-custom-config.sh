@@ -9,14 +9,21 @@
 #   reaper-extstate.ini      Theme Adjuster v6/v7 UI state
 #   reaper-kb.ini            custom actions (SCR/KEY entries)
 #   reapack.ini              ReaPack repositories and install settings
-#   Scripts/                 Lua scripts (+ their images) and __startup.lua
+#   reaper-screensets.ini    saved screensets
+#   reaper-menu.ini          floating toolbar / menu layout
+#   S&M*.ini, sws-*.ini, BR.ini  SWS settings (cyclactions, auto-colour, BR)
+#   reaper-fxtags.ini        FX category tags
+#   ReaPack/registry.db      installed ReaPack packages (paths are relative)
+#   Scripts/                 the whole Lua/EEL script tree (+ images, __startup.lua)
+#   ReaImGui/                script window sizes/positions and dock/table settings
 #   Effects/                 JSFX and their .jsfx-inc dependencies
-#   FXChains/, TrackTemplates/  exported chains/templates when present
+#   FXChains/, TrackTemplates/, ProjectTemplates/  exported chains/templates
+#   SMB/                     settings of the ReaPack-managed SMB extension
 #   UserPlugins/               only the binaries listed in extra-user-plugins.list
 #
-# Deliberately NOT copied: extensions managed by the modules (ReaPack, SWS,
-# ReaImGui), Data/ (generated), ReaPack/ (package cache), licence files, and
-# machine-bound ini keys.
+# Deliberately NOT copied: extension binaries managed by the modules (ReaPack,
+# SWS, ReaImGui), Data/ (generated), the rest of ReaPack/ (package cache),
+# licence files, and machine-bound ini keys.
 #
 # In reaper.ini the [nag] section and the theme/splash pointers are stripped:
 # the config installer writes lastthemefn5, splash and splashimage itself with
@@ -43,15 +50,29 @@ if command -v pgrep >/dev/null 2>&1 && pgrep -x reaper >/dev/null 2>&1; then
   warn "REAPER is running: its ini may be rewritten on exit. Close it for a clean snapshot."
 fi
 
-# Plain copies: theme/layouts, custom actions, ReaPack repository list.
-for f in reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini; do
+# Plain copies: theme/layouts, custom actions, ReaPack repository list,
+# screensets, toolbar/menu and SWS settings.
+for f in reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini \
+         reaper-screensets.ini reaper-menu.ini reaper-fxtags.ini BR.ini \
+         'S&M.ini' 'S&M_Cyclactions.ini' sws-autocoloricon.ini; do
   if [[ -f "$RES/$f" ]]; then
     cp -f -- "$RES/$f" "$DEST/$f"
   elif [[ $f == reaper-kb.ini || $f == reapack.ini ]]; then
     warn "$f not present — no custom actions/repositories were snapshotted."
     rm -f -- "$DEST/$f"
+  else
+    rm -f -- "$DEST/$f"
   fi
 done
+
+# The installed-package database, not the ReaPack cache. Its paths are
+# resource-relative, so it travels with the shipped Scripts/Effects trees.
+mkdir -p "$DEST/ReaPack"
+if [[ -f "$RES/ReaPack/registry.db" ]]; then
+  cp -f -- "$RES/ReaPack/registry.db" "$DEST/ReaPack/registry.db"
+else
+  rm -f -- "$DEST/ReaPack/registry.db"
+fi
 
 # Sanitised global settings.
 python3 - "$RES/reaper.ini" "$DEST/reaper.ini" <<'PY'
@@ -70,9 +91,9 @@ for line in open(src, encoding="utf-8", errors="replace").read().splitlines():
 open(dst, "w", encoding="utf-8").write("\n".join(out).rstrip() + "\n")
 PY
 
-# Scripts/JSFX/chains/templates. Replace each tree so removed files do not
-# linger in the shipped config.
-for d in Scripts Effects FXChains TrackTemplates; do
+# Script trees, script-window settings, chains/templates. Replace each tree so
+# removed files do not linger in the shipped config.
+for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates SMB; do
   if [[ -d "$RES/$d" ]]; then
     rm -rf -- "$DEST/$d"
     mkdir -p -- "$DEST/$d"
@@ -125,10 +146,12 @@ if ! find "$DEST/UserPlugins" -mindepth 1 -print -quit | grep -q .; then
 fi
 
 info "Custom config updated from $RES"
-for f in reaper.ini reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini; do
+for f in reaper.ini reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini \
+         reaper-screensets.ini reaper-menu.ini reaper-fxtags.ini BR.ini \
+         'S&M.ini' 'S&M_Cyclactions.ini' sws-autocoloricon.ini ReaPack/registry.db; do
   [[ -f $DEST/$f ]] && printf '    %-26s %s bytes\n' "$f" "$(wc -c < "$DEST/$f")"
 done
-for d in Scripts Effects FXChains TrackTemplates UserPlugins; do
+for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates SMB UserPlugins; do
   [[ -d $DEST/$d ]] && printf '    %-26s %s files\n' "$d/" "$(find "$DEST/$d" -type f | wc -l)"
 done
 ok "Review the diff from the repo root, then commit: git diff --stat -- code/modules/Apps/reaper/configs/custom/"
