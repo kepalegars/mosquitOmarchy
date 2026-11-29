@@ -20,8 +20,8 @@
 # the generated theme, the splash, libSwell colours and the toolbar icons.
 #
 # Usage: setup-reaper-config.sh [--fonts=system|reapertips|<font family>] [--revert]
-# Any other --fonts value is used verbatim as the font family name. A name
-# pinned in ~/.local/state/mosquitomarchy/reaper-font replaces "system".
+# The TUI's two choices are Fira Sans ("reapertips") and Roboto ("system").
+# Any other value is used verbatim as the font family name.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo
 set -euo pipefail
@@ -43,15 +43,15 @@ for a in "$@"; do
     --revert) MODE=revert ;;
   esac
 done
-# A pinned family name replaces the "system" choice: that is how the config
-# install selects a named font instead of Omarchy's current (monospace) one.
-FONT_PIN="$HOME/.local/state/mosquitomarchy/reaper-font"
-if [[ $FONTS == system && -s $FONT_PIN ]]; then
-  FONTS="$(<"$FONT_PIN")"
-fi
-[[ -n $FONTS ]] || { echo "Empty font choice" >&2; exit 1; }
-FONT_NAME="$FONTS"
-[[ $FONT_NAME == reapertips ]] && FONT_NAME='Fira Sans'
+# The other TUI button used to mean "the system font", but that font is
+# monospace here and REAPER's fixed-width labels do not fit it. It now always
+# means Roboto, on every machine, regardless of any local configuration.
+case "$FONTS" in
+  system|roboto|Roboto) FONT_NAME=Roboto ;;
+  reapertips)           FONT_NAME='Fira Sans' ;;
+  '')                   echo "Empty font choice" >&2; exit 1 ;;
+  *)                    FONT_NAME="$FONTS" ;;
+esac
 
 # REAPER holds these files open. Replacing the ini/theme under a running app
 # crashes it; fail early even when this script is called directly.
@@ -269,7 +269,7 @@ echo "== 2/7 ReaPack + SWS ="
 bash "$HERE/reaper-addons.bash" install "$RES/UserPlugins" || true
 
 echo "== 3/7 Fonts ($FONT_NAME) =="
-if [[ $FONTS != system && -d $FONTDIR ]]; then
+if [[ -d $FONTDIR ]]; then
   mkdir -p "$HOME/.local/share/fonts"
   for f in "$FONTDIR"/*.ttf; do
     [[ -f $f ]] || continue
@@ -279,8 +279,6 @@ if [[ $FONTS != system && -d $FONTDIR ]]; then
   done
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$HOME/.local/share/fonts" >/dev/null || true
   echo "Installed the bundled fonts (Fira Sans, Roboto)."
-else
-  echo "Using the font already available on this system."
 fi
 
 # The theme archive only ships Roboto Bold. Without a Regular, every REAPER
