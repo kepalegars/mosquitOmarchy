@@ -269,6 +269,24 @@ func TestAggregatePickerColumnsDoNotMoveOnSplitToggle(t *testing.T) {
 	}
 }
 
+func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "in", Class: "Audio/Source", Nick: "In", CardName: "Card", Card: "1"},
+		{Name: "out", Class: "Audio/Sink", Nick: "Out", CardName: "Card", Card: "1"},
+	}}
+	m.aggregate.split = true
+	m.aggregate.picked = map[string]bool{"in": true, "out": true}
+	view := m.aggregatePickView(100, 26)
+	if strings.Contains(view, " ───") {
+		t.Fatalf("a dash must not start with a gap next to a circle/hook:\n%s", view)
+	}
+	if !strings.Contains(view, "──────") {
+		t.Fatalf("expected a continuous lead:\n%s", view)
+	}
+}
+
 func TestAggregateCardsWithBothSidesComeFirst(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
@@ -395,4 +413,20 @@ func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 			t.Fatalf("Close must not be listed: %+v", it)
 		}
 	}
+}
+
+// The PipeWire-links status rows are children of that section: they sit one
+// indent to the right, exactly like "no aggregate yet" under the first one.
+func TestAggregateLinksEmptyStateIsIndented(t *testing.T) {
+	m := model{}
+	m.patchbay.states = nil
+	for _, it := range m.aggregateItems() {
+		if strings.Contains(it.Display, "presets yet") {
+			if it.Display != "  no presets yet" {
+				t.Fatalf("link empty state = %q, want '  no presets yet'", it.Display)
+			}
+			return
+		}
+	}
+	t.Fatal("no link empty-state row")
 }

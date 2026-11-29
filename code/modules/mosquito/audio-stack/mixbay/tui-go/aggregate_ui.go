@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -205,6 +206,12 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			if it.Disabled {
 				it.Display = fmt.Sprintf("  %-28s %-12s", name, "unavailable")
 			}
+		} else if it.Value == "" && it.Disabled {
+			// Status rows (No presets yet, Loading…, Error:…) belong to
+			// this section, not to the page: indent them like "no
+			// aggregate yet" under the heading above.
+			r := []rune(it.Display)
+			it.Display = "  " + string(unicode.ToLower(r[0])) + string(r[1:])
 		}
 		items = append(items, it)
 	}
@@ -839,7 +846,7 @@ func (m model) aggregatePickView(w, h int) string {
 		leftDash, rightDash := spaces, spaces
 		spineL, spineR, centerPart := " ", " ", strings.Repeat(" ", centerW)
 		if showTree {
-			lineDash := " " + strings.Repeat("─", leadW-1)
+			lineDash := strings.Repeat("─", leadW)
 			if r == center {
 				centerPart = strings.Repeat("─", centerW)
 			}
@@ -889,14 +896,18 @@ func (m model) aggregatePickView(w, h int) string {
 				rightDash = lineDash
 				spineR = "─"
 			}
-			// One style for the whole connector: accent only when both ends
-			// are validated, grey for a hover-only suggestion. No colour
-			// seams inside a single line.
-			connStyle := tuikit.StyleDisabled
-			if leftValid[r] && rightValid[r] {
-				connStyle = tuikit.StyleAccent
+			// Only a hovered, unvalidated endpoint is grey. Every segment
+			// ending at a checked point stays in full accent; the centre bar
+			// is accent as soon as a real link exists somewhere.
+			style := func(valid bool) lipgloss.Style {
+				if valid {
+					return tuikit.StyleAccent
+				}
+				return tuikit.StyleDisabled
 			}
-			conn := connStyle.Render(leftDash + spineL + centerPart + spineR + rightDash)
+			conn := style(leftValid[r]).Render(leftDash+spineL) +
+				style(hasSelL && hasSelR).Render(centerPart) +
+				style(rightValid[r]).Render(spineR+rightDash)
 			b.WriteString(padCell(slot+leftCell+conn+rightCell, blockW))
 		} else {
 			b.WriteString(padCell(slot+leftCell+spaces+strings.Repeat(" ", centerW+2)+spaces+rightCell, blockW))
