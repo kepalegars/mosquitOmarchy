@@ -155,6 +155,11 @@ type PickerItem struct {
 	// in StyleDisabled, so a section title came out looking like an unavailable
 	// option instead of a header.
 	Heading bool
+	// Section is an opt-in framed section title. Unlike Heading, it changes
+	// how the row is drawn: the kit renders a bordered header spanning the
+	// picker's uniform block, so a category can never be mistaken for an
+	// option. Pages adopt it one at a time; inert() still skips the cursor.
+	Section bool
 	// Toggle marks this row as a two-state SETTING rather than an action. Its
 	// Display is then expected to be Toggle.Display(true) or
 	// Toggle.Display(false) for the CURRENT value, and the kit flips it the
@@ -253,7 +258,7 @@ const (
 // navigation path and are inert on Enter/Tab; they differ only in how they
 // RENDER (greyed vs accent heading), which is why the render switch tests
 // Disabled alone.
-func inert(pi PickerItem) bool { return pi.Disabled || pi.Heading }
+func inert(pi PickerItem) bool { return pi.Disabled || pi.Heading || pi.Section }
 
 // tabInert also skips dimmed asset rows: they are visible and Enter-able but
 // cannot be ticked with Tab.
@@ -479,6 +484,10 @@ func (d pickerDelegate) folderTitleStyle(pi PickerItem, index, selected int) lip
 
 func (d pickerDelegate) Render(w io.Writer, m list.Model, index int, item list.Item) {
 	pi, ok := item.(PickerItem)
+	if ok && pi.Section {
+		renderSection(w, m.Width(), d.maxRowW, pi)
+		return
+	}
 	if ok && pi.Disabled {
 		d.renderDisabled(w, m, pi, time.Now())
 		return

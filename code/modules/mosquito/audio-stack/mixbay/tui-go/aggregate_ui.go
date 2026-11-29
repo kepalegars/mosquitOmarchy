@@ -148,7 +148,7 @@ func isSuperwhisper(n patchbay.Node) bool {
 func (m model) aggregateItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	locked := m.aggregate.info.Locked && !m.aggregate.info.Unlocked
-	items = append(items, tuikit.PickerItem{Display: "Aggregate devices", Heading: true})
+	items = append(items, tuikit.PickerItem{Display: "Aggregate devices", Heading: true, Section: true})
 	switch {
 	case m.aggregate.loading:
 		items = append(items, tuikit.PickerItem{Display: "  loading…", Disabled: true})
@@ -194,7 +194,7 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 		}
 	}
 	// Raw link presets keep the same aligned columns as the profiles list.
-	items = append(items, tuikit.PickerItem{Display: "PipeWire links", Heading: true})
+	items = append(items, tuikit.PickerItem{Display: "PipeWire links", Heading: true, Section: true})
 	for _, it := range m.patchbayItems() {
 		switch it.Value {
 		case "save", "refresh", "back":
