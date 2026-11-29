@@ -212,7 +212,6 @@ func evoStyleFor(pal [10]lipgloss.Color, st evoStyle) lipgloss.Style {
 type evoUI struct {
 	spec      drivers.Spec
 	window    int // evoWinControls, evoWinMixer or evoWinLevels (EVO 8)
-	lastWin   int // previous page, so `h` can return to the last one viewed
 	sub       int // controls subsection (EVO 8: 0 inputs, 1 outputs)
 	cursor    int
 	mxSection int
@@ -249,12 +248,9 @@ type evoUI struct {
 	caretPos   int    // byte offset inside fileInput
 }
 
-// setWindow remembers the page we are leaving so `h` can return to it.
+// setWindow switches page; `h` still moves between columns, and Levels is the
+// only page where `h` means back to Controls.
 func (u *evoUI) setWindow(w int) {
-	if u.window == w {
-		return
-	}
-	u.lastWin = u.window
 	u.window = w
 }
 
@@ -1906,11 +1902,6 @@ func (m *model) evoKey(k string) tea.Cmd {
 		// On card surfaces q is CLOSE, from any page: no quit prompt and no
 		// two-step Esc dance around a status line or numeric buffer.
 		return m.evoCloseCard()
-	case "h", "H":
-		// h returns to the last page viewed; ←/→ still move columns.
-		m.backPage()
-		u.numBuf = ""
-		return nil
 	case "esc", "backspace":
 		if k == "backspace" && u.numBuf != "" {
 			u.numBuf = u.numBuf[:len(u.numBuf)-1]

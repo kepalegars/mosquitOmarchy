@@ -1274,7 +1274,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// is taken but the confirm object is left untouched, so a late
 			// sweep never hijacks Settings/uninstall with a modal.
 			if m.top() == scrMain {
-				m.confirm = tuikit.NewConfirm(missingPrompt(msg.labels), "add to log", "remove everywhere")
+				m.confirm = tuikit.NewConfirm(missingPrompt(msg.labels), "Add to log", "Remove everywhere")
 				m.push(scrReconcileMissingInfo)
 			}
 		}
@@ -1427,7 +1427,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if len(msg.labels) > 0 {
 			m.missingKeys = msg.keys
-			m.confirm = tuikit.NewConfirm(missingPrompt(msg.labels), "add to log", "remove everywhere")
+			m.confirm = tuikit.NewConfirm(missingPrompt(msg.labels), "Add to log", "Remove everywhere")
 			m.push(scrReconcileMissingInfo)
 		}
 		if len(msg.items) > 0 {

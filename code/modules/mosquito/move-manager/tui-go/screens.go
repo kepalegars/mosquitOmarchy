@@ -292,7 +292,7 @@ func (m *model) enterCmd() tea.Cmd {
 	case scrPresetUploadConfirm:
 		m.confirm = tuikit.NewConfirm(
 			"Preset converted. Open the Move Manager to upload it to the Move?",
-			"Not now", "Yes, open")
+			"Cancel", "Yes, open")
 		return nil
 	case scrPresetNoMove:
 		m.presetNoMovePicker = newNavPicker("Preset converted — Move not connected", []tuikit.PickerItem{
@@ -577,7 +577,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrPresetUploadConfirm:
 		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
 			if res.Canceled || !res.Yes {
-				// "Not now" → straight back to the calling (main) menu.
+				// "Cancel" → straight back to the calling (main) menu.
 				m.presetUploadSawRunning = false
 				m.nav = []screen{scrMain}
 				return m, m.enterCmd()

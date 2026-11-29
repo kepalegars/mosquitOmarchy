@@ -615,12 +615,6 @@ under active work. The ones currently receiving attention:
   NOT live-exercised (neither plugin is installed on this machine, and the davinci prompt only
   fires mid-install of an actual DaVinci Resolve ZIP).
 
-- **`macos-vm` module** (`scripts/macos-vm/`) — new this round. Vendored OSX-For-Omarchy
-  (commit d8cd6f4) as `osx-kvm-installer.sh` + TUI + launcher, all patched to self-locate
-  and delegate the Super+Alt+A keybinding to `setup-keybindings.sh`; menu block and
-  window-rule block via `setup-macos-vm.sh` (conventions-compatible with
-  `setup-windows-vm.sh`). Integrated into `setup-customarchy.sh` at all 7 wiring points.
-  See the module's own README.
 
 The project itself was renamed `Omarchy_Custom_Scripts` → **`mosquitOmarchy`**, local
 directory and GitHub repo both (`~/mosquitOmarchy`,
@@ -1390,36 +1384,6 @@ SUPER+SHIFT+F, or is just installed launchable/Open-With; the editor picker gain
 `-y` keeps prior behavior (default role) for non-interactive/automated installs. Verified in
 a faked home with `gum` masked to force the numbered fallback menu (piped-pty limitation);
 `--status`/`--remove` both updated for the new state file.
-
-### 2026-09-15 — thirty-seventh round: macOS binding integrated into setup-keybindings.sh (the custom keybinds script)
-
-The Super+Alt+A binding is owned by `setup-keybindings.sh` (its single `Omarchy_Custom_Scripts_Keys`
-block) instead of a dedicated module block. `setup-keybindings.sh` gained idempotent
-non-interactive modes `--ensure <combo> <label> <cmd> <type>` (`add_binding_silent`) and
-`--remove-key <combo>` (`remove_binding`, drops the whole block when the last key goes) plus a
-"macOS VM Manager" catalog entry (Add menu option 5). `setup-macos-vm.sh` no longer touches
-bindings.lua — it calls `--ensure` on install and `--remove-key` on remove, keeping only the
-window-rule block (hyprland.lua, Lua `--` markers — the JSONC `//` markers I briefly reused
-for it were invalid Lua AND made the block duplicate/ungrep-able) and the menu `//` block.
-`st_macos_vm` detects the binding inside the Keys block. Fake-home verified: idempotent
-install ×2, clean remove (bindings.lua back to header), standalone ensure/remove-key, TUI
-shows the new category; `SUPER + ALT + A` collides with no Omarchy default.
-
-### 2026-09-15 — thirty-sixth round: VST-manager install/uninstall fixes (real live bug) + new `macos-vm` module (OSX-For-Omarchy, properly integrated in customarchy)
-
-Root-caused a real CrispyAudio install that "detected nothing in ~/VST" — `install_plugin`
-only sees new files when the prefix's `Program Files/...` dirs are symlinks into `~/VST`,
-and the manager's `~/.wine-vst` was never linked (only `~/.wine`, `~/.wine-ableton` were).
-Fixed with `link_prefix_to_vst()` (runs before the new-file snapshot, links the 6 standard
-locations, `rm -rf`+migrate real folders, no self-copy) + `~/.wine-vst` auto-detect in
-link-vst-shared. Uninstall now quarantines same-stem siblings (`.so`, `.dat`…) + all `.aux`
-and no longer dies on missing wine/applications dirs (two `errexit`+`pipefail` find guards).
-Verified end-to-end in an isolated fake home (stub wine installs through the symlink,
-uninstall leaves unrelated plugins), deployed + `cmp`, pty smokes. Also vendored
-OSX-For-Omarchy as a new `macos-vm` module (`osx-kvm-installer.sh` + TUI + launcher,
-self-locating, upstream bindings.conf step neutralized), with `setup-macos-vm.sh`
-conventions-compatible (deploy, menu block, window rule, `--remove`), wired into
-setup-customarchy.sh at all 7 points; fake-home idempotency + remove verified.
 
 ### 2026-09-15 — thirty-fifth round: Roadmap 3.9 — the native (bash/gum) interface is gone from both mosquito managers; the TUI is now the only interface
 
@@ -2589,7 +2553,7 @@ Changes DEPLOYED to ~/.local/bin. Not committed/pushed yet (explicit request nee
 
 **Follow-up 14 (2026-09-18)**: Regression pass on the JOURNAL todo list (items 3.1–3.7, 3.10, 3.4, 3.5), with two script hardenings.
 
-1. **Orchestrator (3.1)** — `GUI_RUN_EXEC=1 ./setup-customarchy.sh --status`: 16 modules ✓, 3 genuinely absent (macos-vm, davinci, mx-master), 3 partial (apps, achraff, customarchy-update); all 22 `MODULES` have matching `st_*`/`un_*`; move-bin modules all present. Fixed `un_audio`'s purge resolving the REAL plugins root (env override → populated settings dir → legacy `~/VST`) and declared it before the if/else (`set -u` safe). Committed `f1cb21f`.
+1. **Orchestrator (3.1)** — `GUI_RUN_EXEC=1 ./setup-customarchy.sh --status`: 16 modules ✓, 3 genuinely absent (davinci, mx-master), 3 partial (apps, achraff, customarchy-update); all 22 `MODULES` have matching `st_*`/`un_*`; move-bin modules all present. Fixed `un_audio`'s purge resolving the REAL plugins root (env override → populated settings dir → legacy `~/VST`) and declared it before the if/else (`set -u` safe). Committed `f1cb21f`.
 
 2. **Archive (3.6)** — `archive-customarchy.sh --list-heavy` (Ableton zips 3–4 GB, `install-ableton-latest.run`, Guitar Pro .exe, no DaVinci zips) then `--type=release` to `/tmp` → 370 MB archive; `tar tzf` verified: no logs, backups, `.git`, `.venv` or heavy installers; only the legitimate git-ignored local Bitwig .deb carried. Cleaned up.
 
@@ -2607,7 +2571,7 @@ Changes DEPLOYED to ~/.local/bin. Not committed/pushed yet (explicit request nee
 
 **Follow-up 15 (2026-09-18)**: Interactive launcher menu on `setup-customarchy.sh` + type filter for the apps module + combined fixes README.
 
-1. **Launcher menu** — when you sit in a *terminal* without any flag, `setup-customarchy.sh` now opens a 6-entry menu loop (gum when available, numbered otherwise): `status` (module states with the existing ✓/!/✗ icons) / `update` (explains the update zone, checks GitHub, then re-applies + completes every module interactively) / `setup` (10 categories: Apps, TUIs, Webapps, Plugins, Quick fixes, mosquito, keybindings, LLM, Themes, VMs) / `remove` (per-module uninstall) / `backup/restore` / `quit`. BACKUP/RESTORE now states its function FIRST (where the dated archive lives, its contents incl. KeePassXC+note "never to the repo", GPG AES-256 option, restore = files not packages) before asking what to do — mirroring the update zone. The setup categories map: Apps=reaper audio ableton guitarpro davinci handbrake superfile zen; Plugins=jamjamjam-plugin battery brightness keyboard-backlight touchpad mx-master; LLM=ollama; VMs=windows-vm macos-vm; TUIs/Webapps→apps module restricted by `--only`; Quick fixes→all FIXES; mosquito→audio-plugin-manager (setup-audio-stack.sh) + move converter; Themes→achraff + wallpaper theme creation; keybindings→its TUI. The step-by-step wizard remains reachable via `-y`/`--update`/the categories. launcher_pick renders menus to stderr so `$()` capture only returns the picked label (first pty test swallowed the item list). pty-tested: main menu, setup submenu, status, backup explanation + submenu, quit; headless `--status`/`--update-repo` unchanged.
+1. **Launcher menu** — when you sit in a *terminal* without any flag, `setup-customarchy.sh` now opens a 6-entry menu loop (gum when available, numbered otherwise): `status` (module states with the existing ✓/!/✗ icons) / `update` (explains the update zone, checks GitHub, then re-applies + completes every module interactively) / `setup` (10 categories: Apps, TUIs, Webapps, Plugins, Quick fixes, mosquito, keybindings, LLM, Themes, VMs) / `remove` (per-module uninstall) / `backup/restore` / `quit`. BACKUP/RESTORE now states its function FIRST (where the dated archive lives, its contents incl. KeePassXC+note "never to the repo", GPG AES-256 option, restore = files not packages) before asking what to do — mirroring the update zone. The setup categories map: Apps=reaper audio ableton guitarpro davinci handbrake superfile zen; Plugins=jamjamjam-plugin battery brightness keyboard-backlight touchpad mx-master; LLM=ollama; VMs=windows-vm; TUIs/Webapps→apps module restricted by `--only`; Quick fixes→all FIXES; mosquito→audio-plugin-manager (setup-audio-stack.sh) + move converter; Themes→achraff + wallpaper theme creation; keybindings→its TUI. The step-by-step wizard remains reachable via `-y`/`--update`/the categories. launcher_pick renders menus to stderr so `$()` capture only returns the picked label (first pty test swallowed the item list). pty-tested: main menu, setup submenu, status, backup explanation + submenu, quit; headless `--status`/`--update-repo` unchanged.
 
 2. **`--only=<gui|tui|webapps>`** in `setup-apps.sh` — restricts the selection to one catalog type (used by the TUIs/Webapps launcher categories) and seeds the selection from that type's catalog when the backup has none; `delegate_types` and the extra-candidates loop are scoped to the type. Bad values are rejected.
 

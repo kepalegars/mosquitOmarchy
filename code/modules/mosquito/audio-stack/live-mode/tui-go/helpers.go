@@ -52,5 +52,6 @@ func mainHelpKeys() []key.Binding {
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")),
 		key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
+		key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset defaults")),
 	}
 }

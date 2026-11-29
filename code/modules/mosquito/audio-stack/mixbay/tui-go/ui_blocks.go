@@ -206,17 +206,3 @@ func (m *model) showPage(next uiPage) {
 	m.evo.setWindow(next.win)
 	m.numBuf = ""
 }
-
-// backPage is what `h` does on a card interface: return to the page last
-// viewed, not to the previous one in the tab order.
-func (m *model) backPage() {
-	if m.evo.lastWin == m.evo.window {
-		return
-	}
-	for _, p := range m.pages() {
-		if p.win == m.evo.lastWin {
-			m.showPage(p)
-			return
-		}
-	}
-}

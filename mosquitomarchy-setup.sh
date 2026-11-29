@@ -675,30 +675,6 @@ st_windows_vm(){
   if [[ -f $COMPOSE ]] && ! grep -q ":/oem" "$COMPOSE"; then debloat_ok=0; fi
   ((debloat_ok)) && echo ok || echo partial
 }
-st_macos_vm(){
-  [[ -x "$HOME/.local/bin/osx-kvm-installer.sh" ]] || { echo missing; return; }
-  local miss=""
-  [[ -x "$HOME/.local/bin/macos-vm-tui.sh" ]] || miss="${miss:+$miss, }macos-vm-tui.sh"
-  [[ -x "$HOME/.local/bin/launch-macos-tui.sh" ]] || miss="${miss:+$miss, }launch-macos-tui.sh"
-  # The menu row and the window rule are separate files, so name each one that is
-  # absent instead of collapsing the lot into "some files went missing".
-  #
-  # The row is matched by what it actually is, not by the marker comment. The
-  # installed row carries the id "setup.macosvm" and the label "macOS VM", but no
-  # ">>> Omarchy_Custom_Scripts_MacosVm" marker — so requiring the marker reported
-  # a row that was sitting right there in the menu. Any of the three is accepted.
-  if [[ -f $MENU ]] && ! grep -qE 'Omarchy_Custom_Scripts_MacosVm|"setup\.macosvm"|"label"[[:space:]]*:[[:space:]]*"macOS VM"' "$MENU"; then
-    miss="${miss:+$miss, }its Omarchy menu row"
-  fi
-  if [[ -f $HYPRLAND ]] && ! grep -qF "Omarchy_Custom_Scripts_MacosVm" "$HYPRLAND"; then
-    miss="${miss:+$miss, }its Hyprland rule"
-  fi
-  # NO keybinding is expected here, and requiring one is what made this module look
-  # permanently broken: setup-macos-vm.sh only ever calls kb_remove "SUPER + ALT + A",
-  # during uninstall. Nothing in the installer adds a binding, the TUI is reached
-  # from the menu, so there is no SUPER+ALT shortcut to check for.
-  echo ok
-}
 st_omarchy_vm(){
   [[ -x "$HOME/.local/bin/omarchy-vm" ]] || { echo missing; return; }
   local miss=""
@@ -1165,7 +1141,6 @@ MODULES=(
   "audio-plugin-manager:mosquito Audio Plugin Manager (TUI + actions) + shared audio core"
   "bitwig:Bitwig Studio 6.0 Beta 6 from the local .deb, its own module"
   "windows-vm:VM launcher + winvm (RAM/CPU/disk) + OEM debloat (auto-detected)"
-  "macos-vm:macOS VMs in QEMU/KVM (OSX-For-Omarchy) — installer + TUI manager + shared folders + USB passthrough"
   "omarchy-vm:Omarchy in QEMU/KVM from the official ISO — launcher + TUI manager + shared folder + USB/GPU passthrough"
   "ableton-wires-wl:Ableton Live 12 via Wires on the Wayland (WL) runtime, Work Ableton-WL + shared VSTs — any edition"
   "ableton-wires-x11:Ableton Live 12 via Wires on the X11/XWayland runtime, Work Ableton-X11 + shared VSTs — any edition"
@@ -1375,7 +1350,6 @@ module_state(){
   case $1 in
     reaper) st_reaper ;; audio) st_audio ;; audio-plugin-manager) st_audio_plugin_manager ;; bitwig) st_bitwig ;;
     windows-vm) st_windows_vm ;;
-    macos-vm) st_macos_vm ;;
     omarchy-vm) st_omarchy_vm ;;
     ableton-wires-wl) st_ableton_wires_wl ;; ableton-wires-x11) st_ableton_wires_x11 ;; ableton-native) st_ableton_native ;; guitarpro) st_guitarpro ;;
     ableton-move-manager) st_ableton_move_converter ;;
@@ -1431,7 +1405,6 @@ handbrake) st_handbrake ;;
 module_of_path(){
   case "$1" in
     code/modules/VMs/windows-vm/*) echo windows-vm ;;
-    code/modules/VMs/macos-vm/*)   echo macos-vm ;;
     code/modules/VMs/omarchy-vm/*) echo omarchy-vm ;;
     code/modules/mosquitomarchy\ tui/update/*) echo mosquitomarchy-update ;;
     code/modules/Apps/reaper/*)      echo reaper ;;
@@ -4125,15 +4098,6 @@ un_windows_vm(){
   fi
 }
 
-un_macos_vm(){
-  info "Uninstalling macOS VM (helpers / menu / keybinding / window rule)"
-  bash "$MACOS_VM_DIR/setup-macos-vm.sh" --remove \
-    || { warn "setup-macos-vm.sh --remove reported a problem"; return 1; }
-  ok "macOS VM helpers + menu + keybinding removed"
-  if (( PURGE )) && [[ -d "$HOME/OSX-KVM" ]]; then
-    rm -rf "$HOME/OSX-KVM" && ok "VMs (~/OSX-KVM) deleted"
-  fi
-}
 
 un_omarchy_vm(){
   info "Uninstalling Omarchy VM (helpers / menu / keybinding / window rule)"
@@ -5023,7 +4987,6 @@ uninstall_module(){
     audio) un_audio ;;
     bitwig) un_bitwig ;;
     windows-vm) un_windows_vm ;;
-    macos-vm) un_macos_vm ;;
     omarchy-vm) un_omarchy_vm ;;
     ableton-wires-wl) un_ableton_wires_wl ;;
     ableton-wires-x11) un_ableton_wires_x11 ;;
@@ -5069,6 +5032,12 @@ handbrake) un_handbrake ;;
     mosquitomarchy) un_mosquitomarchy ;;
     *) err "Unknown module: $id"; return 1 ;;
   esac
+  # Safety net for EVERY uninstall: a module that forgets to clean its marked
+  # Hyprland block (or writes legacy windowrule syntax) must be reported now,
+  # not left for the next Hyprland reload to fail on.
+  if [[ -f "$SCRIPT_DIR/code/lib/hypr-tui.sh" ]]; then
+    bash "$SCRIPT_DIR/code/lib/hypr-tui.sh" verify || warn "Hyprland config needs attention after uninstalling $id"
+  fi
   # Remember the module as voluntarily uninstalled → not re-proposed
   # (unless --include=<module>). Only when it WAS installed (see $pre
   # above): uninstalling something already absent otherwise plants a
@@ -5158,7 +5127,6 @@ BITWIG_DIR="$APPS_DIR/bitwig"
 REAPER_DIR="$APPS_DIR/reaper"
 VM_DIR="$SCRIPTS/VMs/windows-vm"
 MIXBAY_DIR="$AUDIO_STACK_DIR/mixbay"
-MACOS_VM_DIR="$SCRIPTS/VMs/macos-vm"
 OMARCHY_VM_DIR="$SCRIPTS/VMs/omarchy-vm"
 ABLETON_WIRES_WL_DIR="$APPS_DIR/ableton/wires"
 ABLETON_WIRES_X11_DIR="$APPS_DIR/ableton/wires"
@@ -5301,7 +5269,6 @@ un_bitwig(){
 }
 
 run_windows_vm(){ bash "$VM_DIR/setup-windows-vm.sh" $([[ $YES == 1 ]] && echo -y); }
-run_macos_vm(){ bash "$MACOS_VM_DIR/setup-macos-vm.sh" $([[ $YES == 1 ]] && echo -y); }
 run_omarchy_vm(){
   # Install the SETUP only (manager + menu entry + keybinding): the heavy VM
   # creation (ISO download, disk) happens from the Omarchy VM manager
@@ -5745,7 +5712,6 @@ exec_modules(){
       audio-plugin-manager) run_module audio-plugin-manager bash "$AUDIO_PLUGIN_MANAGER_DIR/setup-audio-plugin-manager.sh" $([[ $YES == 1 ]] && echo -y) ;;
       bitwig)  run_module bitwig run_bitwig ;;
       windows-vm) run_module windows-vm run_windows_vm ;;
-      macos-vm) run_module macos-vm run_macos_vm ;;
       omarchy-vm) run_module omarchy-vm run_omarchy_vm ;;
       ableton-wires-wl) run_module ableton-wires-wl run_ableton_wires_wl ;;
       ableton-wires-x11) run_module ableton-wires-x11 run_ableton_wires_x11 ;;
@@ -5833,7 +5799,7 @@ CATEGORIES=(
   "mosquito|mosquito|"
   "lame|lame language models (ai..)|remove-ai"
   "themes|Themes|achraf67"
-  "vms|VMs|windows-vm macos-vm omarchy-vm"
+  "vms|VMs|windows-vm omarchy-vm"
 )
 
 # Multi-select variant of launcher_pick: $1 = header, $2 = pre-selected value

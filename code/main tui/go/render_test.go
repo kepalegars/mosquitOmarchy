@@ -880,7 +880,7 @@ func TestHealthCursorDoesNotDrift(t *testing.T) {
 	m.healthItems = []HealthRec{
 		{Kind: "infra", ID: "menu", Label: "Omarchy menu", Detail: "d1"},
 		{Kind: "infra", ID: "sudo", Label: "Live Mode", Detail: "d2"},
-		{Kind: "infra", ID: "vm", Label: "macOS VMs", Detail: "d3"},
+		{Kind: "infra", ID: "vm", Label: "Omarchy VMs", Detail: "d3"},
 	}
 	m, _ = m.update(healthMsg{items: m.healthItems})
 	// The disabled headline must not hold the cursor on open, or the screen

@@ -83,21 +83,32 @@ func TestControlItemsALSAShowsNoGainRows(t *testing.T) {
 	}
 }
 
-// On card interfaces h returns to the page last viewed and q closes the card
-// from any page (it must never raise the global quit prompt).
-func TestEvoHReturnsToLastPageAndQCloses(t *testing.T) {
+// h moves between columns on the EVO grid; q closes the card from any page.
+func TestEvoHColumnsAndQCloses(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
-	m.evo.setWindow(evoWinLevels)
-
+	m.evoKey("l")
+	if m.evo.sub != 1 {
+		t.Fatalf("l did not move to the next column: sub=%d", m.evo.sub)
+	}
 	m.evoKey("h")
-	if m.evo.window != evoWinControls {
-		t.Fatalf("h did not return to the last page: window=%d", m.evo.window)
+	if m.evo.sub != 0 {
+		t.Fatalf("h did not move back one column: sub=%d", m.evo.sub)
 	}
 
 	m.evo.setWindow(evoWinMixer)
 	m.evoKey("q")
 	if m.top() != scrDevices {
 		t.Fatalf("q did not close the card from mixer page: top=%v", m.top())
+	}
+}
+
+// Levels is the only page without columns: there h is back to Controls.
+func TestEvoLevelsHBackToControls(t *testing.T) {
+	m := evoModel(t, drivers.DevEVO8, 0)
+	m.evo.setWindow(evoWinLevels)
+	m.evoKey("h")
+	if m.evo.window != evoWinControls {
+		t.Fatalf("h in Levels did not return to Controls: window=%d", m.evo.window)
 	}
 }
 
@@ -432,7 +443,7 @@ func TestEvoControlsGridNavigation(t *testing.T) {
 		t.Fatalf("row not preserved: got %q", got)
 	}
 	// Only two outputs: IN 4 (index 3) clamps to the last output.
-	m.evoKey("left") // back to INPUTS (h is page-back now, arrows move columns)
+	m.evoKey("h") // back to INPUTS (h moves columns; q is the back key)
 	m.evoKey("j")
 	m.evoKey("l")
 	if got := m.evo.activeElements()[m.evo.cursor].label; got != "OUT 3|4" {

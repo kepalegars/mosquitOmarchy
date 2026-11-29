@@ -159,8 +159,8 @@ func (m model) View() string {
 			Render(tuikit.StyleAccent.Bold(true).Render("Add background apps — Tab toggles · Enter/l saves"))
 		body = m.appsPicker.View()
 		bar = barLine(m.appsPicker.ShortcutsHint())
-	case scrQuit:
-		// Quit confirmation alone on the screen — the home title stays
+	case scrQuit, scrConfirm:
+		// A confirmation alone on the screen — the home title stays
 		// hidden (same rule as every other manager's confirm dialog:
 		// only the dialog is shown, nothing else).
 		title = ""

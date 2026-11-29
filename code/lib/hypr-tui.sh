@@ -75,14 +75,39 @@ mq_tui_rule(){
 }
 
 mq_tui_remove(){
-  local mark="$1" f
+  local mark="$1" f guard=0
   f="$(mq_tui_file)"
   [[ -f $f ]] || return 0
-  # Older blocks (the live-mode one) closed with a ">>> mark <<<" typo. Repair
-  # it to a real end marker first, otherwise marker_strip cannot see where the
-  # block ends and the old rules survive as leftovers next to the new ones.
-  sed -i "\|^-- >>> ${mark} <<<|s|.*|-- <<< ${mark} <<<|" "$f"
-  marker_strip "$f" "-- >>> ${mark} >>>" "-- <<< ${mark} <<<"
+  # Remove EVERY copy of a block, not just the first: a half-finished install
+  # could append a second one, and the leftover rule is exactly what breaks a
+  # Hyprland reload after a module uninstall.
+  while grep -qF -- "-- >>> ${mark} >>>" "$f"; do
+    # Older blocks (the live-mode one) closed with a ">>> mark <<<" typo. Repair
+    # it to a real end marker first, otherwise marker_strip cannot see where the
+    # block ends and the old rules survive as leftovers next to the new ones.
+    sed -i "\|^-- >>> ${mark} <<<|s|.*|-- <<< ${mark} <<<|" "$f"
+    marker_strip "$f" "-- >>> ${mark} >>>" "-- <<< ${mark} <<<" || break
+    ((++guard > 10)) && break
+  done
+  if grep -qF -- "-- >>> ${mark} >>>" "$f"; then
+    printf 'hypr-tui: %s is still present in %s — refusing to claim success\n' "$mark" "$f" >&2
+    return 1
+  fi
+}
+
+# Called after every uninstall: reload Hyprland and report any config error
+# instead of silently leaving a broken config behind. An empty `[]`/`[""]`
+# result from `hyprctl configerrors -j` is a clean config.
+mq_tui_verify(){
+  command -v hyprctl >/dev/null 2>&1 || return 0
+  hyprctl reload >/dev/null 2>&1 || true
+  local errs
+  errs="$(hyprctl configerrors -j 2>/dev/null | tr -d '\n')"
+  if [[ -n $errs && $errs != "[]" && $errs != '[""]' ]]; then
+    printf 'Hyprland config errors after uninstall: %s\n' "$errs" >&2
+    return 1
+  fi
+  return 0
 }
 
 mq_tui_status(){
@@ -114,6 +139,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     install) mq_tui_install "${2:?app id required}" "${3:?marker required}" "${4:-}" ;;
     remove)  mq_tui_remove "${2:?marker required}" ;;
     status)  mq_tui_status "${2:?marker required}" ;;
+    verify)  mq_tui_verify ;;
     *) echo "Usage: $0 width|rule|install|remove|status ..." >&2; exit 2 ;;
   esac
 fi

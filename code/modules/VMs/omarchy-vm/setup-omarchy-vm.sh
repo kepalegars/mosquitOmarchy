@@ -4,7 +4,6 @@
 # =============================================================================
 # Provisions a virtual machine that boots the official Omarchy ISO, so you can
 # install Omarchy *inside* Omarchy (disposable sandbox, tests, demos…). It
-# mirrors the windows-vm / macos-vm modules:
 #
 #   1. Downloads the latest official Omarchy ISO into a cache dir and verifies
 #      its SHA-256 (iso.omarchy.org; the version is resolved from the latest
@@ -149,7 +148,6 @@ MENU_KEY='setup.omarchyvm'
 # too. normalize_menu drops trailing commas so a removed key never leaves an
 # invalid tail. Together with strip_marker_block they make insert_menu_block
 # idempotent and impossible to corrupt (the bug that wiped menu entries: a
-# duplicate `setup.macosvm` + a missing comma made the whole file unparseable).
 strip_marker_block() {
   [[ -f $MENU ]] || return 0
   local tmp; tmp=$(mktemp)

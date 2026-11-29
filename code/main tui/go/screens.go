@@ -570,7 +570,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				}
 				m.pendingAction = "kb-reload-ask"
 				m.pendingMsg = "Reload Hyprland now to apply the change and validate the config?"
-				m.pendingNo = "Later"
+				m.pendingNo = "Cancel"
 				m.pendingYes = "Reload"
 				m.push(scrConfirm)
 				m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
@@ -579,7 +579,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				m.kbSel = map[string]bool{}
 				m.pendingAction = "kb-reload-ask"
 				m.pendingMsg = "Reload Hyprland now to apply the change and validate the config?"
-				m.pendingNo = "Later"
+				m.pendingNo = "Cancel"
 				m.pendingYes = "Reload"
 				m.push(scrConfirm)
 				m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
@@ -588,7 +588,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				delete(m.kbSel, m.pendingArgs[0])
 				m.pendingAction = "kb-reload-ask"
 				m.pendingMsg = "Reload Hyprland now to apply the change and validate the config?"
-				m.pendingNo = "Later"
+				m.pendingNo = "Cancel"
 				m.pendingYes = "Reload"
 				m.push(scrConfirm)
 				m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
@@ -667,7 +667,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		if m.top() == scrMain {
 			m.pendingAction = "add-shortcut"
 			m.pendingMsg = "Add a keyboard shortcut (SUPER + ALT + M) to open mosquitOmarchy at any time?"
-			m.pendingNo = "Not now"
+			m.pendingNo = "Cancel"
 			m.pendingYes = "Add shortcut"
 			m.push(scrConfirm)
 			m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
@@ -5337,7 +5337,7 @@ var categoryPurpose = map[string]string{
 	"mosquito":    "The project's own tools, including the manager itself: the deployer, the update watchdog, and the audio and desktop helpers built for this machine.",
 	"lame":        "Local language models and the switches around Omarchy's agentic layer. Model data can be large; the row that installs it is the row that explains the trade-off.",
 	"themes":      "Extra Omarchy themes that can be installed and removed here. Your current theme and wallpaper are not changed by listing them.",
-	"vms":         "Virtual machines for Windows, macOS and Omarchy. The disk images are large; removing a VM module keeps the images unless you explicitly remove them.",
+	"vms":         "Virtual machines for Windows and Omarchy. The disk images are large; removing a VM module keeps the images unless you explicitly remove them.",
 	"preinstalls": "Stock Omarchy packages listed for deliberate removal. Their settings stay on disk, so reinstalling the package brings the app back.",
 	"patches":     "Removal rows for vendor patches that are currently applied. Each row restores the original files.",
 }
@@ -6366,7 +6366,7 @@ func (m model) rebuildUpdate() navPicker {
 func (m model) rebuildHealth() navPicker {
 	prev := m.healthPicker.SelectedValue()
 	items := make([]tuikit.PickerItem, 0, len(m.healthItems)+1)
-	// The rows used to be the raw module ids ("macos-vm", "menu"), so the
+	// The rows used to be the raw module ids ("menu", "vm"), so the
 	// screen read like a debug dump and the labels the backend already
 	// provides were only reachable through "i". The label is what identifies
 	// the piece to the user; the id only has to stay in the Value for heal.

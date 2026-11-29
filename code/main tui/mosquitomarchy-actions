@@ -3556,7 +3556,7 @@ _space_pkgs(){
         return 0
       fi
       return 2 ;;
-    install:windows-vm|install:macos-vm|install:omarchy-vm)
+    install:windows-vm|install:omarchy-vm)
       return 1 ;;
     install:ableton-wires-wl|install:ableton-native|install:ableton-move-manager)
       return 3 ;;
@@ -3583,7 +3583,7 @@ _space_pkgs(){
     uninstall:mega-caffeine|uninstall:brightness|uninstall:achraf67|\
     uninstall:touchpad|uninstall:mx-master|uninstall:mixbay|\
     uninstall:ableton-wires-wl|uninstall:ableton-native|uninstall:ableton-move-manager|\
-    uninstall:windows-vm|uninstall:macos-vm|uninstall:omarchy-vm|\
+    uninstall:windows-vm|uninstall:omarchy-vm|\
     uninstall:levels-guard|uninstall:mosquitomarchy-update|\
     uninstall:davinci|uninstall:davinci-resolve)
       return 3 ;;

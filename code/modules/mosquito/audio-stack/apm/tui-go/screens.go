@@ -1333,12 +1333,12 @@ func (m model) fixApplyConfirm(toApply, toRemove []string) tuikit.Confirm {
 
 	rows := m.fixChangeNames(plan)
 	if len(rows) == 0 {
-		rows = []string{"no plugin will be touched"}
+		rows = []string{"No plugin will be touched"}
 	}
 
-	yes := "apply"
+	yes := "Apply"
 	if writes == 0 && strips > 0 {
-		yes = "remove"
+		yes = "Remove"
 	}
 	// Leave room for the question, the buttons, the frame and the scroll hint.
 	_, ch := m.contentSize()
@@ -1346,8 +1346,8 @@ func (m model) fixApplyConfirm(toApply, toRemove []string) tuikit.Confirm {
 	if maxRows < 3 {
 		maxRows = 3
 	}
-	title := fmt.Sprintf("what this touches (%d plugin(s))", len(plugins))
-	return tuikit.NewConfirm(msg, "back", yes).SetList(title, rows, maxRows)
+	title := fmt.Sprintf("What this touches (%d plugin(s))", len(plugins))
+	return tuikit.NewConfirm(msg, "Back", yes).SetList(title, rows, maxRows)
 }
 
 // fixTargetCount is the number of FILES a single-plugin visit will rewrite: one
@@ -2898,7 +2898,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// "remove everywhere": ask a second, explicit confirmation.
 			m.confirm = tuikit.NewConfirm(
 				fmt.Sprintf("Really remove %d plugin(s) from the log EVERYWHERE? Their files are already gone on this computer. This also clears their generated menu entries.", len(m.missingKeys)),
-				"keep in log", "remove everywhere")
+				"Keep in log", "Remove everywhere")
 			m.push(scrReconcileMissingRemove)
 			return m, nil
 		}

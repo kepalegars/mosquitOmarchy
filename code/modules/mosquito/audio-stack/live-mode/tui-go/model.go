@@ -36,6 +36,7 @@ const (
 	scrApps
 	scrAppAdd
 	scrQuit
+	scrConfirm
 )
 
 // thermalSteps is what Left/Right cycle through on the thermal-limit row, in
@@ -56,11 +57,12 @@ type model struct {
 	nav      []screen
 	cursor   *tuikit.CursorMemory
 
-	picker     tuikit.Picker
-	appsPicker tuikit.Picker
-	confirm    tuikit.Confirm
-	toast      tuikit.Toast
-	quit       bool
+	picker      tuikit.Picker
+	appsPicker  tuikit.Picker
+	confirm     tuikit.Confirm
+	resetAsking bool // scrConfirm is the reset prompt, not the quit prompt
+	toast       tuikit.Toast
+	quit        bool
 
 	// pending holds a Left/Right-adjusted but not-yet-saved value per
 	// settings row (the target: "on"/"off", or the thermal step as a
@@ -143,7 +145,6 @@ func (m model) mainItems() []tuikit.PickerItem {
 		{Display: "Block package installation during the session: " + boolLabel(s.FencePackages), Value: "fence"},
 		{Display: "Disable passwordless sudo on activation: " + boolLabel(s.DisablePasswordlessSudo), Value: "sudo_hardening"},
 
-		{Display: "Reset defaults", Value: "reset"},
 		{Display: "Close", Value: "quit"},
 	}
 }
@@ -645,6 +646,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.appsPicker = m.appsPicker.SetSize(m.contentSize())
 		return m, nil
 	case tea.KeyMsg:
+		if m.top() == scrMain && (msg.String() == "R" || msg.String() == "shift+r") {
+			// Reset is a shortcut, never a row: it is destructive, so it
+			// gets the same two-button confirm as EVO's R.
+			m.applyAllPending()
+			m.resetAsking = true
+			m.confirm = tuikit.NewConfirm("Reset all settings to defaults?", "Cancel", "Reset")
+			m.nav = append(m.nav, scrConfirm)
+			return m, nil
+		}
 		if msg.String() == "ctrl+c" {
 			// Any deeper screen: back out one level, like the other managers.
 			if len(m.nav) == 1 {
@@ -776,11 +786,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.top() == scrConfirm {
+			m.resetAsking = false
+			m.pop()
+			if msg.Yes && !msg.Canceled {
+				m.apply("reset")
+			}
+			return m, nil
+		}
 	}
 
 	var cmd tea.Cmd
-	if m.top() == scrQuit {
-		// The quit-confirmation owns every key while it's up (left/right
+	if m.top() == scrQuit || m.top() == scrConfirm {
+		// A confirmation owns every key while it's up (left/right
 		// tab the buttons, enter answers, y/n shortcut) — the pickers
 		// underneath must not also react to a plain Enter.
 		m.confirm, cmd = m.confirm.Update(msg)

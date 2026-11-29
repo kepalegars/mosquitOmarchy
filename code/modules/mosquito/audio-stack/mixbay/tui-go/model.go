@@ -738,22 +738,21 @@ func (m model) settingsItems() []tuikit.PickerItem {
 	}
 	return append(settingsNotice(guard), []tuikit.PickerItem{
 		{Display: "General", Heading: true, Section: true},
+		{Display: "Add an audio interface", Value: "add_interface"},
 		profilesRow,
 		{Display: "Audio foundation settings", Value: "foundation"},
 		{Display: "Listed interfaces: " + listedLabel(m.ui.Listed), Value: "listed"},
-		native,
-		{Display: "Startup & windows", Heading: true, Section: true},
+		{Display: "System", Heading: true, Section: true},
 		{Display: "Launch Mixbay at startup: " + onOff(m.ui.LaunchAtStartup), Value: "launch_startup"},
 		{Display: "Launch Mixbay in scratchpad: " + onOff(m.ui.LaunchInScratchpad), Value: "launch_scratchpad"},
 		{Display: "Let Mixbay handle external windows: " + onOff(m.ui.HandleExternalWindows), Value: "external_windows"},
+		native,
 		{Display: "Interface watcher", Heading: true, Section: true},
+		{Display: "Interface watcher: " + watcherLabel(m.ui.WatcherMode), Value: "watcher_mode"},
 		detect,
 		notify,
 		notifyGone,
 		sticky,
-		{Display: "Interface watcher: " + watcherLabel(m.ui.WatcherMode), Value: "watcher_mode"},
-		{Display: "Interfaces", Heading: true, Section: true},
-		{Display: "Add an audio interface", Value: "add_interface"},
 		{Display: "Back", Value: "back"},
 	}...)
 }

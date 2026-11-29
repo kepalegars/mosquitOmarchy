@@ -174,7 +174,6 @@ own device, and never touches the other.
 | Module | Installs | Doc |
 |---|---|---|
 | `windows-vm` | Windows 11 in Docker over RDP; installs the VM itself if absent | [README](code/modules/VMs/windows-vm/README.md) |
-| `macos-vm` | macOS VM | [README](code/modules/VMs/macos-vm/README.md) |
 | `omarchy-vm` | Omarchy in QEMU/KVM from the official ISO | [README](code/modules/VMs/omarchy-vm/README.md) |
 
 ### Entries
@@ -330,7 +329,7 @@ mosquitOmarchy/
     │   ├── Fixes/            # small idempotent repairs
     │   ├── Tweaks/           # optional preference changes (never auto-applied)
     │   ├── Themes/           # theme generator + wallpapers
-    │   ├── VMs/              # windows-vm/, macos-vm/, omarchy-vm/
+    │   ├── VMs/              # windows-vm/, omarchy-vm/
     │   └── mosquito/         # mosquito tools: audio-stack, jamjamjam, move-manager, ...
     ├── main tui/             # the manager TUI + backend + update/ + go/ + addons/ (emoticon is the tracked example)
     ├── lib/                  # shared helpers, tui-kit/ (the Go component library)
@@ -367,7 +366,7 @@ the `default` line in `VERSIONS`.
 `VERSIONS` is the single list — nothing else carries a copy of these numbers; bump the
 line when that script changes. The maturity shown follows the script's state: 1.x for a
 stable, feature-rich installer, 0.9 for one still awaiting real-hardware/user verification
-(live-mode, douze, spektrafilm, macOS VM), 0.0–0.2 for beta or brand-new scripts
+(live-mode, douze, spektrafilm), 0.0–0.2 for beta or brand-new scripts
 (touchpad and mx-master are v0.0.2 "MEGA BETA", Ableton Move v0.6, ableton-native 0.2,
 strata 0.1). Two different numbers describe two different scripts, not two different
 installations; the comparison that matters for the update zone is still against GitHub.

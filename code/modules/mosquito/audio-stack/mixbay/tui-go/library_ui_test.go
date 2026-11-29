@@ -220,8 +220,8 @@ func TestSettingsListsProfilesThenFoundation(t *testing.T) {
 			rows = append(rows, it)
 		}
 	}
-	if len(rows) < 2 || rows[0].Value != "profiles" || rows[1].Value != "foundation" {
-		t.Fatalf("settings order = %v, want profiles then foundation", []string{rows[0].Value, rows[1].Value})
+	if len(rows) < 3 || rows[0].Value != "add_interface" || rows[1].Value != "profiles" || rows[2].Value != "foundation" {
+		t.Fatalf("settings order = %v, want add_interface, profiles, foundation", []string{rows[0].Value, rows[1].Value, rows[2].Value})
 	}
 }
 

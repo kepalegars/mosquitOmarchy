@@ -181,6 +181,8 @@ func (m model) foundationItems() []tuikit.PickerItem {
 	}
 	if m.foundationLoading && len(m.foundation.Devices) == 0 {
 		items = append(items, tuikit.PickerItem{Display: "  loading…", Disabled: true})
+	} else if len(m.foundation.Devices) == 0 {
+		items = append(items, tuikit.PickerItem{Display: "  no interfaces connected", Disabled: true})
 	}
 	items = append(items,
 		tuikit.PickerItem{Display: "Refresh", Value: "refresh"},
