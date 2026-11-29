@@ -262,19 +262,24 @@ type aggregateGroup struct {
 	label   string
 	outputs []string
 	inputs  []string
+	votes   map[string]int
 }
 
 func aggregateGroupKey(n patchbay.Node) string {
-	if n.CardName != "" {
-		return n.CardName
-	}
 	lowerName := strings.ToLower(n.Name)
-	blob := strings.ToLower(n.Name + " " + n.Description + " " + n.Nick)
+	blob := strings.ToLower(n.Name + " " + n.Description + " " + n.Nick + " " + n.CardName)
+	// A registry match wins over the raw ALSA card name: otherwise the EVO 8
+	// raw node ("EVO8") and its split loopbacks ("EVO 8") form two groups.
 	for _, spec := range drivers.Registry() {
 		id := strings.ReplaceAll(strings.ToLower(spec.ID), "-", "_")
-		if strings.HasPrefix(lowerName, id+"_") || strings.Contains(blob, strings.ToLower(spec.Display)) {
+		if strings.HasPrefix(lowerName, id+"_") ||
+			(n.CardName != "" && strings.Contains(strings.ToLower(n.CardName), id)) ||
+			strings.Contains(blob, strings.ToLower(spec.Display)) {
 			return spec.ID
 		}
+	}
+	if n.CardName != "" {
+		return n.CardName
 	}
 	return n.Name
 }
@@ -287,19 +292,20 @@ func (m model) aggregateGroups() []aggregateGroup {
 		key := aggregateGroupKey(n)
 		g, ok := groups[key]
 		if !ok {
-			label := n.CardName
-			if label == "" {
-				label = n.Nick
-			}
-			if label == "" {
-				label = n.Description
-			}
-			if label == "" {
-				label = key
-			}
-			g = &aggregateGroup{key: key, label: label}
+			g = &aggregateGroup{key: key, votes: map[string]int{}}
 			groups[key] = g
 		}
+		label := n.Nick
+		if label == "" {
+			label = n.CardName
+		}
+		if label == "" {
+			label = n.Description
+		}
+		if label == "" {
+			label = key
+		}
+		g.votes[label]++
 		return g
 	}
 	for _, name := range outputs {
@@ -312,6 +318,15 @@ func (m model) aggregateGroups() []aggregateGroup {
 	}
 	var out []aggregateGroup
 	for _, g := range groups {
+		// The most common nickname wins: the raw EVO node says "EVO8", its
+		// six split nodes say "EVO 8", and the card is shown once as "EVO 8".
+		best, bestN := g.key, -1
+		for label, n := range g.votes {
+			if n > bestN || (n == bestN && len(label) > len(best)) {
+				best, bestN = label, n
+			}
+		}
+		g.label = best
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].label < out[j].label })

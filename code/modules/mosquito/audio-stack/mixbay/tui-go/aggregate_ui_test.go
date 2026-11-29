@@ -185,13 +185,14 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 func TestAggregateSplitToggleRemembersSelection(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "alsa_output.usb-Audient_EVO8-00.pro-output-0", Class: "Audio/Sink", Nick: "EVO8", CardName: "EVO8"},
 		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8"},
 		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4"},
 		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8"},
 	}}
 	groups := m.aggregateGroups()
-	if len(groups) != 1 || groups[0].key != "evo8" {
-		t.Fatalf("EVO split nodes must group into one card, got %+v", groups)
+	if len(groups) != 1 || groups[0].key != "evo8" || groups[0].label != "EVO 8" {
+		t.Fatalf("EVO raw and split nodes must be one card named EVO 8, got %+v", groups)
 	}
 	m.aggregate.picked = map[string]bool{"card:evo8:out": true}
 	m.toggleSplit()
@@ -203,6 +204,7 @@ func TestAggregateSplitToggleRemembersSelection(t *testing.T) {
 	}
 	// A partial split selection must survive a round trip through grouped mode.
 	delete(m.aggregate.picked, "evo8_output_3_4")
+	delete(m.aggregate.picked, "alsa_output.usb-Audient_EVO8-00.pro-output-0")
 	m.toggleSplit()
 	if m.aggregate.split || !m.aggregate.picked["card:evo8:out"] {
 		t.Fatalf("split off must collapse the selection: %+v", m.aggregate.picked)
