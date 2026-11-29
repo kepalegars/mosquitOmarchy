@@ -170,13 +170,18 @@ ui_confirm() {
     return
   fi
   if command -v omarchy-shell >/dev/null 2>&1; then
-    local mel done s
+    local mel done s _mq_i
     mel=$(mktemp); done=$(mktemp); rm -f "$done"
     s=$(jq -cn --arg message "$msg" --arg sel "$mel" --arg donef "$done" \
       --arg noLabel "$no_label" --arg yesLabel "$yes_label" \
       '{message:$message,selectionFile:$sel,doneFile:$donef,noLabel:$noLabel,yesLabel:$yesLabel}')
     omarchy-shell shell summon mosquito.audio-plugin-manager "$s" >/dev/null 2>&1 || true
-    while [[ ! -e $done ]]; do sleep 0.05; done
+    for _mq_i in {1..600}; do [[ -e $done ]] && break; sleep 0.05; done   # 30 s max
+    if [[ ! -e $done ]]; then
+      warn "UI overlay did not answer — continuing without it"
+      rm -f "$mel" "$done"
+      return 1
+    fi
     local ret=1
     [[ $(cat "$mel" 2>/dev/null) == yes ]] && ret=0
     rm -f "$mel" "$done"
@@ -199,11 +204,16 @@ ui_info() {
     return 0
   fi
   if command -v omarchy-shell >/dev/null 2>&1; then
-    local mel done
+    local mel done _mq_i
     mel=$(mktemp); done=$(mktemp); rm -f "$done"
     omarchy-shell shell summon mosquito.audio-plugin-manager "$(jq -cn --arg message "$1" --arg sel "$mel" --arg donef "$done" \
       '{message:$message,selectionFile:$sel,doneFile:$donef,okOnly:true}')" >/dev/null 2>&1 || true
-    while [[ ! -e $done ]]; do sleep 0.05; done
+    for _mq_i in {1..600}; do [[ -e $done ]] && break; sleep 0.05; done   # 30 s max
+    if [[ ! -e $done ]]; then
+      warn "UI overlay did not answer — continuing without it"
+      rm -f "$mel" "$done"
+      return 1
+    fi
     rm -f "$mel" "$done"
     return 0
   fi

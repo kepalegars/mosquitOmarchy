@@ -22,7 +22,10 @@ stop_file="${1:?stop file required}"
 command -v hyprctl >/dev/null 2>&1 || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-while [[ ! -e $stop_file ]]; do
+# A SIGKILLed installer never writes the stop file: cap the watcher so it
+# cannot keep polling a dead session forever.
+deadline=$(( SECONDS + 7200 ))
+while [[ ! -e $stop_file && $SECONDS -lt deadline ]]; do
   while IFS= read -r addr; do
     [[ -n $addr ]] || continue
     hyprctl eval "hl.dispatch(hl.dsp.window.move({ window = \"address:$addr\", workspace = \"special:wine-bg\", follow = false }))" >/dev/null 2>&1 || true

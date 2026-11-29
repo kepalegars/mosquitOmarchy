@@ -417,13 +417,18 @@ ui_confirm() {
     return
   fi
   if command -v omarchy-shell >/dev/null 2>&1; then
-    local sel done payload
+    local sel done payload _mq_i
     sel=$(mktemp); done=$(mktemp); rm -f "$done"
     payload=$(jq -cn --arg message "$msg" --arg selectionFile "$sel" --arg doneFile "$done" \
       --arg noLabel "$no_label" --arg yesLabel "$yes_label" \
       '{message:$message, selectionFile:$selectionFile, doneFile:$doneFile, noLabel:$noLabel, yesLabel:$yesLabel}')
     omarchy-shell shell summon mosquito.move-manager "$payload" >/dev/null 2>&1 || true
-    while [[ ! -e $done ]]; do sleep 0.05; done
+    for _mq_i in {1..600}; do [[ -e $done ]] && break; sleep 0.05; done   # 30 s max
+    if [[ ! -e $done ]]; then
+      warn "UI overlay did not answer — continuing without it"
+      rm -f "$sel" "$done"
+      return 1
+    fi
     local ret=1
     [[ $(cat "$sel" 2>/dev/null) == yes ]] && ret=0
     rm -f "$sel" "$done"
