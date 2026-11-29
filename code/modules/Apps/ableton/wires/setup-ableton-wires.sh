@@ -9,7 +9,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCH_DIR="$SCRIPT_DIR/PATCH"
-source "$SCRIPT_DIR/../vst-env.sh"
 VARIANT="${MOSQUITOMARCHY_WIRES_VARIANT:-wl}"
 RUNTIME_ROOT="${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires}"
 WIRES_ROOT="$RUNTIME_ROOT/root"
@@ -268,7 +267,6 @@ do_install(){
   ((rc)) && return "$rc"
   rename_shortcut
   do_links
-  configure_ableton_vst
   # The R2R patch is never part of an install: it is an explicit opt-in via
   # the P shortcut on the Setup row, which runs patch-ableton-wires.sh.
   ok "Wires installation finished"
