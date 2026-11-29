@@ -1182,7 +1182,7 @@ func (m *model) toggleAggregateActive() {
 // column while tab toggles selection and enter/l is the action key.
 func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "esc", "backspace":
+	case "esc", "backspace", "q":
 		m.pop()
 		return m, nil
 	case "h", "left", "right":

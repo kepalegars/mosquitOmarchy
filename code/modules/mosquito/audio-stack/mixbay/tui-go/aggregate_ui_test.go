@@ -184,6 +184,16 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	}
 }
 
+func TestAggregatePickQCloses(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 30
+	m.nav = append(m.nav, scrAggregate, scrAggregatePick)
+	nm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	if got := nm.(model).top(); got != scrAggregate {
+		t.Fatalf("q did not close the aggregate picker: top=%v", got)
+	}
+}
+
 func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{

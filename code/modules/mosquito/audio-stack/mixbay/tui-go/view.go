@@ -340,7 +340,7 @@ func (m model) legendLine(w int) string {
 	var hint string
 	switch m.top() {
 	case scrDevices:
-		hint = "↑/k up · ↓/j down · enter/l open · h quit · r refresh"
+		hint = "↑/k up · ↓/j down · enter/l open · h/q quit · r refresh"
 	case scrControls:
 		if hasControls(m.status) {
 			if m.controlModel() == modelGrid {
@@ -348,47 +348,47 @@ func (m model) legendLine(w int) string {
 				// columns, j/k move rows, and they keep meaning here.
 				hint = "Tab mixer · j/k rows · h/l cols · enter · q close · [ ] adjust · { } big · digits dial · s/o save/load · ? help"
 			} else {
-				hint = "Tab mixer · ↑/k up · ↓/j down · enter/l · [ ] adjust · { } big · digits dial · esc/h back · s/o save/load · ? help"
+				hint = "Tab mixer · ↑/k up · ↓/j down · enter/l · [ ] adjust · { } big · digits dial · esc/h/q back · s/o save/load · ? help"
 			}
 		} else {
-			hint = "↑/k up · ↓/j down · enter/l open · esc/h back · r refresh · ? help"
+			hint = "↑/k up · ↓/j down · enter/l open · esc/h/q back · r refresh · ? help"
 		}
 	case scrMixer:
 		if m.controlModel() == modelGrid {
 			hint = "Tab controls · j/k rows · h/l sources · q close · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · ? help"
 		} else {
-			hint = "Tab controls · ↑/k up · ↓/j down · enter/l · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · esc/h back · ? help"
+			hint = "Tab controls · ↑/k up · ↓/j down · enter/l · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · esc/h/q back · ? help"
 		}
 	case scrSettings:
-		hint = "←/→/enter/l toggle · esc/h back"
+		hint = "←/→/enter/l toggle · esc/h/q back"
 	case scrAggregate:
-		hint = "n new · a activate/deactivate · d delete · p repair · A lock · s save links · r refresh · esc/h back"
+		hint = "n new · a activate/deactivate · d delete · p repair · A lock · s save links · r refresh · esc/h/q back"
 	case scrAggregatePick:
 		split := "split off"
 		if m.aggregate.split {
 			split = "split on"
 		}
-		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc back"
+		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc/h/q back"
 	case scrFoundation:
-		hint = "enter/l install/remove · d default · r refresh · esc/h back"
+		hint = "enter/l install/remove · d default · r refresh · esc/h/q back"
 		if _, ok := m.selectedSplitCard(); ok {
-			hint = "enter/l install/remove · s split on/off · d default · r refresh · esc/h back"
+			hint = "enter/l install/remove · s split on/off · d default · r refresh · esc/h/q back"
 		}
 	case scrFoundationDefault:
-		hint = "enter/l choose · esc/h back"
+		hint = "enter/l choose · esc/h/q back"
 	case scrAddInterface:
-		hint = "enter/l add as beta · r rescan · esc/h back"
+		hint = "enter/l add as beta · r rescan · esc/h/q back"
 	case scrLibrary:
 		if m.libraryFilterOpen {
 			// h/j/k/l are literal characters in the live filter.
 			hint = "type to filter · enter action · esc close"
 		} else if m.libraryTab == libAvailable {
-			hint = "←/→/h/l tabs · tab select · enter install · F search · O open repo · i info · r refresh · esc back"
+			hint = "←/→/h/l tabs · tab select · enter install · F search · O open repo · i info · r refresh · esc/h/q back"
 		} else {
-			hint = "←/→/h/l tabs · tab select · enter update · F search · e export · D uninstall · i info · r refresh · esc back"
+			hint = "←/→/h/l tabs · tab select · enter update · F search · e export · D uninstall · i info · r refresh · esc/h/q back"
 		}
 	default:
-		hint = "↑/k up · ↓/j down · enter/l · h back"
+		hint = "↑/k up · ↓/j down · enter/l · h/q back"
 	}
 	return tuikit.StyleHelp.Render(centerTrunc(hint, w))
 }
