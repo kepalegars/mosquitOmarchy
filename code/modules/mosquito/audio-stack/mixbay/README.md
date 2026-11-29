@@ -713,9 +713,12 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   curseur. En mode groupé, une direction est toujours un bloc entier ; le
   sous-ensemble précis est mémorisé par côté et revient au re-split.
   Les cases deviennent des ronds `○`/`●` comme dans les autres TUI : côté
-  input le rond est à droite du texte, côté output à gauche, les textes
-  alignés vers le centre. Un seul curseur, placé avant le rond, surligne
-  uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
+  input le rond est à droite du texte avec le curseur `◀` à sa droite, côté
+  output le curseur `▶` est à gauche du rond ; un seul espace sépare chaque
+  rond de son mot, et les textes sont alignés vers le centre avec les titres.
+  Les cartes ayant les deux côtés sont affichées avant les cartes unilatérales
+  (HDMI après Quantum ES 4). Le curseur ne surligne que la cellule active,
+  jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
   colonne, `tab` coche/décoche, `c` efface la sélection, `s` bascule le split (**off** par défaut : une
   ligne par carte, cocher une direction sélectionne tous ses nœuds ; **on** :

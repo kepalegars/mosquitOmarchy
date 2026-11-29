@@ -405,6 +405,16 @@ func (m model) pickCards() []pickCard {
 			cards = append(cards, c)
 		}
 	}
+	// Cards with a counterpart on both sides come first: a one-sided block
+	// (HDMI) must never sit above a card that can actually be linked.
+	sort.SliceStable(cards, func(i, j int) bool {
+		li := len(cards[i].inputs) > 0 && len(cards[i].outputs) > 0
+		lj := len(cards[j].inputs) > 0 && len(cards[j].outputs) > 0
+		if li != lj {
+			return li
+		}
+		return cards[i].label < cards[j].label
+	})
 	return cards
 }
 
@@ -692,12 +702,17 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	cursor := " "
 	active := m.aggregate.row == row && m.aggregate.column == col
 	if active {
-		cursor = "▶"
+		cursor = "◀"
+		if col == 1 {
+			cursor = "▶"
+		}
 	}
 	cell := ""
 	if col == 0 {
-		cell = padLeft(e.label, textW) + " " + cursor + circle
+		// Input: text, one space, circle, then a left-pointing cursor.
+		cell = padLeft(e.label, textW) + " " + circle + cursor
 	} else {
+		// Output: right-pointing cursor, circle, one space, then text.
 		cell = cursor + circle + " " + padCell(e.label, textW)
 	}
 	if active {

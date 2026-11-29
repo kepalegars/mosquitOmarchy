@@ -160,7 +160,7 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.aggregate.split = true
 	m.syncAggregatePick()
 	view := m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "A microphone ▶○") {
+	if strings.Count(view, "◀") != 1 || !strings.Contains(view, "A microphone ○◀") {
 		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
 	}
 	if !strings.Contains(view, "○ A analog") {
@@ -171,7 +171,7 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶○ A analog") {
 		t.Fatalf("the one cursor must move to the output cell:\n%s", view)
 	}
-	if !strings.Contains(view, "A microphone  ○") {
+	if !strings.Contains(view, "A microphone ○ ") {
 		t.Fatalf("the input cell must still be listed:\n%s", view)
 	}
 	for i := 0; i <= m.aggregateRows(); i++ {
@@ -266,6 +266,27 @@ func TestAggregatePickerColumnsDoNotMoveOnSplitToggle(t *testing.T) {
 	m.aggregate.split = true
 	if got := columns(); got != grouped {
 		t.Fatalf("split toggle must not move the columns:\ngrouped: %q\nsplit:   %q", grouped, got)
+	}
+}
+
+func TestAggregateCardsWithBothSidesComeFirst(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "alc_in", Class: "Audio/Source", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+		{Name: "alc_out", Class: "Audio/Sink", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+		{Name: "evo_in", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+		{Name: "evo_out", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+		{Name: "hdmi_out", Class: "Audio/Sink", Nick: "HDMI 0", CardName: "HD-Audio Generic", Card: "0"},
+		{Name: "q_in", Class: "Audio/Source", Nick: "Quantum ES 4", CardName: "Quantum ES 4", Card: "3"},
+		{Name: "q_out", Class: "Audio/Sink", Nick: "Quantum ES 4", CardName: "Quantum ES 4", Card: "3"},
+	}}
+	var labels []string
+	for _, c := range m.pickCards() {
+		labels = append(labels, c.label)
+	}
+	want := []string{"ALC257 Analog", "EVO 8", "Quantum ES 4", "HDMI 0"}
+	if strings.Join(labels, "|") != strings.Join(want, "|") {
+		t.Fatalf("card order = %v, want %v", labels, want)
 	}
 }
 
