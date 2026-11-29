@@ -700,9 +700,12 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
   droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
   ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
-  lignes, groupées par carte, jamais entrelacées. Un trait horizontal relie les
-  deux côtés d'une carte en mode groupé ; en split, un petit arbre à deux
-  colonnes relie les nœuds au centre, sans chevauchement entre cartes.
+  lignes, groupées par carte, jamais entrelacées. Une carte qui n'a qu'un côté
+  (HDMI, par exemple) n'a **aucun** arbre. Sinon, un trait horizontal part de la
+  fin du dernier mot de l'entrée, rejoint une épine verticale qui relie tous les
+  blocs de la carte, traverse un trait central de longueur fixe, puis refait le
+  même chemin en miroir vers la sortie. Les blocs ne partagent jamais de lignes,
+  donc les arbres ne se chevauchent pas.
   Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de

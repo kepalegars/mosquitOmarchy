@@ -255,6 +255,7 @@ func (m model) aggregatePickLists() ([]string, []string, map[string]patchbay.Nod
 type pickEntry struct {
 	key   string
 	label string
+	empty bool // a row where this side has no node (asymmetric card)
 }
 
 type aggregateGroup struct {
@@ -410,18 +411,29 @@ func (m model) pickCards() []pickCard {
 // pickInputs and pickOutputs are the flattened cursor orders. They follow the
 // card blocks, not independent alphabetic lists, so a card with more outputs
 // than inputs cannot drift out of alignment with its own inputs.
+// pickInputs/pickOutputs are index-aligned with the rendered rows: a side
+// with no node on a row holds an empty entry instead of shifting the next
+// card up. That is what keeps the cursor visible after an asymmetric card.
 func (m model) pickInputs() []pickEntry {
 	var out []pickEntry
-	for _, c := range m.pickCards() {
-		out = append(out, c.inputs...)
+	for _, r := range m.aggregatePickRows() {
+		if r.left != nil {
+			out = append(out, *r.left)
+		} else {
+			out = append(out, pickEntry{empty: true})
+		}
 	}
 	return out
 }
 
 func (m model) pickOutputs() []pickEntry {
 	var out []pickEntry
-	for _, c := range m.pickCards() {
-		out = append(out, c.outputs...)
+	for _, r := range m.aggregatePickRows() {
+		if r.right != nil {
+			out = append(out, *r.right)
+		} else {
+			out = append(out, pickEntry{empty: true})
+		}
 	}
 	return out
 }
@@ -508,15 +520,32 @@ func (m *model) clampAggregateRow() {
 	if m.aggregate.row == rows {
 		return
 	}
-	list := m.pickInputs()
-	if m.aggregate.column == 1 {
-		list = m.pickOutputs()
-	}
+	list := m.aggregateSide()
 	if m.aggregate.row >= len(list) {
-		if len(list) == 0 {
-			m.aggregate.row = 0
-		} else {
-			m.aggregate.row = len(list) - 1
+		m.aggregate.row = max(0, len(list)-1)
+	}
+	// A side with no node on this row must never hold the cursor. Prefer the
+	// nearest row above, then below; never fall through to Back by accident.
+	if m.aggregate.row < rows && m.aggregate.row < len(list) && list[m.aggregate.row].empty {
+		found := false
+		for i := m.aggregate.row - 1; i >= 0; i-- {
+			if i < len(list) && !list[i].empty {
+				m.aggregate.row = i
+				found = true
+				break
+			}
+		}
+		if !found {
+			for i := m.aggregate.row + 1; i < len(list); i++ {
+				if !list[i].empty {
+					m.aggregate.row = i
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			m.aggregate.row = rows
 		}
 	}
 }
@@ -538,6 +567,9 @@ func (m model) aggregatePickCell(list []pickEntry, row, col int) string {
 		return ""
 	}
 	entry := list[row]
+	if entry.empty {
+		return ""
+	}
 	mark := "[ ]"
 	if m.aggregate.picked[entry.key] {
 		mark = "[x]"
@@ -609,14 +641,16 @@ type pickRow struct {
 	left, right *pickEntry
 	cardRows    int
 	sub         int
+	linked      bool // both sides exist, so this card gets a tree
 }
 
 func (m model) aggregatePickRows() []pickRow {
 	var out []pickRow
 	for _, c := range m.pickCards() {
 		n := max(len(c.inputs), len(c.outputs))
+		linked := len(c.inputs) > 0 && len(c.outputs) > 0
 		for i := 0; i < n; i++ {
-			r := pickRow{cardRows: n, sub: i}
+			r := pickRow{cardRows: n, sub: i, linked: linked}
 			if i < len(c.inputs) {
 				e := c.inputs[i]
 				r.left = &e
@@ -632,7 +666,7 @@ func (m model) aggregatePickRows() []pickRow {
 }
 
 func (m model) aggregateCellText(e *pickEntry, row, col int) string {
-	if e == nil {
+	if e == nil || e.empty {
 		return ""
 	}
 	mark := "[ ]"
@@ -658,20 +692,27 @@ func (m model) aggregateCellText(e *pickEntry, row, col int) string {
 func (m model) aggregatePickView(w, h int) string {
 	rowsInfo := m.aggregatePickRows()
 	rows := len(rowsInfo)
-	colW := (w - 9) / 2
-	if colW < 14 {
-		colW = 14
+	labelW := 8
+	for _, r := range rowsInfo {
+		for _, e := range []*pickEntry{r.left, r.right} {
+			if e == nil || e.empty {
+				continue
+			}
+			if n := lipgloss.Width("  [x]" + e.label); n > labelW {
+				labelW = n
+			}
+		}
 	}
-	if colW > 40 {
-		colW = 40
+	if labelW > 36 {
+		labelW = 36
 	}
-	const gapW = 3
-	contentW := colW - 2
+	const centerW = 3
 	const slot = "   "
-	blockW := len(slot) + colW + gapW + colW
+	blockW := len(slot) + labelW + 1 + 1 + centerW + 1 + labelW + 1
 
 	var b strings.Builder
-	header := padCell("Inputs", contentW) + "  " + strings.Repeat(" ", gapW) + "  " + padCell("Outputs", contentW)
+	header := padCell("Inputs", labelW+1) + " " + strings.Repeat(" ", centerW) + " " +
+		strings.Repeat(" ", labelW+1-len("Outputs")) + "Outputs"
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
@@ -689,18 +730,39 @@ func (m model) aggregatePickView(w, h int) string {
 	end := min(rows, start+visible)
 	for r := start; r < end; r++ {
 		info := rowsInfo[r]
-		center := info.cardRows / 2
-		spineL, spineR, gap := " ", " ", strings.Repeat(" ", gapW)
-		if info.cardRows == 1 {
-			spineL, spineR, gap = "─", "─", strings.Repeat("─", gapW)
-		} else if info.sub == center {
-			spineL, spineR, gap = "├", "┤", strings.Repeat("─", gapW)
-		} else {
-			spineL, spineR = "│", "│"
+		leftText, rightText := "", ""
+		if info.left != nil && !info.left.empty {
+			leftText = m.aggregateCellText(info.left, r, 0)
 		}
-		left := padCell(m.aggregateCellText(info.left, r, 0), contentW)
-		right := padCell(m.aggregateCellText(info.right, r, 1), contentW)
-		b.WriteString(padCell(slot+left+" "+spineL+gap+spineR+" "+right, blockW))
+		if info.right != nil && !info.right.empty {
+			rightText = m.aggregateCellText(info.right, r, 1)
+		}
+		leftW, rightW := lipgloss.Width(leftText), lipgloss.Width(rightText)
+		if !info.linked {
+			// No counterpart on the other side: no tree at all.
+			line := slot + padCell(leftText, labelW+1) + strings.Repeat(" ", centerW+2) +
+				strings.Repeat(" ", labelW+1-rightW) + rightText
+			b.WriteString(padCell(line, blockW))
+			b.WriteString("\n")
+			continue
+		}
+		center := info.cardRows / 2
+		spineL, spineR, centerPart := "│", "│", strings.Repeat(" ", centerW)
+		if info.cardRows == 1 {
+			spineL, spineR, centerPart = "─", "─", strings.Repeat("─", centerW)
+		} else if info.sub == center {
+			spineL, spineR, centerPart = "┼", "┼", strings.Repeat("─", centerW)
+		}
+		leftDash := strings.Repeat(" ", labelW+1-leftW)
+		if leftW > 0 {
+			leftDash = strings.Repeat("─", labelW+1-leftW)
+		}
+		rightDash := strings.Repeat(" ", labelW+1-rightW)
+		if rightW > 0 {
+			rightDash = strings.Repeat("─", labelW+1-rightW)
+		}
+		line := slot + leftText + leftDash + spineL + centerPart + spineR + rightDash + rightText
+		b.WriteString(padCell(line, blockW))
 		b.WriteString("\n")
 	}
 	// Same Back row as the menu above: 3-column indicator slot plus the
@@ -715,15 +777,40 @@ func (m model) aggregatePickView(w, h int) string {
 }
 
 // aggregateActiveEntry is the cell under the shared (row, column) cursor.
-func (m model) aggregateActiveEntry() (pickEntry, bool) {
-	list := m.pickInputs()
-	if m.aggregate.column == 1 {
-		list = m.pickOutputs()
+func (m model) aggregateSide() []pickEntry {
+	if m.aggregate.column == 0 {
+		return m.pickInputs()
 	}
+	return m.pickOutputs()
+}
+
+func (m model) aggregateActiveEntry() (pickEntry, bool) {
+	list := m.aggregateSide()
 	if m.aggregate.row >= len(list) {
 		return pickEntry{}, false
 	}
-	return list[m.aggregate.row], true
+	entry := list[m.aggregate.row]
+	return entry, !entry.empty
+}
+
+// aggregateMove steps over rows where the active side has no node, so the
+// cursor never vanishes after an asymmetric card.
+func (m *model) aggregateMove(dir int) {
+	rows := m.aggregateRows()
+	for {
+		next := m.aggregate.row + dir
+		if next < 0 || next > rows {
+			return
+		}
+		m.aggregate.row = next
+		if next == rows {
+			return
+		}
+		list := m.aggregateSide()
+		if next < len(list) && !list[next].empty {
+			return
+		}
+	}
 }
 
 func (m *model) promptAggregateName() tea.Cmd {
@@ -956,13 +1043,11 @@ func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "j", "down":
-		m.aggregate.row++
+		m.aggregateMove(1)
 		m.syncAggregatePick()
 		return m, nil
 	case "k", "up":
-		if m.aggregate.row > 0 {
-			m.aggregate.row--
-		}
+		m.aggregateMove(-1)
 		m.syncAggregatePick()
 		return m, nil
 	case "tab":

@@ -205,7 +205,7 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[1:])
 	}
 	view := m.aggregatePickView(100, 20)
-	if !strings.Contains(view, "├") || !strings.Contains(view, "┤") {
+	if !strings.Contains(view, "┼") || !strings.Contains(view, "│") {
 		t.Fatalf("split card must draw a two-sided tree:\n%s", view)
 	}
 	if !strings.Contains(view, "─") {
