@@ -146,11 +146,11 @@ prepare_assets(){
     manifest_set runtime "$rt"
   fi
 
-  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 2 ]]; then
+  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 3 ]]; then
     rm -rf "$CACHE/installer"
     mkdir -p "$CACHE/installer"
     ( cd "$CACHE/installer" && bash "$run" --target "$CACHE/installer" --noexec ) >/dev/null
-    manifest_set patch_rev 2
+    manifest_set patch_rev 3
   fi
   # Local overrides only: let the plug installer accept --installer/--runtime.
   # The runtime archive's own root directory names the runtime, so passing
@@ -209,15 +209,24 @@ if marker3 not in s:
         s = s.replace(needle, inject, 1)
     else:
         sys.stderr.write("warn: could not auto-confirm Wires host permissions (upstream changed)\n")
-old_loop = '        [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" != 1 ] || break\n'
-new_loop = ('        if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
-            '            wires_choose_host_permissions || return $?\n'
-            '            break\n'
-            '        fi\n')
-if old_loop in s:
-    s = s.replace(old_loop, new_loop, 1)
-elif marker3 not in s:
-    sys.stderr.write("warn: could not skip the Wires settings prompt (upstream changed)\n")
+# Insert the skip at the START of the settings loop, whatever an older patch
+# left behind: an exact-line replacement used to miss already-patched caches
+# and the interactive table blocked again.
+marker4 = "# mosquitomarchy: unattended settings"
+s = s.replace('        [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" != 1 ] || break\n', '')
+if marker4 not in s:
+    start = s.find('wires_action_configure_settings() {')
+    loop = s.find('    while :; do\n', start) if start >= 0 else -1
+    if loop >= 0:
+        inject = ('    while :; do\n'
+                  '        ' + marker4 + '\n'
+                  '        if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
+                  '            wires_choose_host_permissions || return $?\n'
+                  '            break\n'
+                  '        fi\n')
+        s = s[:loop] + inject + s[loop + len('    while :; do\n'):]
+    else:
+        sys.stderr.write("warn: could not skip the Wires settings table (upstream changed)\n")
 open(p, "w", encoding="utf-8").write(s)
 PY
 
