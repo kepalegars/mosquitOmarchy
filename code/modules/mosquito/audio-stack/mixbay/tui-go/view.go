@@ -109,12 +109,17 @@ func (m model) View() string {
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
 	case scrAggregatePick:
+		// Unlike the other pickers, this short grid is pinned to the top and
+		// the two-row footer is pinned to the bottom, like the profile list.
+		ver := versionRow(w)
 		title, _ := m.accentBudget(h, "Pick the interfaces to aggregate")
-		b.WriteString(centerBlock(title, w))
-		b.WriteString("\n")
-		b.WriteString(centerBlock(m.aggregatePickView(w, h), w))
-		b.WriteString("\n")
-		b.WriteString(m.footer(w, ""))
+		body := centerBlock(title, w) + "\n" + centerBlock(m.aggregatePickView(w, h), w)
+		used := 1 + strings.Count(body, "\n") + 1 // version + body lines
+		gap := h - used - tuikit.BarRows
+		if gap < 0 {
+			gap = 0
+		}
+		return ver + "\n" + body + strings.Repeat("\n", gap+1) + m.footer(w, "")
 	case scrFoundation:
 		title, rows := m.accentBudget(h, "Audio foundation settings")
 		m.picker = m.picker.SetSize(w, rows)
@@ -359,7 +364,11 @@ func (m model) legendLine(w int) string {
 	case scrAggregate:
 		hint = "n new · a activate/deactivate · d delete · p repair · A lock · s save links · r refresh · esc/h back"
 	case scrAggregatePick:
-		hint = "j/k row · h/←/→ column · tab toggle · enter/l name & save or Back · esc back"
+		split := "split off"
+		if m.aggregate.split {
+			split = "split on"
+		}
+		hint = "j/k row · h/←/→ column · tab toggle · s " + split + " · enter/l name & save or Back · esc back"
 	case scrFoundation:
 		hint = "enter/l install/remove · d default · r refresh · esc/h back"
 		if _, ok := m.selectedSplitCard(); ok {

@@ -96,6 +96,7 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 		{Name: "out_b", Class: "Audio/Sink", Description: "B analog"},
 		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
 	}}
+	m.aggregate.split = true
 	m.syncAggregatePick()
 
 	key := func(s string) {
@@ -105,11 +106,11 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 	}
 	active := func() string {
 		t.Helper()
-		name, ok := m.aggregateActiveNode()
+		entry, ok := m.aggregateActiveEntry()
 		if !ok {
 			t.Fatal("no active interface")
 		}
-		return name
+		return entry.key
 	}
 	if got := active(); got != "out_a" {
 		t.Fatalf("initial active = %q", got)
@@ -154,6 +155,7 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
 		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
 	}}
+	m.aggregate.split = true
 	m.syncAggregatePick()
 	view := m.aggregatePickView(100, 30)
 	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A analog") {
@@ -177,6 +179,55 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.aggregate.row = m.aggregateRows()
 	if !m.onBack() {
 		t.Fatal("the cursor must be able to reach Back")
+	}
+}
+
+func TestAggregateSplitToggleRemembersSelection(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8"},
+		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4"},
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8"},
+	}}
+	groups := m.aggregateGroups()
+	if len(groups) != 1 || groups[0].key != "evo8" {
+		t.Fatalf("EVO split nodes must group into one card, got %+v", groups)
+	}
+	m.aggregate.picked = map[string]bool{"card:evo8:out": true}
+	m.toggleSplit()
+	if !m.aggregate.split || m.aggregate.picked["card:evo8:out"] {
+		t.Fatalf("split on must expand the grouped selection: %+v", m.aggregate.picked)
+	}
+	if !m.aggregate.picked["evo8_main_output"] || !m.aggregate.picked["evo8_output_3_4"] {
+		t.Fatalf("both outputs must be selected after expanding: %+v", m.aggregate.picked)
+	}
+	// A partial split selection must survive a round trip through grouped mode.
+	delete(m.aggregate.picked, "evo8_output_3_4")
+	m.toggleSplit()
+	if m.aggregate.split || !m.aggregate.picked["card:evo8:out"] {
+		t.Fatalf("split off must collapse the selection: %+v", m.aggregate.picked)
+	}
+	m.toggleSplit()
+	if !m.aggregate.split || !m.aggregate.picked["evo8_main_output"] || m.aggregate.picked["evo8_output_3_4"] {
+		t.Fatalf("partial selection was not remembered: %+v", m.aggregate.picked)
+	}
+	outputs, inputs := m.aggregateSelection()
+	if len(outputs) != 1 || outputs[0] != "evo8_main_output" || len(inputs) != 0 {
+		t.Fatalf("remembered selection = %v / %v", outputs, inputs)
+	}
+}
+
+func TestAggregatePickFooterStaysAtBottom(t *testing.T) {
+	m := initialModel()
+	m.w, m.h = 100, 26
+	m.nav = []screen{scrDevices, scrAggregatePick}
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
+	}}
+	m.syncAggregatePick()
+	lines := strings.Split(stripANSI(m.View()), "\n")
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "enter/l") {
+		t.Fatalf("legend must be the last row:\n%s", strings.Join(lines[len(lines)-3:], "\n"))
 	}
 }
 

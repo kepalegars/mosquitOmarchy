@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"mosquitomarchy.local/mosquitomixbay-tui/aggregate"
+	"mosquitomarchy.local/mosquitomixbay-tui/drivers"
 	"mosquitomarchy.local/mosquitomixbay-tui/patchbay"
 	tuikit "mosquitomarchy.local/tui-kit"
 )
@@ -25,6 +26,12 @@ type aggregateView struct {
 	// columns, and picked is shared too — one selection map for both sides.
 	column int
 	row    int
+	// split off (default) groups every card into one row per direction;
+	// split on shows every PipeWire node individually.
+	split bool
+	// savedNodes keeps the exact split-mode selection while grouped mode is
+	// showing one row per card, so a partial selection survives a round trip.
+	savedNodes map[string]bool
 }
 
 type aggregateLoadedMsg struct {
@@ -242,13 +249,184 @@ func (m model) aggregatePickLists() ([]string, []string, map[string]patchbay.Nod
 	return outputs, inputs, nodes
 }
 
+// pickEntry is one selectable cell. key is the key in picked; label is what
+// the user sees. In split mode both are the node name; grouped mode uses a
+// synthetic card key so one click can select a whole card direction.
+type pickEntry struct {
+	key   string
+	label string
+}
+
+type aggregateGroup struct {
+	key     string
+	label   string
+	outputs []string
+	inputs  []string
+}
+
+func aggregateGroupKey(n patchbay.Node) string {
+	if n.CardName != "" {
+		return n.CardName
+	}
+	lowerName := strings.ToLower(n.Name)
+	blob := strings.ToLower(n.Name + " " + n.Description + " " + n.Nick)
+	for _, spec := range drivers.Registry() {
+		id := strings.ReplaceAll(strings.ToLower(spec.ID), "-", "_")
+		if strings.HasPrefix(lowerName, id+"_") || strings.Contains(blob, strings.ToLower(spec.Display)) {
+			return spec.ID
+		}
+	}
+	return n.Name
+}
+
+// aggregateGroups collapses split nodes back into one row per physical card.
+func (m model) aggregateGroups() []aggregateGroup {
+	outputs, inputs, nodes := m.aggregatePickLists()
+	groups := map[string]*aggregateGroup{}
+	get := func(n patchbay.Node) *aggregateGroup {
+		key := aggregateGroupKey(n)
+		g, ok := groups[key]
+		if !ok {
+			label := n.CardName
+			if label == "" {
+				label = n.Nick
+			}
+			if label == "" {
+				label = n.Description
+			}
+			if label == "" {
+				label = key
+			}
+			g = &aggregateGroup{key: key, label: label}
+			groups[key] = g
+		}
+		return g
+	}
+	for _, name := range outputs {
+		g := get(nodes[name])
+		g.outputs = append(g.outputs, name)
+	}
+	for _, name := range inputs {
+		g := get(nodes[name])
+		g.inputs = append(g.inputs, name)
+	}
+	var out []aggregateGroup
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].label < out[j].label })
+	return out
+}
+
+func (m model) pickOutputs() []pickEntry {
+	var out []pickEntry
+	if !m.aggregate.split {
+		for _, g := range m.aggregateGroups() {
+			if len(g.outputs) == 0 {
+				continue
+			}
+			out = append(out, pickEntry{key: "card:" + g.key + ":out", label: g.label})
+		}
+		return out
+	}
+	outputs, _, nodes := m.aggregatePickLists()
+	for _, name := range outputs {
+		out = append(out, pickEntry{key: name, label: panelLabel(nodes[name])})
+	}
+	return out
+}
+
+func (m model) pickInputs() []pickEntry {
+	var out []pickEntry
+	if !m.aggregate.split {
+		for _, g := range m.aggregateGroups() {
+			if len(g.inputs) == 0 {
+				continue
+			}
+			out = append(out, pickEntry{key: "card:" + g.key + ":in", label: g.label})
+		}
+		return out
+	}
+	_, inputs, nodes := m.aggregatePickLists()
+	for _, name := range inputs {
+		out = append(out, pickEntry{key: name, label: panelLabel(nodes[name])})
+	}
+	return out
+}
+
+func (m *model) toggleSplit() {
+	// Expand a grouped selection into its real nodes when turning split on,
+	// and collapse any selected node into its card key when turning it off.
+	// Real keys are kept so a partial split selection survives a round trip.
+	picked := m.aggregate.picked
+	if picked == nil {
+		picked = map[string]bool{}
+	}
+	if !m.aggregate.split {
+		if len(m.aggregate.savedNodes) > 0 {
+			// Restore the exact nodes that were selected before grouping.
+			for key := range picked {
+				if strings.HasPrefix(key, "card:") {
+					delete(picked, key)
+				}
+			}
+			for name := range m.aggregate.savedNodes {
+				picked[name] = true
+			}
+			m.aggregate.savedNodes = nil
+		} else {
+			for _, g := range m.aggregateGroups() {
+				for _, side := range []struct {
+					suffix string
+					nodes  []string
+				}{{"out", g.outputs}, {"in", g.inputs}} {
+					if picked["card:"+g.key+":"+side.suffix] {
+						for _, name := range side.nodes {
+							picked[name] = true
+						}
+						delete(picked, "card:"+g.key+":"+side.suffix)
+					}
+				}
+			}
+		}
+		m.aggregate.split = true
+	} else {
+		groups := m.aggregateGroups()
+		saved := map[string]bool{}
+		for key, on := range picked {
+			if !on || strings.HasPrefix(key, "card:") {
+				continue
+			}
+			saved[key] = true
+			for _, g := range groups {
+				for _, side := range []struct {
+					suffix string
+					nodes  []string
+				}{{"out", g.outputs}, {"in", g.inputs}} {
+					for _, name := range side.nodes {
+						if name == key {
+							picked["card:"+g.key+":"+side.suffix] = true
+						}
+					}
+				}
+			}
+		}
+		if len(saved) > 0 {
+			m.aggregate.savedNodes = saved
+		}
+		m.aggregate.split = false
+	}
+	m.aggregate.picked = picked
+	// Keep the row index pointing at the same kind of row where possible.
+	m.syncAggregatePick()
+}
+
 func aggregateRowValue(row int) string { return fmt.Sprintf("row:%d", row) }
 
 // clampAggregateRow mirrors evoClampCursor: switching to a shorter column
 // keeps the row index where possible instead of jumping to a different interface.
 func (m *model) clampAggregateRow() {
-	outputs, inputs, _ := m.aggregatePickLists()
-	rows := max(len(outputs), len(inputs))
+	rows := m.aggregateRows()
 	if m.aggregate.row < 0 {
 		m.aggregate.row = 0
 	}
@@ -258,9 +436,9 @@ func (m *model) clampAggregateRow() {
 	if m.aggregate.row == rows {
 		return
 	}
-	list := outputs
+	list := m.pickOutputs()
 	if m.aggregate.column == 1 {
-		list = inputs
+		list = m.pickInputs()
 	}
 	if m.aggregate.row >= len(list) {
 		if len(list) == 0 {
@@ -272,8 +450,7 @@ func (m *model) clampAggregateRow() {
 }
 
 func (m model) aggregateRows() int {
-	outputs, inputs, _ := m.aggregatePickLists()
-	return max(len(outputs), len(inputs))
+	return max(len(m.pickOutputs()), len(m.pickInputs()))
 }
 
 func (m model) onBack() bool { return m.aggregate.row >= m.aggregateRows() }
@@ -284,16 +461,16 @@ func (m *model) syncAggregatePick() {
 	m.clampAggregateRow()
 }
 
-func (m model) aggregatePickCell(list []string, nodes map[string]patchbay.Node, row, col int) string {
+func (m model) aggregatePickCell(list []pickEntry, row, col int) string {
 	if row >= len(list) {
 		return ""
 	}
-	name := list[row]
+	entry := list[row]
 	mark := "[ ]"
-	if m.aggregate.picked[name] {
+	if m.aggregate.picked[entry.key] {
 		mark = "[x]"
 	}
-	label := panelLabel(nodes[name])
+	label := entry.label
 	// Exactly one cursor, before the selection box, and no gap between the
 	// box and the label. Both pointers are two columns wide so the two
 	// columns stay aligned whichever cell holds the cursor.
@@ -305,7 +482,7 @@ func (m model) aggregatePickCell(list []string, nodes map[string]patchbay.Node, 
 }
 
 func (m model) aggregatePickItems() []tuikit.PickerItem {
-	outputs, inputs, nodes := m.aggregatePickLists()
+	outputs, inputs := m.pickOutputs(), m.pickInputs()
 	rows := max(len(outputs), len(inputs))
 	if rows == 0 {
 		return []tuikit.PickerItem{
@@ -322,8 +499,8 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 	}
 	items := []tuikit.PickerItem{{Display: fmt.Sprintf("%-*s  %s", colW, "Outputs", "Inputs"), Disabled: true}}
 	for r := 0; r < rows; r++ {
-		left := m.aggregatePickCell(outputs, nodes, r, 0)
-		right := m.aggregatePickCell(inputs, nodes, r, 1)
+		left := m.aggregatePickCell(outputs, r, 0)
+		right := m.aggregatePickCell(inputs, r, 1)
 		items = append(items, tuikit.PickerItem{
 			Display: fmt.Sprintf("%-*s  %s", colW, left, right),
 			Value:   aggregateRowValue(r),
@@ -357,7 +534,7 @@ func padCell(s string, width int) string {
 // aggregatePickView draws the two-column grid itself. tuikit.Picker always
 // styles the whole selected row, so it is deliberately not used here.
 func (m model) aggregatePickView(w, h int) string {
-	outputs, inputs, nodes := m.aggregatePickLists()
+	outputs, inputs := m.pickOutputs(), m.pickInputs()
 	rows := max(len(outputs), len(inputs))
 	colW := (w - 6) / 2
 	if colW < 12 {
@@ -388,8 +565,8 @@ func (m model) aggregatePickView(w, h int) string {
 	}
 	end := min(rows, start+visible)
 	for r := start; r < end; r++ {
-		left := m.aggregatePickCell(outputs, nodes, r, 0)
-		right := m.aggregatePickCell(inputs, nodes, r, 1)
+		left := m.aggregatePickCell(outputs, r, 0)
+		right := m.aggregatePickCell(inputs, r, 1)
 		lp, rp := padCell(left, colW), padCell(right, colW)
 		if m.aggregate.column == 0 && m.aggregate.row == r {
 			lp = aggregateHighlight(left) + strings.Repeat(" ", max(0, colW-lipgloss.Width(left)))
@@ -411,15 +588,14 @@ func (m model) aggregatePickView(w, h int) string {
 	return b.String()
 }
 
-// aggregateActiveNode is the interface under the shared (row, column) cursor.
-func (m model) aggregateActiveNode() (string, bool) {
-	outputs, inputs, _ := m.aggregatePickLists()
-	list := outputs
+// aggregateActiveEntry is the cell under the shared (row, column) cursor.
+func (m model) aggregateActiveEntry() (pickEntry, bool) {
+	list := m.pickOutputs()
 	if m.aggregate.column == 1 {
-		list = inputs
+		list = m.pickInputs()
 	}
 	if m.aggregate.row >= len(list) {
-		return "", false
+		return pickEntry{}, false
 	}
 	return list[m.aggregate.row], true
 }
@@ -445,14 +621,49 @@ func (m *model) promptAggregateName() tea.Cmd {
 
 func (m model) aggregateSelection() ([]string, []string) {
 	var outputs, inputs []string
-	for _, n := range m.aggregate.graph.Nodes {
-		if !m.aggregate.picked[n.Name] {
+	seen := map[string]bool{}
+	add := func(name, class string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		if class == "Audio/Source" {
+			inputs = append(inputs, name)
+		} else {
+			outputs = append(outputs, name)
+		}
+	}
+	groups := m.aggregateGroups()
+	for key, on := range m.aggregate.picked {
+		if !on {
 			continue
 		}
-		if n.Class == "Audio/Source" {
-			inputs = append(inputs, n.Name)
-		} else {
-			outputs = append(outputs, n.Name)
+		if rest, ok := strings.CutPrefix(key, "card:"); ok {
+			i := strings.LastIndex(rest, ":")
+			if i < 0 {
+				continue
+			}
+			gkey, side := rest[:i], rest[i+1:]
+			for _, g := range groups {
+				if g.key != gkey {
+					continue
+				}
+				if side == "in" {
+					for _, name := range g.inputs {
+						add(name, "Audio/Source")
+					}
+				} else {
+					for _, name := range g.outputs {
+						add(name, "Audio/Sink")
+					}
+				}
+			}
+			continue
+		}
+		for _, n := range m.aggregate.graph.Nodes {
+			if n.Name == key {
+				add(key, n.Class)
+			}
 		}
 	}
 	sort.Strings(outputs)
@@ -589,14 +800,18 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) toggleAggregateActive() {
-	name, ok := m.aggregateActiveNode()
+	entry, ok := m.aggregateActiveEntry()
 	if !ok {
 		return
 	}
 	if m.aggregate.picked == nil {
 		m.aggregate.picked = map[string]bool{}
 	}
-	m.aggregate.picked[name] = !m.aggregate.picked[name]
+	m.aggregate.picked[entry.key] = !m.aggregate.picked[entry.key]
+	if !m.aggregate.split {
+		// A deliberate grouped toggle replaces any previously saved subset.
+		m.aggregate.savedNodes = nil
+	}
 	m.syncAggregatePick()
 }
 
@@ -628,6 +843,11 @@ func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !m.onBack() {
 			m.toggleAggregateActive()
 		}
+		return m, nil
+	case "s":
+		// Off (default) groups each card into one block; on shows the raw
+		// split nodes. Both directions translate the selection map.
+		m.toggleSplit()
 		return m, nil
 	case "enter", "l":
 		if m.onBack() {

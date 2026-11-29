@@ -702,8 +702,11 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   et la même sélection. Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
-  colonne, `tab` coche/décoche, `enter`/`l` demandent un nom sur une interface
-  et retournent en arrière sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
+  colonne, `tab` coche/décoche, `s` bascule le split (**off** par défaut : une
+  ligne par carte, cocher une direction sélectionne tous ses nœuds ; **on** :
+  tous les nœuds séparés). La sélection est traduite dans les deux sens, y
+  compris un sous-ensemble partiel, et `enter`/`l` demandent un nom sur une
+  interface et retournent en arrière sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
   (`alc257 analog`, etc.) et **exclut toujours Superwhisper**.
 - `a` active/désactive la recette sélectionnée. L'activation charge le module
   avec `pw-cli load-module` (pas de redémarrage du graphe) et crée un sink

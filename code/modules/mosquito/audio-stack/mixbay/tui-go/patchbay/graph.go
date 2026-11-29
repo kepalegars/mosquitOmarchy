@@ -25,6 +25,7 @@ type Node struct {
 	Profile   string
 	Card      string
 	Device    string
+	CardName  string
 	// Nick mirrors the audio panel's nickname source; Description its fallback.
 	Nick               string
 	ProfileDescription string
@@ -206,6 +207,7 @@ func Parse(data []byte) (Graph, error) {
 			ClockName:          rawString(o.Info.Props, "clock.name"),
 			Profile:            rawString(o.Info.Props, "device.profile.name"),
 			Card:               rawString(o.Info.Props, "api.alsa.card"),
+			CardName:           rawString(o.Info.Props, "api.alsa.card.name"),
 			Device:             rawString(o.Info.Props, "device.name"),
 			Nick:               rawString(o.Info.Props, "node.nick"),
 			ProfileDescription: rawString(o.Info.Props, "device.profile.description"),
