@@ -204,12 +204,21 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	if rows[1].right == nil || rows[2].right == nil || rows[1].left == nil || rows[2].left != nil {
 		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[1:])
 	}
-	view := m.aggregatePickView(100, 20)
-	if !strings.Contains(view, "┼") || !strings.Contains(view, "│") {
-		t.Fatalf("split card must draw a two-sided tree:\n%s", view)
+	// Nothing is selected: no tree at all.
+	if view := m.aggregatePickView(100, 20); strings.Contains(view, "┼") || strings.Contains(view, "│") {
+		t.Fatalf("no link has been validated yet:\n%s", view)
 	}
-	if !strings.Contains(view, "─") {
-		t.Fatalf("single-row card must draw a horizontal tie:\n%s", view)
+	// One input validated, cursor hovering an output: tentative tree.
+	m.aggregate.picked = map[string]bool{"q_in_1": true}
+	m.aggregate.column, m.aggregate.row = 1, 1
+	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "┼") {
+		t.Fatalf("hovering the other side must propose a tree:\n%s", view)
+	}
+	// Both validated: the tree stays even after the cursor moves away.
+	m.aggregate.picked["q_out_1"] = true
+	m.aggregate.column, m.aggregate.row = 0, 0
+	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "┼") {
+		t.Fatalf("a validated link must keep its tree:\n%s", view)
 	}
 }
 

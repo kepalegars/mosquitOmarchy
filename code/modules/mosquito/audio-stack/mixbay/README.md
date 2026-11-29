@@ -700,20 +700,18 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
   droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
   ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
-  lignes, groupées par carte, jamais entrelacées. Une carte qui n'a qu'un côté
-  (HDMI, par exemple) n'a **aucun** arbre. Sinon, un trait horizontal part de la
-  fin du dernier mot de l'entrée, rejoint une épine verticale qui relie tous les
-  blocs de la carte, traverse un trait central de longueur fixe centré sur les
-  épines, puis refait le même chemin en miroir vers la sortie (angles `┐ ┌ ┤ ├ ┘ └`
-  collés au trait, un seul espace après le dernier mot). Les blocs ne partagent
-  jamais de lignes, donc les arbres ne se chevauchent pas. L'arbre est grisé
-  tant que toutes ses extrémités ne sont pas cochées, et prend l'accent quand
-  elles le sont. La largeur des colonnes est calculée en split on, donc elle ne
-  bouge pas quand on bascule. Le trait vers la sortie s'allonge seulement sur
-  l'output sous le curseur ; ailleurs il reste collé au crochet avec le même
-  espace d'un caractère. En mode groupé, une direction est toujours un bloc
-  entier (jamais un sous-ensemble) ; le sous-ensemble précis est mémorisé par
-  côté et revient quand on re-split.
+  lignes, groupées par carte, jamais entrelacées. L'arbre n'apparaît **que là
+  où il relie** : il faut au moins une entrée et une sortie validées. Il est
+  proposé quand une direction est déjà validée et que le curseur survole une
+  cellule de l'autre colonne, puis reste affiché quand les deux sont validées ;
+  il se réorganise au fur et à mesure des liens. Pas d'arbre pour une carte qui
+  n'a qu'un côté (HDMI). Le trait part de la fin du dernier mot de l'entrée,
+  rejoint l'épine verticale, traverse une barre centrale de longueur fixe, puis
+  refait le chemin en miroir vers la sortie. Il est **toujours grisé**, jamais
+  coloré. La largeur des colonnes est calculée en split on, donc elle ne bouge
+  pas au basculement ; le trait de sortie ne s'allonge que sur l'output sous le
+  curseur. En mode groupé, une direction est toujours un bloc entier ; le
+  sous-ensemble précis est mémorisé par côté et revient au re-split.
   Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de

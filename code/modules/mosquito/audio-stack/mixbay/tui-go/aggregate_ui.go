@@ -690,23 +690,6 @@ func (m model) aggregateCellText(e *pickEntry, row, col int) string {
 	return text
 }
 
-// aggregateTreeStyle greys a card's tree until every endpoint is selected;
-// then it takes the same accent as a selected cell.
-func (m model) aggregateTreeStyle(key string) lipgloss.Style {
-	for _, c := range m.pickCards() {
-		if c.key != key {
-			continue
-		}
-		for _, e := range append(append([]pickEntry{}, c.inputs...), c.outputs...) {
-			if !m.aggregate.picked[e.key] {
-				return tuikit.StyleDisabled
-			}
-		}
-		return tuikit.StyleAccent
-	}
-	return tuikit.StyleDisabled
-}
-
 // aggregatePickView draws inputs on the left and outputs on the right. Cards
 // are rendered as consecutive blocks, so their two sides align even when one
 // has more nodes than the other. A card block is tied together by a small tree:
@@ -758,6 +741,63 @@ func (m model) aggregatePickView(w, h int) string {
 	if maxRows := max(0, rows-visible); start > maxRows {
 		start = maxRows
 	}
+	selected := func(e *pickEntry) bool { return e != nil && !e.empty && m.aggregate.picked[e.key] }
+	hasSelL, hasSelR := false, false
+	leftBranch, rightBranch := make([]bool, rows), make([]bool, rows)
+	for r, info := range rowsInfo {
+		leftBranch[r], rightBranch[r] = selected(info.left), selected(info.right)
+		hasSelL = hasSelL || leftBranch[r]
+		hasSelR = hasSelR || rightBranch[r]
+	}
+	// A tentative link is shown when the cursor has already validated one
+	// side and now hovers an unvalidated cell in the other column.
+	if !m.onBack() && m.aggregate.row < rows {
+		r := m.aggregate.row
+		if m.aggregate.column == 0 && !selected(rowsInfo[r].left) && hasSelR && rowsInfo[r].left != nil && !rowsInfo[r].left.empty {
+			leftBranch[r] = true
+		}
+		if m.aggregate.column == 1 && !selected(rowsInfo[r].right) && hasSelL && rowsInfo[r].right != nil && !rowsInfo[r].right.empty {
+			rightBranch[r] = true
+		}
+	}
+	minL, maxL, minR, maxR := -1, -1, -1, -1
+	for r := 0; r < rows; r++ {
+		if leftBranch[r] {
+			if minL < 0 {
+				minL = r
+			}
+			maxL = r
+		}
+		if rightBranch[r] {
+			if minR < 0 {
+				minR = r
+			}
+			maxR = r
+		}
+	}
+	showTree := minL >= 0 && minR >= 0
+	center := 0
+	if showTree {
+		lo, hi := max(minL, minR), min(maxL, maxR)
+		if lo > hi {
+			center = (minL + maxR) / 2
+		} else {
+			center = (lo + hi) / 2
+		}
+		if center < minL {
+			center = minL
+		}
+		if center > maxL {
+			center = maxL
+		}
+		if center < minR {
+			center = minR
+		}
+		if center > maxR {
+			center = maxR
+		}
+	}
+
 	end := min(rows, start+visible)
 	for r := start; r < end; r++ {
 		info := rowsInfo[r]
@@ -769,65 +809,60 @@ func (m model) aggregatePickView(w, h int) string {
 			rightText = m.aggregateCellText(info.right, r, 1)
 		}
 		leftW, rightW := lipgloss.Width(leftText), lipgloss.Width(rightText)
-		if !info.linked {
-			// No counterpart on the other side: no tree at all.
-			line := slot + padCell(leftText, labelW) + strings.Repeat(" ", centerW+2) +
-				strings.Repeat(" ", labelW-rightW) + rightText
-			b.WriteString(padCell(line, blockW))
-			b.WriteString("\n")
-			continue
-		}
-		center := (info.cardRows - 1) / 2
-		top, bottom := info.sub == 0, info.sub == info.cardRows-1
-		spineL, spineR, centerPart := "│", "│", strings.Repeat(" ", centerW)
-		switch {
-		case info.cardRows == 1:
-			spineL, spineR, centerPart = "─", "─", strings.Repeat("─", centerW)
-		case info.sub == center:
-			spineL, spineR, centerPart = "┼", "┼", strings.Repeat("─", centerW)
-		default:
-			// Corners join flush: a branch from the left enters ┐/┤/┘ and a
-			// branch to the right leaves ┌/├/└. No free-floating dashes.
-			if leftW > 0 {
-				switch {
-				case top:
-					spineL = "┐"
-				case bottom:
-					spineL = "┘"
-				default:
-					spineL = "┤"
-				}
-			}
-			if rightW > 0 {
-				switch {
-				case top:
-					spineR = "┌"
-				case bottom:
-					spineR = "└"
-				default:
-					spineR = "├"
-				}
-			}
-		}
-		// Exactly one space after the last letter, then dashes up to the
-		// spine; mirrored on the output side before its first letter.
 		leftDash, rightDash := strings.Repeat(" ", labelW-leftW), strings.Repeat(" ", labelW-rightW)
-		if leftW > 0 {
-			leftDash = " " + strings.Repeat("─", labelW-leftW-1)
-		}
-		if rightW > 0 {
-			// The connector grows to the output under the cursor; every other
-			// output stays hooked tight with the same one-space gap as inputs.
-			activeOutput := m.aggregate.column == 1 && m.aggregate.row == r
-			if activeOutput {
-				rightDash = strings.Repeat("─", labelW-rightW-1) + " "
-			} else {
-				rightDash = "─" + strings.Repeat(" ", labelW-rightW-2) + " "
+		spineL, spineR, centerPart := " ", " ", strings.Repeat(" ", centerW)
+		if showTree {
+			if r == center {
+				centerPart = strings.Repeat("─", centerW)
 			}
+			if r >= minL && r <= maxL {
+				spineL = "│"
+				if r == center && !leftBranch[r] {
+					spineL = "├"
+				}
+				if leftBranch[r] {
+					leftDash = " " + strings.Repeat("─", labelW-leftW-1)
+					switch {
+					case r == center:
+						spineL = "┼"
+					case r == minL:
+						spineL = "┐"
+					case r == maxL:
+						spineL = "┘"
+					default:
+						spineL = "┤"
+					}
+				}
+			}
+			if r >= minR && r <= maxR {
+				spineR = "│"
+				if r == center && !rightBranch[r] {
+					spineR = "┤"
+				}
+				if rightBranch[r] {
+					if m.aggregate.column == 1 && m.aggregate.row == r {
+						rightDash = strings.Repeat("─", labelW-rightW-1) + " "
+					} else {
+						rightDash = "─" + strings.Repeat(" ", labelW-rightW-2) + " "
+					}
+					switch {
+					case r == center:
+						spineR = "┼"
+					case r == minR:
+						spineR = "┌"
+					case r == maxR:
+						spineR = "└"
+					default:
+						spineR = "├"
+					}
+				}
+			}
+			// The tree is always grey, never accent-coloured.
+			conn := tuikit.StyleDisabled.Render(leftDash + spineL + centerPart + spineR + rightDash)
+			b.WriteString(padCell(slot+leftText+conn+rightText, blockW))
+		} else {
+			b.WriteString(padCell(slot+leftText+leftDash+strings.Repeat(" ", centerW+2)+rightDash+rightText, blockW))
 		}
-		tree := m.aggregateTreeStyle(info.cardKey).Render(leftDash + spineL + centerPart + spineR + rightDash)
-		line := slot + leftText + tree + rightText
-		b.WriteString(padCell(line, blockW))
 		b.WriteString("\n")
 	}
 	// Same Back row as the menu above: 3-column indicator slot plus the
