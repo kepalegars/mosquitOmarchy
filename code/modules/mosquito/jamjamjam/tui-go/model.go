@@ -226,7 +226,7 @@ func (m model) View() string {
 		title := tuikit.StyleAccent.Render("jamjamjam")
 		body := tuikit.StyleMuted.Render("waiting for the backend (analysis not running)…")
 		return tuikit.FrameScreen(m.w, m.h, title, body,
-			tuikit.BottomBar(m.status, tuikit.StyleHelp.Render("esc/h/q quit"), m.w))
+			tuikit.BottomBar(m.status, tuikit.StyleHelp.Render("esc/h quit"), m.w))
 	}
 	title := m.titleLine()
 	body := m.body()
@@ -256,7 +256,7 @@ func (m model) logoWordmark() string {
 // hintBar builds the single greyed shortcut line with the analyze button
 // right-aligned on the same row.
 func (m model) hintBar() string {
-	hint := tuikit.StyleHelp.Render("hold Right Ctrl · m metronome · r reset · s settings · ? help · esc/h/q quit")
+	hint := tuikit.StyleHelp.Render("hold Right Ctrl · m metronome · r reset · s settings · ? help · esc/h quit")
 	button := m.analyzeButton()
 	return lipglossJoin(hint, button, m.w)
 }
@@ -319,13 +319,13 @@ func (m model) helpView() string {
 		tuikit.StyleHeader.Render("r") + "  " + tuikit.StyleMuted.Render("reset the analysis (key, BPM, chord memory)"),
 		tuikit.StyleHeader.Render("s") + "  " + tuikit.StyleMuted.Render("settings (note naming)"),
 		tuikit.StyleHeader.Render("?") + "  " + tuikit.StyleMuted.Render("toggle this help"),
-		tuikit.StyleHeader.Render("esc / h / q") + "  " + tuikit.StyleMuted.Render("quit"),
+		tuikit.StyleHeader.Render("esc / h") + "  " + tuikit.StyleMuted.Render("quit"),
 		"",
 		tuikit.StyleMuted.Render("On the neck: R = root, digits = scale degrees, high strings on top."),
 	}
 	body := strings.Join(rows, "\n")
 	return tuikit.FrameScreen(m.w, m.h, tuikit.StyleAccent.Render("jamjamjam · help"), body,
-		tuikit.BottomBar("", tuikit.StyleHelp.Render("? / esc/h / enter/l / q close"), m.w))
+		tuikit.BottomBar("", tuikit.StyleHelp.Render("? / esc/h / enter/l close"), m.w))
 }
 
 // settingsView is the "s" overlay: the TUI-owned settings.
@@ -338,7 +338,7 @@ func (m model) settingsView() string {
 		tuikit.StyleMuted.Render("NOTE NAMING") + "  " + tuikit.StyleHeader.Render("["+m.config.NoteNaming+"]") +
 			"   " + tuikit.StyleMuted.Render("press n to toggle flats/sharps"),
 		"",
-		tuikit.StyleMuted.Render("esc / h / s back · q quit"),
+		tuikit.StyleMuted.Render("esc / h / s back"),
 	}
 	body := strings.Join(rows, "\n")
 	return tuikit.FrameScreen(m.w, m.h, tuikit.StyleHeader.Render("jamjamjam · settings"), body,

@@ -107,7 +107,7 @@ func (m model) ugmView() string {
 		nav, set = r.ugmControlsHelp()
 		if m.hasBlock("statusBar") {
 			r.drawStatusBarWith(body+tail, cx, sectionW, m.numBuf, "dB",
-				[]evoHint{{key: "q", desc: " quit"}}, true)
+				[]evoHint{{key: "q", desc: " close"}}, true)
 		}
 	}
 	if m.hasBlock("help") {
@@ -254,13 +254,13 @@ func (m *model) ugmKey(k string) tea.Cmd {
 	if m.evo.window == evoWinLevels {
 		switch k {
 		case "q":
-			return m.evoQuitConfirm()
+			return m.evoCloseCard()
 		case "tab":
 			m.cyclePage()
 			return nil
 		case "esc", "backspace", "h":
 			if m.hasBlock("controlsSingle") {
-				m.evo.window = evoWinControls
+				m.evo.setWindow(evoWinControls)
 				return nil
 			}
 			m.pop()
@@ -276,7 +276,7 @@ func (m *model) ugmKey(k string) tea.Cmd {
 	}
 	switch k {
 	case "q":
-		return m.evoQuitConfirm()
+		return m.evoCloseCard()
 	case "esc", "backspace", "h":
 		if m.numBuf != "" {
 			if k == "backspace" {

@@ -30,6 +30,42 @@ func TestPickerVimBackAndConfirm(t *testing.T) {
 	}
 }
 
+// `q` is the unadvertised twin of `h`: same back/cancel everywhere a picker
+// is shown, including the home screen where it raises the close prompt.
+func TestPickerQCancelsLikeH(t *testing.T) {
+	p := newTestPicker(t, PickerItem{Display: "a", Value: "a"})
+	_, cmd := p.Update(kmsg("q"))
+	if cmd == nil {
+		t.Fatal("q produced no command")
+	}
+	if msg, ok := cmd().(PickerResultMsg); !ok || !msg.Canceled {
+		t.Fatalf("q = %#v, want a canceled PickerResultMsg", msg)
+	}
+}
+
+func TestConfirmQCancelsLikeH(t *testing.T) {
+	for _, build := range []func() tea.Cmd{
+		func() tea.Cmd { _, c := NewConfirm("Continue?", "No", "Yes").Update(kmsg("q")); return c },
+		func() tea.Cmd { _, c := NewInfoConfirm("Continue?", "No", "Yes").Update(kmsg("q")); return c },
+	} {
+		cmd := build()
+		if msg, ok := cmd().(ConfirmResultMsg); !ok || !msg.Canceled {
+			t.Fatalf("q = %#v, want canceled", msg)
+		}
+	}
+}
+
+func TestTextInputKeepsQLiteral(t *testing.T) {
+	ti := NewTextInput("name", "")
+	for _, k := range []string{"h", "j", "k", "l", "q"} {
+		ti, _ = ti.Update(kmsg(k))
+	}
+	_, cmd := ti.Update(kmsg("enter"))
+	if msg, ok := cmd().(InputResultMsg); !ok || msg.Value != "hjklq" {
+		t.Fatalf("typed value = %#v, want hjklq", msg)
+	}
+}
+
 func TestPickerVimJKMoveTheCursor(t *testing.T) {
 	p := NewPicker("", []PickerItem{
 		{Display: "a", Value: "a"},

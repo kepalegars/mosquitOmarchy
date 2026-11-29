@@ -2254,7 +2254,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		// there is no action to run from here. `esc` leaves the screen.
 		if km, ok := msg.(tea.KeyMsg); ok {
 			switch km.String() {
-			case "esc", "h":
+			case "esc", "h", "q":
 				m.pop()
 				return m, nil
 			case "right", "left", "enter":
@@ -2898,7 +2898,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case scrWorking:
 		if km, ok := msg.(tea.KeyMsg); ok {
 			switch km.String() {
-			case "esc", "backspace", "h", "enter", "l":
+			case "esc", "backspace", "h", "q", "enter", "l":
 				if m.runner.Done() {
 					// A run launched straight from the main menu leaves the
 					// runner alone on the stack (startWorking replaces), and
@@ -2913,7 +2913,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 					m.pop()
 					return m, nil
 				}
-				if km.String() == "esc" || km.String() == "backspace" || km.String() == "h" {
+				if km.String() == "esc" || km.String() == "backspace" || km.String() == "h" || km.String() == "q" {
 					return m.askCancelRun()
 				}
 			}

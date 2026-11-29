@@ -188,6 +188,12 @@ func (m *model) cyclePage() {
 	if found {
 		next = pages[(cur+1)%len(pages)]
 	}
+	m.showPage(next)
+}
+
+// showPage moves to a page and keeps the nav stack in step: only the mixer is
+// a pushed screen.
+func (m *model) showPage(next uiPage) {
 	wasMixer := m.top() == scrMixer
 	switch {
 	case next.block == "mixerGrid" && !wasMixer:
@@ -197,6 +203,20 @@ func (m *model) cyclePage() {
 		// port did; only landing back on Controls pops it.
 		m.pop()
 	}
-	m.evo.window = next.win
+	m.evo.setWindow(next.win)
 	m.numBuf = ""
+}
+
+// backPage is what `h` does on a card interface: return to the page last
+// viewed, not to the previous one in the tab order.
+func (m *model) backPage() {
+	if m.evo.lastWin == m.evo.window {
+		return
+	}
+	for _, p := range m.pages() {
+		if p.win == m.evo.lastWin {
+			m.showPage(p)
+			return
+		}
+	}
 }

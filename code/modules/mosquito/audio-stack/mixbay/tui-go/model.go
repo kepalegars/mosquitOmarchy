@@ -225,7 +225,7 @@ func (m model) openCard(id string) (tea.Model, tea.Cmd) {
 	m.resetClip()
 	m.meterFrozen = false
 	m.evo.spec = drivers.Spec{}
-	m.evo.window = evoWinControls
+	m.evo.setWindow(evoWinControls)
 	m.nav = []screen{scrDevices, scrControls}
 	m.syncPicker()
 	return m, fetchStatus(id)
@@ -1218,7 +1218,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// A fast Tab while the status was loading can already have
 				// pushed the mixer; keep the screen and the nav stack in step.
 				if m.top() == scrMixer {
-					m.evo.window = evoWinMixer
+					m.evo.setWindow(evoWinMixer)
 				}
 			case m.evo.spec.ID != msg.status.Spec.ID:
 				m.evoRebindSpec()
@@ -1682,7 +1682,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// the STALE status.Spec (the interface we just left) into the
 			// renderer. The fresh statusMsg binds the real spec instead.
 			m.evo.spec = drivers.Spec{}
-			m.evo.window = evoWinControls
+			m.evo.setWindow(evoWinControls)
 			m.push(scrControls)
 			m.syncPicker()
 			return m, fetchStatus(m.deviceID)

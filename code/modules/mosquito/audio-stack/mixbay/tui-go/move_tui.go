@@ -139,7 +139,7 @@ func (m model) levelsOnlyView(note string) string {
 	}
 	if m.hasBlock("help") {
 		r.drawHelpFooter(ny+len(noteLines)+1, cx,
-			[]evoHint{{key: "Space", desc: " reset peaks"}, {key: "p", desc: " freeze"}, {key: "Esc/h/enter/l", desc: " back"}, {key: "q", desc: " quit"}}, nil)
+			[]evoHint{{key: "Space", desc: " reset peaks"}, {key: "p", desc: " freeze"}, {key: "Esc/h/enter/l", desc: " back"}, {key: "q", desc: " close"}}, nil)
 	}
 	return c.render(pal)
 }
@@ -150,7 +150,7 @@ func (m model) levelsOnlyView(note string) string {
 func (m *model) moveKey(k string) tea.Cmd {
 	switch k {
 	case "q":
-		return m.evoQuitConfirm()
+		return m.evoCloseCard()
 	case "p":
 		m.meterFrozen = !m.meterFrozen
 		return nil

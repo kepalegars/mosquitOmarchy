@@ -298,7 +298,7 @@ func (m model) meterPeak(key string, ch int) float64 {
 func (m *model) evoLevelsKey(k string) tea.Cmd {
 	switch k {
 	case "tab", "esc", "backspace", "h":
-		m.evo.window = evoWinControls
+		m.evo.setWindow(evoWinControls)
 		if m.top() == scrMixer {
 			m.pop()
 		}
@@ -311,7 +311,7 @@ func (m *model) evoLevelsKey(k string) tea.Cmd {
 		m.resetMeterPeaks()
 		return nil
 	case "q":
-		return m.evoQuitConfirm()
+		return m.evoCloseCard()
 	}
 	return nil
 }
@@ -459,7 +459,7 @@ func (r *evoRender) levelsHelp() ([]evoHint, []evoHint) {
 		{key: "Esc/h", desc: " controls"},
 		{key: "Space", desc: " reset peaks"},
 		{key: "p", desc: " freeze"},
-		{key: "q", desc: " quit"},
+		{key: "q", desc: " close"},
 	}, nil
 }
 

@@ -3351,6 +3351,12 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrLaunchExeBrowse:
+		// Hand-off to an external file manager: h cannot close it, but q is
+		// still a back key (unlegend — there is no picker here).
+		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "q" {
+			m.pop()
+			return m, m.enterCmd()
+		}
 		// The file manager came back with a path (or nothing). It never ran
 		// anything: the launch is the manager's own, in launchExeCmd.
 		//
@@ -3813,7 +3819,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h") {
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
 			// Esc: cancel the install AND pop back to settings immediately.
 			if !m.runner.Done() {
 				m.runner.Cancel()
@@ -3834,7 +3840,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrWizardDaw:
-		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h") {
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
 			// Esc cancels the reporting run and heads to the main menu.
 			// The plugins-folder decision was already persisted at the top
 			// of wizard-finish, so cancelling here only skips the readout.
@@ -3858,7 +3864,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrPrefixTempsRunning:
 		// This runner REPLACED its confirm screen, so backing out returns to
 		// the VST menu one level up — not to the main menu.
-		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h") {
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
 			if !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -3881,7 +3887,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = done
 			return m, nil
 		}
-		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h") {
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
 			// Esc: cancel AND pop back to main immediately.
 			if !m.runner.Done() {
 				m.runner.Cancel()

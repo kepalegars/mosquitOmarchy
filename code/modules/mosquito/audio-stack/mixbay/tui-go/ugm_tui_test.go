@@ -41,13 +41,13 @@ func TestUGMVolumeFraction(t *testing.T) {
 }
 
 // The panel is the EVO 4 frame with only the software control: no ALSA/model
-// subtitle, no LEVELS card on the controls page, no save/load, and q quit on
-// the separator line like evotui.
+// subtitle, no LEVELS card on the controls page, no save/load, and q close on
+// the separator line like the other card interfaces.
 func TestUGMPanelUsesEvoFrame(t *testing.T) {
 	out := stripANSI(ugmModel(t).ugmView())
 	for _, want := range []string{
 		"ESI UGM192 - v1.0.0", " Controls ", " Levels ",
-		"OUTPUT 1|2", "Vol:", "-23.0 dB", "[m]", "q quit", "Ctrl+←→",
+		"OUTPUT 1|2", "Vol:", "-23.0 dB", "[m]", "q close", "Ctrl+←→",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("panel missing %q", want)
@@ -102,7 +102,7 @@ func TestUGMTabAndControlKeys(t *testing.T) {
 		t.Error("r must reset the volume")
 	}
 	m.ugmKey("q")
-	if m.top() != scrConfirm {
-		t.Fatal("q did not open the quit confirmation")
+	if m.top() != scrDevices {
+		t.Fatalf("q did not close the card interface: top=%v", m.top())
 	}
 }

@@ -1228,7 +1228,7 @@ func (p Picker) Update(msg tea.Msg) (Picker, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.KeyMsg:
 		switch {
-		case key.Matches(m, key.NewBinding(key.WithKeys("ctrl+c", "esc", "h", "backspace"))):
+		case key.Matches(m, key.NewBinding(key.WithKeys("ctrl+c", "esc", "h", "q", "backspace"))):
 			// Backspace means "back" on every picker: it leaves the screen
 			// exactly like Esc. The host keeps Backspace for its own live
 			// filter / text-input screens by handling it before the picker

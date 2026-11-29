@@ -66,7 +66,7 @@ func (c InfoConfirm) Update(msg tea.Msg) (InfoConfirm, tea.Cmd) {
 		return c, cmd
 	}
 	switch km.String() {
-	case "ctrl+c", "esc", "h", "backspace":
+	case "ctrl+c", "esc", "h", "q", "backspace":
 		return c, func() tea.Msg { return ConfirmResultMsg{Canceled: true} }
 	case "n", "N":
 		return c, func() tea.Msg { return ConfirmResultMsg{Yes: false} }

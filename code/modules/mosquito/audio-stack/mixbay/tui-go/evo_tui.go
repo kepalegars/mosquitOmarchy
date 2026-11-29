@@ -212,6 +212,7 @@ func evoStyleFor(pal [10]lipgloss.Color, st evoStyle) lipgloss.Style {
 type evoUI struct {
 	spec      drivers.Spec
 	window    int // evoWinControls, evoWinMixer or evoWinLevels (EVO 8)
+	lastWin   int // previous page, so `h` can return to the last one viewed
 	sub       int // controls subsection (EVO 8: 0 inputs, 1 outputs)
 	cursor    int
 	mxSection int
@@ -246,6 +247,15 @@ type evoUI struct {
 	renaming   bool   // save picker: renaming the entry under renameFrom
 	renameFrom string // original filename being renamed
 	caretPos   int    // byte offset inside fileInput
+}
+
+// setWindow remembers the page we are leaving so `h` can return to it.
+func (u *evoUI) setWindow(w int) {
+	if u.window == w {
+		return
+	}
+	u.lastWin = u.window
+	u.window = w
 }
 
 // pickerCount is the number of selectable rows: the config files, plus a
@@ -1251,7 +1261,7 @@ func (r *evoRender) currentUnit() string {
 
 func (r *evoRender) drawStatusBar(row, cx, sectionW int) int {
 	return r.drawStatusBarWith(row, cx, sectionW, r.u.numBuf, r.currentUnit(),
-		[]evoHint{{key: "s", desc: " save"}, {key: "o", desc: " load"}, {key: "q", desc: " quit"}}, false)
+		[]evoHint{{key: "s", desc: " save"}, {key: "o", desc: " load"}, {key: "q", desc: " close"}}, false)
 }
 
 // drawStatusBarWith is the EVO separator line and its right-aligned hints.
@@ -1797,9 +1807,9 @@ func (m *model) evoEnter() {
 		return
 	}
 	m.evo.spec = m.status.Spec
-	m.evo.window = evoWinControls
+	m.evo.setWindow(evoWinControls)
 	if p, ok := m.currentPage(); ok {
-		m.evo.window = p.win
+		m.evo.setWindow(p.win)
 	}
 	m.evo.sub = 0
 	m.evo.cursor = 0
@@ -1864,6 +1874,25 @@ func (m *model) evoQuitConfirm() tea.Cmd {
 	return nil
 }
 
+// evoCloseCard leaves a card interface from any page. `q` uses it everywhere;
+// Esc uses it after clearing a numeric buffer or a transient status line.
+func (m *model) evoCloseCard() tea.Cmd {
+	u := &m.evo
+	m.pop()
+	// Keep the rendered screen and the nav stack in step: leaving the mixer
+	// with close must land on CONTROLS, not keep the mixer on screen.
+	if m.top() == scrMixer {
+		u.setWindow(evoWinMixer)
+	} else if m.hasBlock("controlsGrid") {
+		u.setWindow(evoWinControls)
+	} else if p, ok := m.currentPage(); ok {
+		u.setWindow(p.win)
+	}
+	u.numBuf = ""
+	u.statusMsg = ""
+	return fetchStatus(m.deviceID)
+}
+
 func (m *model) evoKey(k string) tea.Cmd {
 	u := &m.evo
 	if u.mode != 0 {
@@ -1874,7 +1903,14 @@ func (m *model) evoKey(k string) tea.Cmd {
 	}
 	switch k {
 	case "q":
-		return m.evoQuitConfirm()
+		// On card surfaces q is CLOSE, from any page: no quit prompt and no
+		// two-step Esc dance around a status line or numeric buffer.
+		return m.evoCloseCard()
+	case "h", "H":
+		// h returns to the last page viewed; ←/→ still move columns.
+		m.backPage()
+		u.numBuf = ""
+		return nil
 	case "esc", "backspace":
 		if k == "backspace" && u.numBuf != "" {
 			u.numBuf = u.numBuf[:len(u.numBuf)-1]
@@ -1888,18 +1924,7 @@ func (m *model) evoKey(k string) tea.Cmd {
 			u.statusMsg = ""
 			return nil
 		}
-		m.pop()
-		// Keep the rendered screen and the nav stack in step: leaving the
-		// mixer with Esc must land on CONTROLS, not keep the mixer on screen.
-		if m.top() == scrMixer {
-			u.window = evoWinMixer
-		} else if m.hasBlock("controlsGrid") {
-			u.window = evoWinControls
-		} else if p, ok := m.currentPage(); ok {
-			u.window = p.win
-		}
-		u.numBuf = ""
-		return fetchStatus(m.deviceID)
+		return m.evoCloseCard()
 	case "s":
 		u.mode, u.fileInput = 1, ""
 		u.renaming, u.renameFrom = false, ""
