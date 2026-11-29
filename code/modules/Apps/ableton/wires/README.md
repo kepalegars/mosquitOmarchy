@@ -12,7 +12,7 @@ Nothing downloaded is committed: only the scripts in this folder are on GitHub.
 
 ```
 wires/
-├── setup-ableton-wires.sh          # install / update / uninstall / status / links
+├── setup-ableton-wires.sh          # one script for both variants (--variant wl|x11)
 ├── patch-move-wires.sh             # P: Move USB udev step
 ├── PATCH/patch-ableton-wires.sh    # R2R patch, targets the Wires prefix
 ├── old/                            # legacy shibco script, reference only
@@ -26,8 +26,8 @@ The runtime itself lives in
 ## Usage
 
 ```sh
-./setup-ableton-wires.sh             # install / update in place
-./setup-ableton-wires.sh -y          # non-interactive defaults
+./setup-ableton-wires.sh                    # WL by default (Work Ableton-WL)
+./setup-ableton-wires.sh --variant x11      # X11 (Work Ableton-X11)
 ./setup-ableton-wires.sh --status
 ./setup-ableton-wires.sh --check-update
 ./setup-ableton-wires.sh --update --runtime-only
@@ -35,7 +35,9 @@ The runtime itself lives in
 ./setup-ableton-wires.sh --links     # re-run the APM VST linker
 ```
 
-The installer uses Work `Music-Production` (`WIRES_WORK` overrides it).
+`MOSQUITOMARCHY_WIRES_VARIANT` does the same as `--variant` (mosquitomarchy sets
+it for the X11 Setup row). Work is fixed per variant (`Ableton-WL` / `Ableton-X11`);
+`WIRES_WORK` overrides it.
 Wires creates its own `wires-ableton-live-12-*.desktop` entries and launcher;
 this module does not add competing menu entries. It keeps the shared VST links,
 the Hyprland rules and the R2R patch, all pointed at the Wires prefix

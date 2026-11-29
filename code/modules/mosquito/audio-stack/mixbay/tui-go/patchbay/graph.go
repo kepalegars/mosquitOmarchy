@@ -206,7 +206,7 @@ func Parse(data []byte) (Graph, error) {
 			Hardware:           rawString(o.Info.Props, "api.alsa.card") != "" || rawString(o.Info.Props, "device.class") == "sound",
 			ClockName:          rawString(o.Info.Props, "clock.name"),
 			Profile:            rawString(o.Info.Props, "device.profile.name"),
-			Card:               rawString(o.Info.Props, "api.alsa.card"),
+			Card:               rawString(o.Info.Props, "alsa.card"),
 			CardName:           rawString(o.Info.Props, "api.alsa.card.name"),
 			Device:             rawString(o.Info.Props, "device.name"),
 			Nick:               rawString(o.Info.Props, "node.nick"),

@@ -70,6 +70,7 @@ code/modules/Apps/ableton/wires/PATCH/vcruntime140_1.dll
 code/modules/Apps/ableton/wires/PATCH/uninstall-witchwand.sh
 # Wires downloads/runtime are local payloads, never GitHub content.
 code/modules/Apps/ableton/wires/wires/
+code/modules/Apps/ableton/wires/wires-x11/
 code/modules/Apps/ableton/wires/*.tar.zst
 code/modules/Apps/ableton/wires/*.sha256
 code/modules/Apps/ableton/native/linux-native-ableton/

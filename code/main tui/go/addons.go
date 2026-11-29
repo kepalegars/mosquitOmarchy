@@ -118,7 +118,7 @@ func (m model) rebuildAddons() navPicker {
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
 		).WithFoldState().KeepCursor(m.addonsPicker.SelectedValue())
 }

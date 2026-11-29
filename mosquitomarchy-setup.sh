@@ -163,7 +163,7 @@ load_excluded(){
   while IFS= read -r m || [[ -n $m ]]; do
     [[ -z $m ]] && continue
     [[ $m == keys ]] && m=keybindings                # renamed module id (old state files)
-    [[ $m == ableton ]] && m=ableton-wires          # renamed module id (old state files)
+    [[ $m == ableton ]] && m=ableton-wires-wl          # renamed module id (old state files)
     [[ $m == davinci ]] && m=davinci-resolve       # renamed module id (old state files)
     [[ $m == achraff ]] && m=achraf67              # renamed module id (old state files)
     EXCLUDED+=("$m")
@@ -723,11 +723,19 @@ st_omarchy_vm(){
   echo ok
 }
 _wires_root(){ printf '%s\n' "${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires/root}"; }
-_wires_work(){ printf '%s\n' "$(_wires_root)/Works/Music-Production"; }
+_wires_work(){ printf '%s\n' "$(_wires_root)/Works/${1:-Ableton-WL}"; }
 
-st_ableton_wires(){
+st_ableton_wires_wl(){
   local work pl
   work="$(_wires_work)"; pl="$work/PLUGS.WIRES"
+  [[ -f $pl ]] && grep -qx 'ableton-live-12' "$pl" || { echo missing; return; }
+  [[ -d "$work/environment/drive_c" && -f "$work/VERSION.WIRES" ]] || { echo partial; return; }
+  echo ok
+}
+
+st_ableton_wires_x11(){
+  local work pl
+  work="$(_wires_work Ableton-X11)"; pl="$work/PLUGS.WIRES"
   [[ -f $pl ]] && grep -qx 'ableton-live-12' "$pl" || { echo missing; return; }
   [[ -d "$work/environment/drive_c" && -f "$work/VERSION.WIRES" ]] || { echo partial; return; }
   echo ok
@@ -1159,7 +1167,8 @@ MODULES=(
   "windows-vm:VM launcher + winvm (RAM/CPU/disk) + OEM debloat (auto-detected)"
   "macos-vm:macOS VMs in QEMU/KVM (OSX-For-Omarchy) — installer + TUI manager + shared folders + USB passthrough"
   "omarchy-vm:Omarchy in QEMU/KVM from the official ISO — launcher + TUI manager + shared folder + USB/GPU passthrough"
-  "ableton-wires:Ableton Live 12 via Wires (Para-Real Wires Wine runtime) + shared VSTs — any edition"
+  "ableton-wires-wl:Ableton Live 12 via Wires on the Wayland (WL) runtime, Work Ableton-WL + shared VSTs — any edition"
+  "ableton-wires-x11:Ableton Live 12 via Wires on the X11/XWayland runtime, Work Ableton-X11 + shared VSTs — any edition"
   "ableton-native:Native Linux Ableton Live Suite 12.4.7 only (velkajelka/linux-native-ableton) — Push 3 image build + Windows Suite content, installed in ~/.local/share/ableton-live-12"
   "guitarpro:Guitar Pro 8 via wine (dedicated prefix + launcher + menu shortcut)"
   "davinci-resolve:DaVinci Resolve (Studio or free) + AAC fix + FFmpeg encoder. Media Storage helper runs at every Resolve launch (home folders + removable drives); remove it with: rm ~/.local/bin/davinci-resolve-storage. Radeon 780M/Phoenix: press P on this row in Setup to apply the optimized Mesa Rusticl + CPU-scopes profile and the 90 s amdgpu compute watchdog for SpektraFilm (active after a full reboot; never applied automatically by a restore)"
@@ -1368,7 +1377,7 @@ module_state(){
     windows-vm) st_windows_vm ;;
     macos-vm) st_macos_vm ;;
     omarchy-vm) st_omarchy_vm ;;
-    ableton-wires) st_ableton_wires ;; ableton-native) st_ableton_native ;; guitarpro) st_guitarpro ;;
+    ableton-wires-wl) st_ableton_wires_wl ;; ableton-wires-x11) st_ableton_wires_x11 ;; ableton-native) st_ableton_native ;; guitarpro) st_guitarpro ;;
     ableton-move-manager) st_ableton_move_converter ;;
     davinci-resolve) st_davinci ;;
     spektrafilm) st_spektrafilm ;;
@@ -1427,7 +1436,7 @@ module_of_path(){
     code/modules/mosquitomarchy\ tui/update/*) echo mosquitomarchy-update ;;
     code/modules/Apps/reaper/*)      echo reaper ;;
     code/modules/Apps/bitwig/*)      echo bitwig ;;
-    code/modules/Apps/ableton/wires/*)   echo ableton-wires ;;
+    code/modules/Apps/ableton/wires/*)   echo ableton-wires-wl ;;
     code/modules/Apps/ableton/native/*) echo ableton-native ;;
     code/modules/Apps/guitarpro/*)   echo guitarpro ;;
     code/modules/Apps/davinci/*)     echo davinci-resolve ;;
@@ -4138,9 +4147,15 @@ un_omarchy_vm(){
   ok "Omarchy VM helpers + menu + keybinding removed"
 }
 
-un_ableton_wires(){
+un_ableton_wires_wl(){
   info "Uninstalling Ableton Live 12 (Wires)"
-  bash "$ABLETON_WIRES_DIR/setup-ableton-wires.sh" --uninstall $([[ $PURGE == 1 ]] && echo --purge)
+  bash "$ABLETON_WIRES_WL_DIR/setup-ableton-wires.sh" --variant wl --uninstall $([[ $PURGE == 1 ]] && echo --purge)
+  return $?
+}
+
+un_ableton_wires_x11(){
+  info "Uninstalling Ableton Live 12 (Wires X11)"
+  bash "$ABLETON_WIRES_X11_DIR/setup-ableton-wires.sh" --variant x11 --uninstall $([[ $PURGE == 1 ]] && echo --purge)
   return $?
 }
 
@@ -5010,7 +5025,8 @@ uninstall_module(){
     windows-vm) un_windows_vm ;;
     macos-vm) un_macos_vm ;;
     omarchy-vm) un_omarchy_vm ;;
-    ableton-wires) un_ableton_wires ;;
+    ableton-wires-wl) un_ableton_wires_wl ;;
+    ableton-wires-x11) un_ableton_wires_x11 ;;
     ableton-native) un_ableton_native ;;
     guitarpro) un_guitarpro ;;
     davinci-resolve) un_davinci ;;
@@ -5144,7 +5160,8 @@ VM_DIR="$SCRIPTS/VMs/windows-vm"
 MIXBAY_DIR="$AUDIO_STACK_DIR/mixbay"
 MACOS_VM_DIR="$SCRIPTS/VMs/macos-vm"
 OMARCHY_VM_DIR="$SCRIPTS/VMs/omarchy-vm"
-ABLETON_WIRES_DIR="$APPS_DIR/ableton/wires"
+ABLETON_WIRES_WL_DIR="$APPS_DIR/ableton/wires"
+ABLETON_WIRES_X11_DIR="$APPS_DIR/ableton/wires"
 ABLETON_NATIVE_DIR="$APPS_DIR/ableton/native"
 GUITARPRO_DIR="$APPS_DIR/guitarpro"
 DAVINCI_DIR="$APPS_DIR/davinci"
@@ -5292,13 +5309,18 @@ run_omarchy_vm(){
   bash "$OMARCHY_VM_DIR/setup-omarchy-vm.sh" --setup-only $([[ $YES == 1 ]] && echo -y)
 }
 
-run_ableton_wires(){
-  bash "$ABLETON_WIRES_DIR/setup-ableton-wires.sh" $([[ $YES == 1 ]] && echo -y) \
+run_ableton_wires_wl(){
+  bash "$ABLETON_WIRES_WL_DIR/setup-ableton-wires.sh" --variant wl $([[ $YES == 1 ]] && echo -y) \
+    $([[ ${MOSQUITOMARCHY_UPDATE:-0} == 1 || ${MOSQUITOMARCHY_UPDATE_FLOW:-0} == 1 ]] && echo --update)
+}
+
+run_ableton_wires_x11(){
+  bash "$ABLETON_WIRES_X11_DIR/setup-ableton-wires.sh" --variant x11 $([[ $YES == 1 ]] && echo -y) \
     $([[ ${MOSQUITOMARCHY_UPDATE:-0} == 1 || ${MOSQUITOMARCHY_UPDATE_FLOW:-0} == 1 ]] && echo --update)
 }
 
 run_wires_runtime_update(){
-  bash "$ABLETON_WIRES_DIR/setup-ableton-wires.sh" -y --update --runtime-only
+  bash "$ABLETON_WIRES_WL_DIR/setup-ableton-wires.sh" -y --update --runtime-only
 }
 
 run_ableton_native(){
@@ -5725,7 +5747,8 @@ exec_modules(){
       windows-vm) run_module windows-vm run_windows_vm ;;
       macos-vm) run_module macos-vm run_macos_vm ;;
       omarchy-vm) run_module omarchy-vm run_omarchy_vm ;;
-      ableton-wires) run_module ableton-wires run_ableton_wires ;;
+      ableton-wires-wl) run_module ableton-wires-wl run_ableton_wires_wl ;;
+      ableton-wires-x11) run_module ableton-wires-x11 run_ableton_wires_x11 ;;
       wires-runtime) run_module wires-runtime run_wires_runtime_update ;;
       ableton-native) run_module ableton-native run_ableton_native ;;
       guitarpro) run_module guitarpro run_guitarpro ;;
@@ -5794,7 +5817,7 @@ exec_modules(){
 
 # Categories of the "setup" action. id|label|modules (space-separated module ids).
 CATEGORIES=(
-  "apps|Apps|reaper bitwig ableton-native ableton-wires guitarpro davinci-resolve spektrafilm extracto douze tidal handbrake signal betterbird whatsapp-native superfile luciole strata flea zen keepassxc"
+  "apps|Apps|reaper bitwig ableton-native ableton-wires-wl ableton-wires-x11 guitarpro davinci-resolve spektrafilm extracto douze tidal handbrake signal betterbird whatsapp-native superfile luciole strata flea zen keepassxc"
   "tuis|TUIs|"
   # "Plugins" is the project's own layer: the manager itself (the deployer),
   # its update module, and project utilities such as power management and SSH

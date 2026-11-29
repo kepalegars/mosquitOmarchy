@@ -101,10 +101,16 @@ func TestFixPluginFoldFromInsideTheFolder(t *testing.T) {
 		t.Fatalf("cursor is on %q, want the plugin row", got)
 	}
 	got := pressArrow(t, *m, tea.KeyLeft)
-	if got.folderExpanded["folder:vst"] {
-		t.Error("← from inside the folder did nothing")
+	if !got.folderExpanded["folder:vst"] {
+		t.Error("← from a plugin closed instead of focusing its folder")
 	}
-	// The row under the cursor is gone, so the cursor lands on the folder.
+	if v := got.picker.SelectedValue(); v != "folder:vst" {
+		t.Errorf("cursor is on %q, want the folder name", v)
+	}
+	got = pressArrow(t, got, tea.KeyLeft)
+	if got.folderExpanded["folder:vst"] {
+		t.Error("← from the folder did not close it")
+	}
 	if v := got.picker.SelectedValue(); v != "folder:vst" {
 		t.Errorf("cursor is on %q after folding, want the folder we closed", v)
 	}

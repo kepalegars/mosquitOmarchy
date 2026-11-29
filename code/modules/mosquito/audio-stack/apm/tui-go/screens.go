@@ -434,34 +434,6 @@ func isFolderRow(items []Item, value string) bool {
 	return false
 }
 
-// toggleNestedFolder folds/unfolds a suite line with the arrow keys.
-//
-// A nested folder is not marked Folder any more — the kit paints the glyph in
-// one shared badge column, which is what made a suite line's ▣ sit level with
-// its vendor's — so the kit no longer resolves ←/→ for it and the host has to.
-func (m *model) toggleNestedFolder() bool {
-	v := m.picker.SelectedValue()
-	if !strings.Contains(v, "\x00") {
-		return false
-	}
-	if m.folderExpanded == nil {
-		m.folderExpanded = map[string]bool{}
-	}
-	m.folderExpanded[v] = !m.folderExpanded[v]
-	switch m.top() {
-	case scrPluginList:
-		m.rebuildPluginPicker()
-	case scrUninstallPick:
-		m.rebuildUninstallPicker()
-	case scrFixPluginPick:
-		m.rebuildFixPluginPicker()
-	default:
-		return false
-	}
-	m.picker = m.picker.SelectValue(v)
-	return true
-}
-
 // expandFolderTarget resolves a folder row's value to the plugins it holds, so
 // Enter on a folder uninstalls its contents instead of handing the backend a
 // "vendor:<name>" token it does not understand.
@@ -610,21 +582,68 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 			}
 			out = append(out, folder)
 			if expanded[n.Value] {
-				// The PRODUCT LINES first, then the plugins that belong to no
-				// line. The suite folders came out with the lines below the loose
-				// plugins, which reads bottom-up: the parts of a suite appeared
-				// after the things that are not part of it.
-				if len(n.Subgroups) > 0 {
-					// The lines sit at depth+1, so their own children are one
-					// step further in: pad grows with the depth rather than
-					// being the same string reused, which left the checkbox on
-					// "Neutron 5"'s plugins out of line with the line's text.
-					out = append(out, treeRows(n.Subgroups, checked, expanded, depth+1)...)
+				// Product lines and loose plugins share one alphabetical order,
+				// via the same helper as every other mosquito TUI. The lines
+				// sit at depth+1, so pad grows with depth.
+				blocks := make([]tuikit.TreeBlock, 0, len(n.Subgroups)+len(n.Plugins))
+				for _, sg := range n.Subgroups {
+					blocks = append(blocks, tuikit.TreeBlock{Label: sg.Display, Data: sg})
 				}
-				if len(n.Plugins) > 0 {
-					last := len(n.Plugins) - 1
-					for i, p := range n.Plugins {
-						out = append(out, pluginRow(p, checked, pad, i == last, depth+1))
+				for _, p := range n.Plugins {
+					blocks = append(blocks, tuikit.TreeBlock{Label: p.Display, Data: p})
+				}
+				blocks = tuikit.MergeTreeBlocks(blocks)
+				// Subfolders use mosquitomarchy's child indent: their square
+				// sits after the branch at the child column, not in the badge
+				// column shared with the parent category.
+				childPad := pad + "    "
+				for bi, b := range blocks {
+					branch := "├─ "
+					if bi == len(blocks)-1 {
+						branch = "└─ "
+					}
+					switch child := b.Data.(type) {
+					case uninstallTreeItem:
+						total, marked := 0, 0
+						for _, p := range child.Plugins {
+							total++
+							if checked[p.Value] {
+								marked++
+							}
+						}
+						filled := total > 0 && marked == total
+						mark := "□"
+						if filled {
+							mark = "■"
+						}
+						fold := tuikit.FoldCollapsed
+						if expanded[child.Value] {
+							fold = tuikit.FoldExpanded
+						}
+						row := tuikit.PickerItem{
+							Display: childPad + branch + mark + " " + child.Display,
+							Value:   child.Value,
+							Fold:    fold,
+							Folder:  true,
+							Filled:  filled,
+							Flat:    true,
+						}
+						if total > 0 {
+							row.Suffix = fmt.Sprintf("  %d/%d", marked, total)
+						}
+						out = append(out, row)
+						if expanded[child.Value] {
+							grandPad := childPad + "    "
+							for pi, p := range child.Plugins {
+								out = append(out, pluginRow(p, checked, grandPad, pi == len(child.Plugins)-1, depth+2))
+							}
+						}
+					case Item:
+						row := pluginRow(child, checked, childPad, bi == len(blocks)-1, depth+1)
+						// A loose plugin belongs to THIS folder, not to a
+						// product-line folder that happens to sit above it.
+						row.Parent = n.Value
+						out = append(out, row)
 					}
 				}
 			}
@@ -776,7 +795,7 @@ func (m *model) rebuildOrphanPicker() {
 			treeItemsToPicker(orphanTree(m.orphanCache), m.orphanChecked, m.folderExpanded)).SetSize(m.contentSize()).
 			SetHelpKeys(
 				key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 				key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "track")),
 			).WithTree(m.folderExpanded)
 	})
@@ -818,7 +837,7 @@ func (m *model) rebuildUninstallPicker() {
 				key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 				key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 				key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "open folder")),
-				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 				key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "uninstall selection")),
 			).WithTree(m.folderExpanded)
 	})
@@ -1754,7 +1773,7 @@ func (m *model) rebuildFixPicker() {
 			key.NewBinding(key.WithKeys("tab", "x"), key.WithHelp("tab/x", "toggle")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
 		).WithTree(m.fixFolderExpanded)
 	m.picker = m.picker.SelectIndex(sidx)
@@ -1852,7 +1871,7 @@ func (m *model) rebuildFixPluginPicker() {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "next")),
 		).WithTree(m.folderExpanded)
 	m.picker = m.picker.SelectIndex(sidx)
@@ -1910,7 +1929,7 @@ func pluginListHelpKeys() []key.Binding {
 		key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 		key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 		key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-		key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+		key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "window handler")),
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "info")),
 	}
@@ -2443,13 +2462,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.push(scrInfo)
 			return m, nil
 		}
-		if km, ok := msg.(tea.KeyMsg); ok {
-			if km.String() == "left" || km.String() == "right" {
-				if m.toggleNestedFolder() {
-					return m, nil
-				}
-			}
-		}
 		var cmd tea.Cmd
 		m.picker, cmd = m.picker.Update(msg)
 		return m, cmd
@@ -2597,13 +2609,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fixVendor = ""
 			m.push(scrFixChoose)
 			return m, m.enterCmd()
-		}
-		if km, ok := msg.(tea.KeyMsg); ok {
-			if km.String() == "left" || km.String() == "right" {
-				if m.toggleNestedFolder() {
-					return m, nil
-				}
-			}
 		}
 		var cmd tea.Cmd
 		m.picker, cmd = m.picker.Update(msg)
@@ -3125,13 +3130,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Remove %d plugins? (files are quarantined, nothing is destroyed)", len(targets)), "No", "Yes")
 			}
 			return m, nil
-		}
-		if km, ok := msg.(tea.KeyMsg); ok {
-			if km.String() == "left" || km.String() == "right" {
-				if m.toggleNestedFolder() {
-					return m, nil
-				}
-			}
 		}
 		var cmd tea.Cmd
 		m.picker, cmd = m.picker.Update(msg)

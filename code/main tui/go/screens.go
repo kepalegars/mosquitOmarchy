@@ -1207,83 +1207,86 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// there is no second level to go into any more, so the arrows that
 			// used to sort here have nothing else to do. "Menu entries" folds
 			// like a category; its blocks open their own page on Enter.
-			// ←/→ act on the folder the cursor is IN, not only on its title:
-			// walking down into a category and pressing ← closes that category.
-			if id, inTree := tuikit.TreeParentOf(m.setupPicker.items, m.setupPicker.SelectedValue()); inTree {
-				if msg.Dir < 0 {
-					// ← always closes the TOP-level category the cursor sits
-					// in — including from a nested folder's own header (user /
-					// defaults under Themes) or any row inside it. The tree is
-					// two levels deep, so the selected row's Parent is already
-					// that category.
-					for _, it := range m.setupPicker.items {
-						if it.Value == m.setupPicker.SelectedValue() {
-							if it.Parent != "" {
-								id = it.Parent
-							}
-							break
-						}
-					}
+			// Shared rule: a folder under the cursor folds itself (never its
+			// parent or its own subfolders); from a leaf, ← only moves the
+			// cursor up to that folder's name.
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupPicker.items, m.setupPicker.SelectedValue()); inTree {
+				_, id, ok := tuikit.TreeSplit(fv)
+				if !ok {
+					return m, nil
 				}
 				if msg.Dir > 0 {
 					m.folderOpen[id] = true
-				} else {
+				} else if !focusOnly {
 					delete(m.folderOpen, id)
 				}
-				keep := m.setupPicker.SelectedValue()
-				// Folding from inside a category removes the very row the
-				// cursor is on, so there is nothing to keep — land on the
-				// category we just closed, which is where the user came from.
-				if msg.Dir < 0 {
-					keep = tuikit.TreeValue(tuikit.TreeFolderPrefix, id)
-				}
 				m.setupPicker = m.rebuildSetup()
-				m.setupPicker = m.setupPicker.KeepCursor(keep)
+				m.setupPicker = m.setupPicker.KeepCursor(fv)
+			}
+		case scrSetupCat:
+			// The level-2 category page advertises fold keys too; route them
+			// through the same shared rule as the one-page Setup tree.
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupCatPicker.items, m.setupCatPicker.SelectedValue()); inTree {
+				_, id, ok := tuikit.TreeSplit(fv)
+				if !ok {
+					return m, nil
+				}
+				if msg.Dir > 0 {
+					m.folderOpen[id] = true
+				} else if !focusOnly {
+					delete(m.folderOpen, id)
+				}
+				m.setupCatPicker = m.rebuildSetupCat().KeepCursor(fv)
 			}
 		case scrAddons:
 			// Left/Right collapse/expand the category the cursor is in, exactly
 			// like Setup. Without this the arrows reached the picker's sort
 			// message and did nothing on a tree.
-			if id, inTree := tuikit.TreeParentOf(m.addonsPicker.items, m.addonsPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.addonsPicker.items, m.addonsPicker.SelectedValue()); inTree {
+				_, id, ok := tuikit.TreeSplit(fv)
+				if !ok {
+					return m, nil
+				}
 				if msg.Dir > 0 {
 					m.addonsOpen[id] = true
-				} else {
+				} else if !focusOnly {
 					delete(m.addonsOpen, id)
 				}
-				keep := m.addonsPicker.SelectedValue()
-				if msg.Dir < 0 {
-					keep = tuikit.TreeValue(tuikit.TreeFolderPrefix, id)
-				}
-				m.addonsPicker = m.rebuildAddons().KeepCursor(keep)
+				m.addonsPicker = m.rebuildAddons().KeepCursor(fv)
 			}
 		case scrQuickFixes:
 			if m.quickFixesOpen == nil {
 				m.quickFixesOpen = map[string]bool{}
 			}
-			if id, inTree := tuikit.TreeParentOf(m.quickFixPicker.items, m.quickFixPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.quickFixPicker.items, m.quickFixPicker.SelectedValue()); inTree {
+				_, id, ok := tuikit.TreeSplit(fv)
+				if !ok {
+					return m, nil
+				}
 				// Store false rather than deleting: quickFixesList defaults an
 				// unseen category to open, which would undo the collapse.
-				m.quickFixesOpen[id] = msg.Dir > 0
-				keep := m.quickFixPicker.SelectedValue()
-				if msg.Dir < 0 {
-					keep = tuikit.TreeValue(tuikit.TreeFolderPrefix, id)
+				if msg.Dir > 0 {
+					m.quickFixesOpen[id] = true
+				} else if !focusOnly {
+					m.quickFixesOpen[id] = false
 				}
-				m.quickFixPicker = m.rebuildQuickFixes().KeepCursor(keep)
+				m.quickFixPicker = m.rebuildQuickFixes().KeepCursor(fv)
 			}
 		case scrStatus:
 			// Status is a tree too. The arrows were advertised in its hint but
 			// never handled, so they did nothing; `l` now folds it through the
 			// same path.
-			if id, inTree := tuikit.ParentFolderOf(m.statusPicker.Items(), "status-cat:", m.statusPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.statusPicker.Items(), m.statusPicker.SelectedValue()); inTree {
+				id := strings.TrimPrefix(fv, "status-cat:")
 				// Store false rather than deleting: rebuildStatus treats an
 				// unseen category as open, which would re-open what we just
 				// closed.
-				m.statusOpen[id] = msg.Dir > 0
-				keep := m.statusPicker.SelectedValue()
-				if msg.Dir < 0 {
-					keep = "status-cat:" + id
+				if msg.Dir > 0 {
+					m.statusOpen[id] = true
+				} else if !focusOnly {
+					m.statusOpen[id] = false
 				}
-				m.statusPicker = m.rebuildStatus().KeepCursor(keep)
+				m.statusPicker = m.rebuildStatus().KeepCursor(fv)
 			}
 		case scrBackupOptions:
 			// Left/Right toggles the focused option. Per-app choices live in
@@ -1367,27 +1370,31 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.restorePicker = m.rebuildRestoreOptions()
 			return m, nil
 		case scrBackupApps:
-			folder := folderOfValue(m.backupAppsPicker.SelectedValue())
-			if folder == "" {
-				return m, nil
+			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.backupAppsPicker.items, m.backupAppsPicker.SelectedValue()); ok {
+				folder := folderOfValue(fv)
+				if folder == "" {
+					return m, nil
+				}
+				if msg.Dir > 0 {
+					m.backupOpen[folder] = true
+				} else if !focusOnly {
+					delete(m.backupOpen, folder)
+				}
+				m.backupAppsPicker = m.rebuildBackupApps().KeepCursor(fv)
 			}
-			if msg.Dir > 0 {
-				m.backupOpen[folder] = true
-			} else {
-				delete(m.backupOpen, folder)
-			}
-			m.backupAppsPicker = m.rebuildBackupApps()
 		case scrRestoreApps:
-			folder := folderOfValue(m.restoreAppsPicker.SelectedValue())
-			if folder == "" {
-				return m, nil
+			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.restoreAppsPicker.items, m.restoreAppsPicker.SelectedValue()); ok {
+				folder := folderOfValue(fv)
+				if folder == "" {
+					return m, nil
+				}
+				if msg.Dir > 0 {
+					m.restoreAppsOpen[folder] = true
+				} else if !focusOnly {
+					delete(m.restoreAppsOpen, folder)
+				}
+				m.restoreAppsPicker = m.rebuildRestoreApps().KeepCursor(fv)
 			}
-			if msg.Dir > 0 {
-				m.restoreAppsOpen[folder] = true
-			} else {
-				delete(m.restoreAppsOpen, folder)
-			}
-			m.restoreAppsPicker = m.rebuildRestoreApps()
 		}
 		return m, nil
 
@@ -1433,7 +1440,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			return m, nil
 		}
 		if m.pendingAction == "download-assets-prompt" {
-			key := "ableton-wires"
+			key := "ableton-wires-wl"
 			pageOnly := len(m.pendingArgs) > 1 && m.pendingArgs[1] == "page"
 			if len(m.pendingArgs) > 0 {
 				key = m.pendingArgs[0]
@@ -1670,7 +1677,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.pendingFixIDs = nil
 			return m.startWorking("Applying tweaks", workingArgs("tweaks-run", ids)...)
 		case "download-assets-prompt":
-			key := "ableton-wires"
+			key := "ableton-wires-wl"
 			if len(m.pendingArgs) > 0 {
 				key = m.pendingArgs[0]
 			}
@@ -2242,30 +2249,27 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				// be inert headings, so a category could not be reached at all
 				// and the list could not be narrowed.
 				v := m.statusPicker.SelectedValue()
-				// Back first: it sits after the last folder, so ParentFolderOf
-				// below claims it for that folder and Enter unfolded instead
-				// of leaving — the "Back does nothing" bug.
+				// Back first: it sits after the last folder, so the fold intent
+				// below would claim it for that folder and Enter unfolded
+				// instead of leaving — the "Back does nothing" bug.
 				if km.String() == "enter" && v == "back" {
 					m.pop()
 					return m, nil
 				}
-				// The category the cursor is IN, not only the one it is on:
-				// sitting on a module and pressing ← closes its category.
-				if cat, ok := tuikit.ParentFolderOf(m.statusPicker.items, "status-cat:", v); ok &&
+				// Shared fold rule: a folder folds itself; from a module row
+				// ← only moves the cursor to that category's name.
+				if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.statusPicker.Items(), v); ok &&
 					(km.String() != "enter" || strings.HasPrefix(v, "status-cat:")) {
+					cat := strings.TrimPrefix(fv, "status-cat:")
 					if km.String() == "left" {
-						m.statusOpen[cat] = false
+						if !focusOnly {
+							m.statusOpen[cat] = false
+						}
 					} else {
 						m.statusOpen[cat] = true
 					}
-					keep := v
-					if km.String() == "left" {
-						// The row we were on is gone with the category; land on
-						// the category we just closed.
-						keep = "status-cat:" + cat
-					}
 					m.statusPicker = m.rebuildStatus()
-					m.statusPicker = m.statusPicker.KeepCursor(keep)
+					m.statusPicker = m.statusPicker.KeepCursor(fv)
 					return m, nil
 				}
 				if km.String() == "enter" {
@@ -2379,7 +2383,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 					return m.confirmReaperRevert()
 				}
 				return m.confirmReaperConfig()
-			case "ableton-wires":
+			case "ableton-wires-wl":
 				if it, ok := m.setupByValue[m.setupPicker.SelectedValue()]; ok && it.MovePatch {
 					if m.treeMode == "uninstall" {
 						return m.confirmMoveWineRevert()
@@ -2482,7 +2486,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 					return m.confirmReaperRevert()
 				}
 				return m.confirmReaperConfig()
-			case "ableton-wires":
+			case "ableton-wires-wl":
 				if it, ok := m.setupByValue[m.setupCatPicker.SelectedValue()]; ok && it.MovePatch {
 					if m.treeMode == "uninstall" {
 						return m.confirmMoveWineRevert()
@@ -2919,9 +2923,9 @@ func planHasDavinci(plan []string) bool {
 }
 
 // isAbletonKey covers both installs and the legacy "ableton" id, which maps
-// to the Wine module (the id was split into ableton-wires/ableton-native).
+// to the Wine module (the id was split into ableton-wires-wl/ableton-native).
 func isAbletonKey(k string) bool {
-	return k == "ableton" || k == "ableton-wires" || k == "ableton-native"
+	return k == "ableton" || k == "ableton-wires-wl" || k == "ableton-wires-x11" || k == "ableton-native"
 }
 
 // abletonScript is the module script the TUI hands the terminal for an
@@ -2950,18 +2954,18 @@ func planHasAbleton(plan []string) bool {
 // installStage is one special app install that must run after everything else:
 // prompt, install, next. The Ableton stages are always the last ones.
 type installStage struct {
-	kind string // "davinci" | "guitarpro" | "ableton-wires" | "ableton-native"
+	kind string // "davinci" | "guitarpro" | "ableton-wires-wl" | "ableton-native"
 	plan []string
 }
 
 func splitInstallStages(plan []string) (first []string, stages []installStage) {
 	special := map[string]string{
-		"davinci":         "davinci",
-		"davinci-resolve": "davinci",
-		"guitarpro":       "guitarpro",
-		"ableton":         "ableton-wires",
-		"ableton-wires":   "ableton-wires",
-		"ableton-native":  "ableton-native",
+		"davinci":          "davinci",
+		"davinci-resolve":  "davinci",
+		"guitarpro":        "guitarpro",
+		"ableton":          "ableton-wires-wl",
+		"ableton-wires-wl": "ableton-wires-wl",
+		"ableton-native":   "ableton-native",
 	}
 	byKind := map[string][]string{}
 	for _, group := range plan {
@@ -2982,7 +2986,7 @@ func splitInstallStages(plan []string) (first []string, stages []installStage) {
 			first = append(first, folder+"\t"+strings.Join(keep, "\t"))
 		}
 	}
-	for _, kind := range []string{"davinci", "guitarpro", "ableton-wires", "ableton-native"} {
+	for _, kind := range []string{"davinci", "guitarpro", "ableton-wires-wl", "ableton-native"} {
 		if len(byKind[kind]) > 0 {
 			stages = append(stages, installStage{kind: kind, plan: byKind[kind]})
 		}
@@ -3012,7 +3016,7 @@ func (m model) runNextInstallStage() (model, tea.Cmd) {
 	case "davinci":
 		m.pendingAction = "apply"
 		return m.startWorking("Installing DaVinci Resolve", workingArgs("apply", stage.plan)...)
-	case "ableton-wires", "ableton-native":
+	case "ableton-wires-wl", "ableton-native":
 		return m.startAbletonInstall(stage.kind, stage.plan)
 	case "tweaks":
 		m.pendingAction = "quick-tweaks"
@@ -3256,7 +3260,7 @@ func (m model) rebuildQuickFixes() navPicker {
 	return newNavPicker("", m.quickFixesList()).SetSize(m.contentSize()).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply selection")),
 		).
@@ -4599,6 +4603,12 @@ func (m model) runAbletonUninstall(key string) (model, tea.Cmd) {
 func abletonInteractiveCommand(key, flag string) (*exec.Cmd, string) {
 	script := abletonScript(key)
 	env := append(os.Environ(), "MOSQUITOMARCHY_TUI=1")
+	switch key {
+	case "ableton-wires-wl":
+		env = append(env, "MOSQUITOMARCHY_WIRES_VARIANT=wl")
+	case "ableton-wires-x11":
+		env = append(env, "MOSQUITOMARCHY_WIRES_VARIANT=x11")
+	}
 	if scriptBin, err := exec.LookPath("script"); err == nil {
 		// script(1) creates the log 0644, so put it inside a 0700 temp dir
 		// instead of directly in /tmp. takeAbletonLog removes the whole dir.
@@ -5451,7 +5461,7 @@ func (m model) rebuildSetup() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", enterHelp)),
 		).
 		WithFoldState().
@@ -5670,26 +5680,19 @@ func (m model) setupFolderByID(id string) *FolderRec {
 // fold/Tab/Enter behaviour, but the folder row itself uses the ordinary module
 // look: its □/■ mark sits in the same column as the parent's ○/● checkboxes,
 // and its children stay indented one level down.
-func (m model) nestedSetupRows(parent string, open map[string]bool, idx map[string]*setupCategory) []tuikit.PickerItem {
+func (m model) nestedSetupRows(parent string, open map[string]bool, idx map[string]*setupCategory) []tuikit.TreeBlock {
 	var kids []FolderRec
 	for _, f := range m.setupFolders {
 		if f.Parent == parent && idx[f.Folder] != nil {
 			kids = append(kids, f)
 		}
 	}
-	if len(kids) == 0 {
-		return nil
-	}
-	var out []tuikit.PickerItem
-	for i, af := range kids {
+	blocks := make([]tuikit.TreeBlock, 0, len(kids))
+	for _, af := range kids {
 		c := idx[af.Folder]
 		mark := "□"
 		if c.total > 0 && c.marked == c.total {
 			mark = "■"
-		}
-		branch := "├─ "
-		if i == len(kids)-1 {
-			branch = "└─ "
 		}
 		rows := tuikit.BuildFolderTree(
 			[]tuikit.TreeFolder{{ID: af.Folder, Label: af.Label, Total: c.total, Marked: c.marked}},
@@ -5699,14 +5702,14 @@ func (m model) nestedSetupRows(parent string, open map[string]bool, idx map[stri
 			if rows[j].Folder {
 				rows[j].Flat = true
 				rows[j].Suffix = ""
-				rows[j].Display = "    " + branch + mark + " " + af.Label
+				rows[j].Display = "    ├─ " + mark + " " + af.Label
 				continue
 			}
 			rows[j].Display = "    " + rows[j].Display
 		}
-		out = append(out, rows...)
+		blocks = append(blocks, tuikit.TreeBlock{Label: af.Label, Rows: rows, Data: af})
 	}
-	return out
+	return blocks
 }
 
 func (m model) buildSetupRows(uninstall bool, open map[string]bool, idx map[string]*setupCategory) []tuikit.PickerItem {
@@ -5758,18 +5761,35 @@ func (m model) buildSetupRows(uninstall bool, open map[string]bool, idx map[stri
 		if f.Folder == "keybindings" {
 			tf.Total, tf.Marked = 0, 0
 		}
-		kids := m.nestedSetupRows(f.Folder, open, idx)
-		out = append(out, tuikit.BuildFolderTree([]tuikit.TreeFolder{tf}, seen, open, m.blinkOn)...)
-		if len(kids) > 0 {
-			// The nested folder rows supply the closing └─, so the parent's
-			// last direct row must end in ├─ instead.
-			for i := len(out) - 1; i >= 0; i-- {
-				if strings.HasPrefix(out[i].Display, "    └─ ") {
-					out[i].Display = "    ├─ " + strings.TrimPrefix(out[i].Display, "    └─ ")
-					break
-				}
+		parentRows := tuikit.BuildFolderTree([]tuikit.TreeFolder{tf}, seen, open, m.blinkOn)
+		if len(parentRows) == 0 {
+			continue
+		}
+		out = append(out, parentRows[0])
+		labels := map[string]string{}
+		if c := idx[f.Folder]; c != nil {
+			for _, it := range c.rows {
+				labels[tuikit.TreeValue(tuikit.TreeItemPrefix, it.ID)] = it.Label
 			}
-			out = append(out, kids...)
+		}
+		blocks := make([]tuikit.TreeBlock, 0, len(parentRows)+len(m.setupFolders))
+		for _, r := range parentRows[1:] {
+			blocks = append(blocks, tuikit.TreeBlock{Label: labels[r.Value], Rows: []tuikit.PickerItem{r}})
+		}
+		blocks = append(blocks, m.nestedSetupRows(f.Folder, open, idx)...)
+		blocks = tuikit.MergeTreeBlocks(blocks)
+		for bi, b := range blocks {
+			for ri, r := range b.Rows {
+				branch := "├─ "
+				if bi == len(blocks)-1 && ri == len(b.Rows)-1 {
+					branch = "└─ "
+				}
+				if strings.HasPrefix(r.Display, "    ├─ ") || strings.HasPrefix(r.Display, "    └─ ") {
+					rest := strings.TrimPrefix(strings.TrimPrefix(r.Display, "    ├─ "), "    └─ ")
+					r.Display = "    " + branch + rest
+				}
+				out = append(out, r)
+			}
 		}
 	}
 
@@ -5946,7 +5966,7 @@ func (m model) rebuildSetupCat() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", enterHelp)),
 		).
 		WithFoldState()
@@ -6134,18 +6154,27 @@ func pickerTreeItems(folders []FolderRec, items []SetupItemRec, checked, open ma
 		if !open[f.Folder] {
 			return
 		}
-		// When nested folders follow the items, the last item must end in ├─
-		// and the nested folder row supplies the closing └─.
-		last := len(children) - 1
-		for i, it := range children {
-			renderItem(f, it, indent+"    ", i == last && len(kids) == 0)
+		// Modules and subfolders share ONE alphabetical order in every tree,
+		// via the same helper the other mosquito TUIs use.
+		blocks := make([]tuikit.TreeBlock, 0, len(children)+len(kids))
+		for i := range children {
+			blocks = append(blocks, tuikit.TreeBlock{Label: children[i].Label, Data: children[i]})
 		}
-		for i, cf := range kids {
-			cb := "├─ "
-			if i == len(kids)-1 {
-				cb = "└─ "
+		for i := range kids {
+			blocks = append(blocks, tuikit.TreeBlock{Label: kids[i].Label, Data: kids[i]})
+		}
+		blocks = tuikit.MergeTreeBlocks(blocks)
+		for i, b := range blocks {
+			branch := "├─ "
+			if i == len(blocks)-1 {
+				branch = "└─ "
 			}
-			renderFolder(cf, indent+"    ", cb, true)
+			switch child := b.Data.(type) {
+			case SetupItemRec:
+				renderItem(f, child, indent+"    ", i == len(blocks)-1)
+			case FolderRec:
+				renderFolder(child, indent+"    ", branch, true)
+			}
 		}
 	}
 
@@ -6549,7 +6578,7 @@ func (m model) rebuildBackupApps() navPicker {
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset to installed")),
 			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
 		).
@@ -6891,7 +6920,7 @@ func (m model) rebuildRestoreApps() navPicker {
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
 		).
 		WithFoldState()
@@ -7378,7 +7407,7 @@ func (m *model) rebuildStatus() navPicker {
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "info")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
-			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold")),
+			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		).
 		WithFoldState().
 		SelectIndex(idx)

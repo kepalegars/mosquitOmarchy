@@ -9,11 +9,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCH_DIR="$SCRIPT_DIR/PATCH"
-CACHE="$SCRIPT_DIR/wires"
+VARIANT="${MOSQUITOMARCHY_WIRES_VARIANT:-wl}"
 RUNTIME_ROOT="${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires}"
 WIRES_ROOT="$RUNTIME_ROOT/root"
-WORK="${WIRES_WORK:-Music-Production}"
-MANIFEST="$CACHE/manifest.tsv"
 INSTALL_JSON="https://cdn.wires.sh/install/?format=json"
 RUNTIME_JSON="https://cdn.wires.sh/runtimes/?format=json"
 SUITE_URL="https://cdn-downloads.ableton.com/channels/12.4.7/ableton_live_suite_12.4.7_64.zip"
@@ -30,11 +28,19 @@ while (($#)); do
     --status) STATUS=1 ;;
     --check-update) CHECK=1 ;;
     --links) LINKS=1 ;;
+    --variant) VARIANT="${2:-wl}"; shift ;;
     -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
   shift
 done
+case $VARIANT in
+  wl)  CACHE="$SCRIPT_DIR/wires" ;;
+  x11) CACHE="$SCRIPT_DIR/wires-x11" ;;
+  *) printf 'Unknown Wires variant: %s (wl or x11)\n' "$VARIANT" >&2; exit 2 ;;
+esac
+WORK="${WIRES_WORK:-Ableton-${VARIANT^^}}"
+MANIFEST="$CACHE/manifest.tsv"
 
 G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'
 msg(){ printf '==> %s\n' "$*"; }
@@ -65,8 +71,9 @@ print(sorted(names)[-1] if names else "")' 2>/dev/null || true
 
 latest_runtime(){
   curl -fsSL --max-time 25 "$RUNTIME_JSON" 2>/dev/null \
-    | python3 -c 'import sys,json
-try: names=[x["name"] for x in json.load(sys.stdin) if x["name"].startswith("Wires.Runtime.") and x["name"].endswith(".WL-PARA.REAL.tar.zst")]
+    | VARIANT="$VARIANT" python3 -c 'import sys,json,os
+v=os.environ["VARIANT"]
+try: names=[x["name"] for x in json.load(sys.stdin) if x["name"].startswith("Wires.Runtime.") and x["name"].endswith(".WL-PARA.REAL.tar.zst" if v=="wl" else "-PARA.REAL.tar.zst") and (".WL-" in x["name"]) == (v=="wl")]
 except Exception: names=[]
 print(sorted(names)[-1] if names else "")' 2>/dev/null || true
 }
@@ -96,11 +103,13 @@ download_checked(){ # url dest [expected_sha]
   ok "$(basename "$dest") cached"
 }
 
-find_live_exe(){
+find_live_zip(){
   local z base shared dl
   shared="$(cd "$SCRIPT_DIR/.." && pwd)"
   dl="$(command -v xdg-user-dir >/dev/null 2>&1 && xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"
-  for z in "$shared"/Ableton*.zip "$shared"/ableton*.zip "$dl"/Ableton*.zip "$dl"/ableton*.zip; do
+  for z in "$SCRIPT_DIR"/Ableton*.zip "$SCRIPT_DIR"/ableton*.zip \
+           "$shared"/Ableton*.zip "$shared"/ableton*.zip \
+           "$dl"/Ableton*.zip "$dl"/ableton*.zip; do
     [[ -f $z ]] || continue
     # Bootstrap and the native helper MOVE archives into the shared folder.
     # Do the same here instead of leaving a second multi-GB copy in Downloads.
@@ -109,10 +118,8 @@ find_live_exe(){
       [[ -f "$shared/$base" ]] || mv -n -- "$z" "$shared/$base"
       z="$shared/$base"
     fi
-    base="$(unzip -Z1 "$z" 2>/dev/null | grep -iE 'Installer.*\.exe$' | head -1 || true)"
-    [[ -n $base ]] || continue
-    unzip -p "$z" "$base" > "$CACHE/AbletonLiveSuite.exe"
-    printf '%s\n' "$CACHE/AbletonLiveSuite.exe"
+    unzip -Z1 "$z" 2>/dev/null | grep -qiE 'Installer.*\.exe$' || continue
+    printf '%s\n' "$z"
     return 0
   done
   return 1
@@ -139,9 +146,11 @@ prepare_assets(){
     manifest_set runtime "$rt"
   fi
 
-  if [[ ! -f $CACHE/installer/entrypoint.sh ]]; then
+  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 2 ]]; then
+    rm -rf "$CACHE/installer"
     mkdir -p "$CACHE/installer"
     ( cd "$CACHE/installer" && bash "$run" --target "$CACHE/installer" --noexec ) >/dev/null
+    manifest_set patch_rev 2
   fi
   # Local overrides only: let the plug installer accept --installer/--runtime.
   # The runtime archive's own root directory names the runtime, so passing
@@ -165,16 +174,61 @@ if marker not in s:
     s = s.replace(needle, inject, 1)
 if marker not in s:
     sys.stderr.write("warn: could not skip the Wires intent menu (upstream changed)\n")
+# -y still leaves two prompts: the Work name and the settings table. Take both
+# defaults in unattended runs instead of feeding canned input to a UI prompt.
+marker2 = "# mosquitomarchy: unattended"
+if marker2 not in s:
+    needle = ('wires_ask_work_name() {  # PROMPT DEFAULT -> WIRES_ASKED_WORK\n'
+              '    local prompt="$1" default="$2" terminal="${WIRES_TERMINAL_IN:-}" input=\'\'\n'
+              '    WIRES_ASKED_WORK=\'\'\n')
+    inject = needle + ('    ' + marker2 + '\n'
+                       '    if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
+                       '        WIRES_ASKED_WORK="$default"; return 0\n'
+                       '    fi\n')
+    if needle in s:
+        s = s.replace(needle, inject, 1)
+    else:
+        sys.stderr.write("warn: could not skip the Wires work-name prompt (upstream changed)\n")
+# Skipping the settings table also skips the host-permission consent: record
+# that consent ourselves so wires_host_permissions_valid still passes.
+marker3 = "# mosquitomarchy: unattended permissions"
+if marker3 not in s:
+    needle = 'wires_choose_host_permissions() {\n'
+    inject = (needle +
+              '    ' + marker3 + '\n'
+              '    if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
+              '        wires_host_plan_inspect || return 1\n'
+              '        WIRES_HOST_PACKAGES_PLAN_KEY="$WIRES_HOST_PACKAGES_KEY"\n'
+              '        WIRES_HOST_NTSYNC_PLAN_KEY="$WIRES_HOST_NTSYNC_KEY"\n'
+              '        WIRES_HOST_REALTIME_PLAN_KEY="$WIRES_HOST_REALTIME_KEY"\n'
+              '        WIRES_HOST_PLAN_CONTEXT="$WIRES_HOST_CONTEXT"\n'
+              '        [ "$WIRES_HOST_NTSYNC_NEEDED" != 1 ] || WIRES_NTSYNC_CHOICE=enable\n'
+              '        return 0\n'
+              '    fi\n')
+    if needle in s:
+        s = s.replace(needle, inject, 1)
+    else:
+        sys.stderr.write("warn: could not auto-confirm Wires host permissions (upstream changed)\n")
+old_loop = '        [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" != 1 ] || break\n'
+new_loop = ('        if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
+            '            wires_choose_host_permissions || return $?\n'
+            '            break\n'
+            '        fi\n')
+if old_loop in s:
+    s = s.replace(old_loop, new_loop, 1)
+elif marker3 not in s:
+    sys.stderr.write("warn: could not skip the Wires settings prompt (upstream changed)\n")
 open(p, "w", encoding="utf-8").write(s)
 PY
 
-  local exe="${CACHE}/AbletonLiveSuite.exe"
-  [[ -f $exe ]] || find_live_exe >/dev/null || {
+  # Wires unpacks the zip so the .exe sits next to its split .bin payload.
+  local installer
+  installer="$(find_live_zip || printf '%s\n' "$CACHE/suite.zip")"
+  if [[ ! -f $installer ]]; then
     warn "No Ableton Suite zip found — downloading the 12.4.7 installer from Ableton." >&2
-    curl -fL --retry 3 -o "$CACHE/suite.zip" "$SUITE_URL"
-    unzip -p "$CACHE/suite.zip" "$(unzip -Z1 "$CACHE/suite.zip" | grep -iE 'Installer.*\.exe$' | head -1)" > "$exe"
-  }
-  printf '%s\n' "$exe"
+    curl -fL --retry 3 -o "$installer" "$SUITE_URL"
+  fi
+  printf '%s\n' "$installer"
 }
 
 do_links(){
@@ -183,31 +237,27 @@ do_links(){
   [[ -x $linker ]] && bash "$linker" || warn "APM linker missing."
 }
 
-hypr_rules(){
-  local conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua" begin='-- >>> mosquitomarchy-ableton-wires >>>' end='-- <<< mosquitomarchy-ableton-wires <<<'
-  [[ -f $conf ]] || return 0
-  sed -i "/$begin/,/$end/d" "$conf"
-  cat >> "$conf" <<EOF
-$begin
-windowrulev2 = float, class:(?i)Ableton Live
-windowrulev2 = opacity 1.0 override, class:(?i)Ableton Live
-windowrulev2 = no_initial_focus, class:(?i)Ableton Live
-$end
-EOF
-  ok "Hyprland rules written"
+rename_shortcut(){
+  # The icon already shows the edition; keep the name short and variant-scoped.
+  local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications" f
+  for f in "$apps"/wires-ableton-live-12-"$WORK"-*.desktop; do
+    [[ -f $f ]] || continue
+    sed -i -E "s/^Name=.*/Name=Ableton Live 12 (${VARIANT^^})/" "$f"
+  done
+  command -v update-desktop-database >/dev/null && update-desktop-database "$apps" >/dev/null 2>&1 || true
 }
 
 do_install(){
   local exe
   exe="$(prepare_assets)" || return 1
-  msg "Installing Ableton Live 12 with Wires into $WIRES_ROOT/Works/$WORK"
-  bash "$CACHE/installer/entrypoint.sh" install \
+  msg "Installing Ableton Live 12 with Wires ($VARIANT) into $WIRES_ROOT/Works/$WORK"
+  MOSQUITOMARCHY_NONINTERACTIVE=1 bash "$CACHE/installer/entrypoint.sh" install \
     --installer "$exe" --runtime "$CACHE/$(manifest_get runtime)" \
     --work "$WORK" --root "$WIRES_ROOT" --language en
   local rc=$?
   ((rc)) && return "$rc"
+  rename_shortcut
   do_links
-  hypr_rules
   local patch="$PATCH_DIR/patch-ableton-wires.sh"
   if [[ -f $patch ]]; then
     msg "Applying the R2R patch to the Wires prefix"
@@ -222,9 +272,22 @@ do_uninstall(){
   local w="$WIRES_ROOT/Works/$WORK" apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
   [[ -d $w ]] || { warn "No Wires Work at $w"; return 0; }
   msg "Removing the Wires Ableton Work: $w"
+  local f exe data="${XDG_DATA_HOME:-$HOME/.local/share}" bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
+  local -a launchers=()
+  for f in "$apps"/wires-ableton-live-12-"$WORK"-*.desktop; do
+    [[ -f $f ]] || continue
+    # The launcher is product-wide on the first Work and Work-suffixed later.
+    exe="$(sed -n 's/^Exec=.*sh "\([^"]*\)" %.*/\1/p' "$f" | head -1)"
+    [[ -n $exe ]] && launchers+=("$exe")
+    rm -f -- "$f"
+  done
+  (( ${#launchers[@]} )) && rm -f -- "${launchers[@]}"
+  rm -f -- "$data"/icons/hicolor/*/apps/wires-ableton-live-12-"$WORK"-* \
+          "$data"/mime/packages/wires-ableton-live-12-"$WORK"-* \
+          "$bin"/wires-ableton-live-12-"$WORK"
   rm -rf -- "$w"
-  rm -f -- "$apps"/wires-ableton-live-12-*.desktop
   command -v update-desktop-database >/dev/null && update-desktop-database "$apps" >/dev/null 2>&1 || true
+  command -v update-mime-database >/dev/null && update-mime-database "$data/mime" >/dev/null 2>&1 || true
   (( PURGE )) && rm -rf -- "$CACHE"
   ok "Wires Ableton removed"
 }

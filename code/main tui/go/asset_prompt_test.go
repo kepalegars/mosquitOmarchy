@@ -15,7 +15,7 @@ func TestDownloadPromptEscPops(t *testing.T) {
 	m := initialModel()
 	m.push(scrConfirm)
 	m.pendingAction = "download-assets-prompt"
-	m.pendingArgs = []string{"ableton-wires"}
+	m.pendingArgs = []string{"ableton-wires-wl"}
 	m.pendingMsg = "Checking required archives…"
 	m.confirm = tuikit.NewConfirm(m.pendingMsg, "Cancel", "Download")
 

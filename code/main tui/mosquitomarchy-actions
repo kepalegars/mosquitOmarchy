@@ -796,12 +796,12 @@ tree_fingerprint(){
   # hint to that row. Presence only, so dropping one shows up on the next
   # render instead of waiting for the cache TTL.
   local pk
-  for pk in ableton-wires ableton-native bitwig guitarpro davinci; do
+  for pk in ableton-wires-wl ableton-native bitwig guitarpro davinci; do
     if _patch_present "$pk"; then out+="|p$pk:1"; else out+="|p$pk:0"; fi
   done
   # The Ableton Move wine step is a second, independent script on the same
   # row and drives its uppercase P hint, so its presence is an input too.
-  if _move_patch_present ableton-wires; then out+="|mableton:1"; else out+="|mableton:0"; fi
+  if _move_patch_present ableton-wires-wl; then out+="|mableton:1"; else out+="|mableton:0"; fi
   if _move_patch_present ableton-native; then out+="|mableton-native:1"; else out+="|mableton-native:0"; fi
   # The builder's own mtime. A change to THIS file changes the tree, and the
   # catalog fingerprints above cannot see that: two different versions of the
@@ -1040,6 +1040,11 @@ _setup_tree(){
         ;;
     esac
   done
+  # ── Nested folders under Apps, like Themes ──
+  folders+=("ableton"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
+    "$(json_str ableton)" "$(json_str ableton)" false "$(json_str apps)")")
+  folders+=("file managers"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
+    "$(json_str file-managers)" "$(json_str "file managers")" false "$(json_str apps)")")
   # ── Themes: user (created here) and defaults (stock Omarchy) ──
   # Both live under a single Themes folder, exactly like audio-stack under
   # mosquito. Setup always has user/achraf67; defaults appears only when a
@@ -1125,7 +1130,7 @@ _setup_tree(){
 declare -A _INSTALLED_STATE_MEMO
 _installed_state(){ # module id -> 0 when installed (ok/partial) and not excluded
   local key="$1" id="$1" st
-  [[ $id == ableton-move ]] && id=ableton-wires
+  [[ $id == ableton-move ]] && id=ableton-wires-wl
   [[ $id == ableton-native-move ]] && id=ableton-native
   if [[ -n ${_INSTALLED_STATE_MEMO[$key]+x} ]]; then
     [[ ${_INSTALLED_STATE_MEMO[$key]} == 1 ]]
@@ -1253,7 +1258,7 @@ uninstall_state_signature(){
     spec="$(_manual_patch_spec "$mid")"; [[ -n $spec ]] || continue
     [[ -f "$APPS_DIR/$spec" ]] || continue
     _patch_applied "$APPS_DIR/$spec" && sig+="patch:$mid|"
-    if [[ $mid == ableton-wires ]]; then
+    if [[ $mid == ableton-wires-wl ]]; then
       mspec="$(_manual_patch_spec ableton-move)"; [[ -n $mspec ]] || continue
       [[ -f "$APPS_DIR/$mspec" ]] && _patch_applied "$APPS_DIR/$mspec" && sig+="patch:ableton-move|"
     fi
@@ -1382,6 +1387,22 @@ _uninstall_tree(){
   # Both are nested under a single "Themes" folder, exactly like audio-stack
   # under mosquito. The parent is only emitted when at least one child exists,
   # so Uninstall never shows an empty Themes folder.
+  # Nested Apps folders exist in Uninstall only while a child is installed.
+  local _uf _ukey
+  for _uf in ableton file-managers; do
+    local _uflabel
+    case $_uf in
+      ableton)       _uflabel='ableton' ;;
+      file-managers) _uflabel='file managers' ;;
+    esac
+    local _uhas=0
+    case $_uf in
+      ableton)       for _ukey in ableton-native ableton-wires-wl ableton-wires-x11; do _installed_state "$_ukey" && { _uhas=1; break; }; done ;;
+      file-managers) for _ukey in luciole strata flea; do _installed_state "$_ukey" && { _uhas=1; break; }; done ;;
+    esac
+    (( _uhas )) && folders+=("$_uflabel"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
+      "$(json_str "$_uf")" "$(json_str "$_uflabel")" false "$(json_str apps)")")
+  done
   local -a _ukeys=() _dkeys=()
   local _tn
   achraf67_theme_present && _ukeys+=("achraf67")
@@ -1585,6 +1606,8 @@ setup_folder_for(){
     return
   fi
   case "$key" in
+    ableton-wires-wl|ableton-wires-x11|ableton-native) printf 'ableton'; return ;;
+    luciole|strata|flea) printf 'file-managers'; return ;;
     audio-plugin-manager|mixbay|levels-guard|live-mode|pipewire-settings) printf 'audio-stack'; return ;;
   esac
   for p in "${AS_TUI_MODULES[@]}"; do
@@ -1972,25 +1995,25 @@ cmd_update_check(){
   # offered only when the app is installed; applying one re-runs the install
   # in place through the normal Update action.
   local aw_state wires_check
-  aw_state="$(module_state ableton-wires 2>/dev/null || true)"; aw_state="${aw_state%%:*}"
+  aw_state="$(module_state ableton-wires-wl 2>/dev/null || true)"; aw_state="${aw_state%%:*}"
   if [[ $aw_state == ok || $aw_state == partial ]]; then
     wires_check="$(bash "$APPS_DIR/ableton/wires/setup-ableton-wires.sh" --check-update 2>/dev/null || true)"
     if grep -q '^installer:update' <<<"$wires_check"; then
       local listed=0
-      for row in "${ids[@]}"; do [[ ${row%%:*} == ableton-wires ]] && listed=1; done
+      for row in "${ids[@]}"; do [[ ${row%%:*} == ableton-wires-wl ]] && listed=1; done
       if ((listed == 0)); then
         ((i)) && printf ','
-        printf '{"key":"ableton-wires","label":"Ableton Live (Wires)","reason":%s,"version":%s,"base":"","applied":"","files":[],"changes":[%s]}' \
+        printf '{"key":"ableton-wires-wl","label":"Ableton Live (Wires WL)","reason":%s,"version":%s,"base":"","applied":"","files":[],"changes":[%s]}' \
           "$(json_str "A newer Wires Ableton installer is available on wires.sh")" \
-          "$(json_str "$(module_version ableton-wires)")" \
+          "$(json_str "$(module_version ableton-wires-wl)")" \
           "$(json_str "Download the new installer and update the existing Wires Ableton Work in place")"
       fi
     fi
     if grep -q '^runtime:update' <<<"$wires_check"; then
       ((i)) && printf ','
-      printf '{"key":"wires-runtime","label":"Wires Runtime (Wayland)","reason":%s,"version":%s,"base":"","applied":"","files":[],"changes":[%s]}' \
+      printf '{"key":"wires-runtime","label":"Wires Runtime (Wayland / WL)","reason":%s,"version":%s,"base":"","applied":"","files":[],"changes":[%s]}' \
         "$(json_str "A newer Wires Runtime (Wayland) is available on wires.sh")" \
-        "$(json_str "$(module_version ableton-wires)")" \
+        "$(json_str "$(module_version ableton-wires-wl)")" \
         "$(json_str "Download the new Wayland runtime; update Ableton from Update afterwards if needed")"
     fi
   fi
@@ -2004,7 +2027,7 @@ cmd_update_check(){
 # running anything, with the exact file name to drop in the module folder.
 _manual_asset_spec(){ # appkey -> "expected-file|url" (empty: no manual file)
   case "$1" in
-    ableton-wires) printf '%s|%s' 'Ableton_Live_<edition>_<version>_64.zip' 'https://www.ableton.com/en/account/' ;;
+    ableton-wires-wl|ableton-wires-x11) printf '%s|%s' 'Ableton_Live_<edition>_<version>_64.zip' 'https://www.ableton.com/en/account/' ;;
     bitwig)    printf '%s|%s' 'bitwig-studio-*.deb' 'https://www.bitwig.com/download/' ;;
     guitarpro) printf '%s|%s' 'guitar-pro-8-setup.exe' 'https://www.guitar-pro.com/' ;;
     davinci|davinci-resolve)   printf '%s|%s' 'DaVinci_Resolve_[Studio_]<version>_Linux.zip' 'https://www.blackmagicdesign.com/support/family/davinci-resolve-and-fusion' ;;
@@ -2021,7 +2044,7 @@ _asset_hint(){ # key filename -> version sentence
         Push3*) printf '%s' 'Push 3 recovery image 2.4.7 — exact version' ;;
         *)      printf '%s' 'Live Suite 12.4.7 — exact version' ;;
       esac ;;
-    ableton-wires|ableton-wires-x11) printf '%s' 'any Live edition — no particular version required' ;;
+    ableton-wires-wl|ableton-wires-x11) printf '%s' 'any Live edition — no particular version required' ;;
     bitwig)          printf '%s' 'Bitwig 6.1 — the version this module pins' ;;
     guitarpro)       printf '%s' 'Guitar Pro 8 only' ;;
     davinci|davinci-resolve) printf '%s' 'Studio or free — any version' ;;
@@ -2062,7 +2085,7 @@ _manual_asset_note(){ # appkey -> human note (empty when nothing to add)
 # it, and two hardcoded copies drift apart silently — davinci got gated while the
 # cache key still did not know about it, so its row would have kept whatever
 # state the last run wrote until the 30-minute reap.
-ASSET_GATED_KEYS=(ableton-wires bitwig guitarpro davinci-resolve spektrafilm)
+ASSET_GATED_KEYS=(ableton-wires-wl ableton-wires-x11 bitwig guitarpro davinci-resolve spektrafilm)
 
 # Every module in that list: the row stays VISIBLE in Setup but is greyed and
 # refuses Enter, because dropping it from the list would leave the user
@@ -2088,7 +2111,8 @@ _asset_gate(){ # appkey -> expected filename when gated-and-absent, empty when u
 # the note from the id pointed users at a directory that does not exist.
 _asset_dir(){ # appkey -> module folder name
   case "$1" in
-    ableton-wires|ableton-native) printf 'ableton' ;;
+    ableton-wires-wl|ableton-wires-x11) printf 'ableton/wires' ;;
+    ableton-native) printf 'ableton' ;;
     davinci|davinci-resolve) printf 'davinci' ;;
     *) printf '%s' "$1" ;;
   esac
@@ -2111,7 +2135,7 @@ _asset_gate_note(){ # appkey -> sentence only while gated
 
 cmd_missing_assets(){
   local folder="${1:-}"; shift || true
-  [[ $folder == apps ]] || return 0
+  [[ $folder == apps || $folder == ableton || $folder == file-managers ]] || return 0
   local key spec expected url note
   for key in "$@"; do
     spec="$(_manual_asset_spec "$key")"
@@ -2132,7 +2156,7 @@ cmd_missing_assets(){
 # silent when there is no patch, as the pre-TUI launcher did.
 _manual_patch_spec(){ # appkey -> module-relative patch script (empty: none)
   case "$1" in
-    ableton-wires) printf 'ableton/wires/PATCH/patch-ableton-wires.sh' ;;
+    ableton-wires-wl|ableton-wires-x11) printf 'ableton/wires/PATCH/patch-ableton-wires.sh' ;;
     ableton-native) printf 'ableton/native/PATCH/patch-ableton-native.sh' ;;
     ableton-move) printf 'ableton/wires/patch-move-wires.sh' ;;
     ableton-native-move) printf 'ableton/native/patch-move-native.sh' ;;
@@ -2164,7 +2188,7 @@ _patch_present(){
 # bound to uppercase P, not the hidden "p" (which stays for the R2R patch).
 _move_patch_present(){
   case $1 in
-    ableton-wires)   [[ -f "$APPS_DIR/ableton/wires/patch-move-wires.sh" ]] ;;
+    ableton-wires-wl|ableton-wires-x11)   [[ -f "$APPS_DIR/ableton/wires/patch-move-wires.sh" ]] ;;
     ableton-native) [[ -f "$APPS_DIR/ableton/native/patch-move-native.sh" ]] ;;
     *) return 1 ;;
   esac
@@ -2187,7 +2211,7 @@ _patch_applied(){
 
 cmd_patches(){
   local folder="${1:-}"; shift || true
-  [[ $folder == apps ]] || return 0
+  [[ $folder == apps || $folder == ableton || $folder == file-managers ]] || return 0
   load_excluded
   local key spec path applied
   for key in "$@"; do
@@ -2549,12 +2573,16 @@ _verify_selection_installed(){ # cat keys...
 # user watches. At the end, append the newest native installer log so the TUI
 # frame also contains the upstream installer's own transcript.
 cmd_ableton_install(){
-  local id="${1:-ableton-wires}" script before="" newest="" rc=0 dir
-  if [[ $id == ableton-native ]]; then
-    dir="$APPS_DIR/ableton/native"; script="$dir/setup-ableton-native.sh"
-  else
-    dir="$APPS_DIR/ableton/wires"; script="$dir/setup-ableton-wires.sh"
-  fi
+  local id="${1:-ableton-wires-wl}" script before="" newest="" rc=0 dir variant=""
+  local -a vargs=()
+  case $id in
+    ableton-native)      dir="$APPS_DIR/ableton/native"; script="$dir/setup-ableton-native.sh" ;;
+    ableton-wires-wl)    dir="$APPS_DIR/ableton/wires"; variant=wl ;;
+    ableton-wires-x11)   dir="$APPS_DIR/ableton/wires"; variant=x11 ;;
+    *)                   dir="$APPS_DIR/ableton/wires" ;;
+  esac
+  [[ $id == ableton-native ]] || script="$dir/setup-ableton-wires.sh"
+  [[ -z $variant ]] || vargs=(--variant "$variant")
   [[ -f $script ]] || { err "Ableton setup script not found: $script"; return 1; }
   YES=1
   if [[ $id == ableton-native ]]; then
@@ -2565,7 +2593,7 @@ cmd_ableton_install(){
   # Run from the module folder so the .run writes its timestamped log there
   # (same place the module's own workaround copies it), where the check below
   # can find it and append it to the streamed frame.
-  ( cd "$dir" && bash "$script" --install -y ) || rc=$?
+  ( cd "$dir" && bash "$script" "${vargs[@]}" --install -y ) || rc=$?
   newest="$(ls -1t "$dir"/ableton-linux-installer-*.log 2>/dev/null | head -1 || true)"
   if [[ -n $newest && $newest != "$before" ]]; then
     printf '\n===== Upstream installer log: %s =====\n\n' "$(basename "$newest")"
@@ -2681,7 +2709,7 @@ cmd_update(){
 # patch script are skipped; the TUI only asks for the ones it found.
 cmd_run_patch(){
   local folder="${1:-}"; shift || true
-  if [[ $folder != apps ]]; then warn "no patch for '$folder'."; return 0; fi
+  if [[ $folder != apps && $folder != ableton && $folder != file-managers ]]; then warn "no patch for '$folder'."; return 0; fi
   YES=1
   local key spec path rc=0
   for key in "$@"; do
@@ -2691,7 +2719,7 @@ cmd_run_patch(){
     [[ -f $path ]] || { warn "patch script not found for '$key' — skipped."; continue; }
     msg "Applying the $key patch: $(basename "$path")"
     case "$key" in
-      ableton-wires) bash "$path" -y || rc=1 ;;
+      ableton-wires-wl|ableton-wires-x11) bash "$path" -y || rc=1 ;;
       bitwig)  mq_sudo bash "$path" || rc=1 ;;
       davinci|davinci-resolve) mq_sudo bash "$path" || rc=1 ;;
       *)       bash "$path" || rc=1 ;;
@@ -3530,7 +3558,7 @@ _space_pkgs(){
       return 2 ;;
     install:windows-vm|install:macos-vm|install:omarchy-vm)
       return 1 ;;
-    install:ableton-wires|install:ableton-native|install:ableton-move-manager)
+    install:ableton-wires-wl|install:ableton-native|install:ableton-move-manager)
       return 3 ;;
     install:mixbay)
       return 1 ;;
@@ -3554,7 +3582,7 @@ _space_pkgs(){
     uninstall:battery|uninstall:battery-management|uninstall:better-pip|\
     uninstall:mega-caffeine|uninstall:brightness|uninstall:achraf67|\
     uninstall:touchpad|uninstall:mx-master|uninstall:mixbay|\
-    uninstall:ableton-wires|uninstall:ableton-native|uninstall:ableton-move-manager|\
+    uninstall:ableton-wires-wl|uninstall:ableton-native|uninstall:ableton-move-manager|\
     uninstall:windows-vm|uninstall:macos-vm|uninstall:omarchy-vm|\
     uninstall:levels-guard|uninstall:mosquitomarchy-update|\
     uninstall:davinci|uninstall:davinci-resolve)
@@ -3624,7 +3652,7 @@ PUSH_CDN_URL="https://cdn-downloads.ableton.com/hardware_updates/push3/2.4.7/Pus
 _asset_urls(){ # key -> url<TAB>name (all share the central ableton folder)
   local dir="$APPS_DIR/ableton"
   case $1 in
-    ableton-wires)
+    ableton-wires-wl|ableton-wires-x11)
       printf '%s\t%s\n' "$SUITE_CDN_URL" 'ableton_live_suite_12.4.7_64.zip' ;;
     ableton-native)
       printf '%s\t%s\n' "$PUSH_CDN_URL" 'Push3-RecoveryImage-2.4.7.zip'
@@ -3704,7 +3732,10 @@ _asset_dl(){ # Downloads dir, resolved once per backend run
 _asset_globs(){ # key -> absolute glob patterns (module folder, then Downloads)
   local dl; dl="$(_asset_dl)"
   case "$1" in
-    ableton-wires|ableton-native)
+    ableton-wires-wl|ableton-wires-x11)
+      printf '%s\n' "$APPS_DIR"/ableton/wires/Ableton*.zip "$APPS_DIR"/ableton/wires/ableton*.zip \
+        "$dl"/Ableton*.zip "$dl"/ableton*.zip ;;
+    ableton-native)
       printf '%s\n' "$APPS_DIR"/ableton/Ableton*.zip "$APPS_DIR"/ableton/ableton*.zip \
         "$dl"/Ableton*.zip "$dl"/ableton*.zip ;;
     bitwig)
@@ -3797,11 +3828,12 @@ cmd_asset_ready(){
 
 cmd_download_assets(){
   local key="${1:-}" url name dest state tmp rc=0
-  mkdir -p "$ASSET_DL_DIR" "$APPS_DIR/ableton"
+  mkdir -p "$ASSET_DL_DIR"
   local -a started=()
   while IFS=$'\t' read -r url name; do
     [[ -n $url ]] || continue
-    dest="$APPS_DIR/ableton/$name"
+    dest="$APPS_DIR/$(_asset_dir "$key")/$name"
+    mkdir -p "$(dirname "$dest")"
     [[ -f $dest ]] && continue
     state="$(_dl_state_path "$key:$name")"
     if [[ -f $state ]]; then
@@ -4711,7 +4743,7 @@ case "$sub" in
   restore-update-check)     mq_cached restore-update 30 cmd_restore_update_check ;;
   update-check)             mq_cached update-check 60 cmd_update_check ;;
   install) mq_cache_clear; cmd_install "${1:-}" "${@:2}" ;;
-  ableton-install) mq_cache_clear; cmd_ableton_install "${1:-ableton-wires}" ;;
+  ableton-install) mq_cache_clear; cmd_ableton_install "${1:-ableton-wires-wl}" ;;
   apply) mq_cache_clear; cmd_apply "$@" ;;
   run-patch) mq_cache_clear; cmd_run_patch "$@" ;;
   remove-patch) mq_cache_clear; cmd_remove_patch "$@" ;;

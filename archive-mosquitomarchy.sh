@@ -173,7 +173,9 @@ collect_complete(){
   # local backups and downloaded profile integrations.
   local exclude='(^|/)\.git(/|$)|(^|/)PATCH(/|$)|(^|/)\.local(/|$)|(^|/)(Passwords\.kdbx|pkglist\.txt|aurlist\.txt|apps\.selected)$|\.tar\.gz(\.gpg)?$'
   (( ${LOGS:-0} )) || exclude+='|\.log$'
-  (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/(ableton/[^/]+\.(run|zip)|ableton/[^/]+/[^/]+\.(run|zip)|bitwig/[^/]+\.deb|davinci/[^/]+\.zip|spektrafilm/[^/]+\.zip|guitarpro/[^/]+\.exe)$'
+  # Ableton caches now live two and three levels down (wires/wires/,
+  # wires/wires-x11/, native/linux-native-ableton/), so match any depth.
+  (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/(ableton/.*\.(run|zip|tar\.zst|sha256)|ableton/(wires/wires|wires/wires-x11|native/linux-native-ableton)/.*|bitwig/[^/]+\.deb|davinci/[^/]+\.zip|spektrafilm/[^/]+\.zip|guitarpro/[^/]+\.exe)$'
   (( ${ARCHIVE_BACKUPS:-0} )) || exclude+='|(^|/)backups/|\.bak($|\.)|\.backup($|\.)'
   (( ${ARCHIVE_INTEGRATIONS:-0} )) || exclude+='|(^|/)mixbay/integrations/'
   {
@@ -185,8 +187,8 @@ collect_complete(){
 installer_files(){
   local f
   for f in "$ROOT"/code/modules/Apps/ableton/*.{run,zip} \
-           "$ROOT"/code/modules/Apps/ableton/wires/*.{run,zip} \
-           "$ROOT"/code/modules/Apps/ableton/native/*.{run,zip} \
+           "$ROOT"/code/modules/Apps/ableton/*/*.{run,zip} \
+           "$ROOT"/code/modules/Apps/ableton/*/*/*.{run,zip,tar.zst,sha256} \
            "$ROOT"/code/modules/Apps/bitwig/*.deb \
            "$ROOT"/code/modules/Apps/davinci/*.zip \
            "$ROOT"/code/modules/Apps/spektrafilm/*.zip \
@@ -455,6 +457,7 @@ verify_archive(){
   local -a forbidden=("${FORBIDDEN_PATTERNS[@]}")
   (( allow_logs )) || forbidden+=( '*.log' )
   (( ${ARCHIVE_BACKUPS:-0} )) || forbidden+=( '*/backups/*' '*/backups' '*.bak' '*.bak.*' '*.backup' '*.backup.*' )
+  (( ${ARCHIVE_INSTALLERS:-0} )) || forbidden+=( '*/code/modules/Apps/ableton/wires/wires/*' '*/code/modules/Apps/ableton/wires/wires-x11/*' '*/code/modules/Apps/ableton/native/linux-native-ableton/*' '*/code/modules/Apps/ableton/*.run' '*/code/modules/Apps/ableton/*.zip' )
   (( ${ARCHIVE_INTEGRATIONS:-0} )) || forbidden+=( '*/mixbay/integrations/*' '*/mixbay/integrations' )
   tar tzf "$archive" > "$listing" 2>/dev/null \
     || { err "Archive verification failed (truncated or corrupt)."; return 1; }

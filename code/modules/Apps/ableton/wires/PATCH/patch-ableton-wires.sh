@@ -109,14 +109,20 @@ ASK(){
 }
 
 # ───────────────────────── Environnement Ableton-Wine ─────────────────────────
-ABLETON_PREFIX="${ABLETON_PREFIX:-$HOME/.wine-ableton}"
-# Prefer the Wires runtime that owns the prefix, then fall back to the old
-# shibco wine (kept for people still using a legacy prefix).
 _wires_root="${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires}"
+# The TUI's "run-patch" action has no ABLETON_PREFIX; setup-ableton-wires.sh does.
+# Fall back to its Work prefix before the legacy Wine prefix.
+ABLETON_PREFIX="${ABLETON_PREFIX:-$_wires_root/root/Works/${WIRES_WORK:-Ableton-WL}/environment}"
+[[ -d $ABLETON_PREFIX ]] || ABLETON_PREFIX="$HOME/.wine-ableton"
+# The R2R patch always runs under X11/XWayland, never the Wires WL runtime:
+# winewayland draws its own decorations and the shibco patch expects winex11.
 WINE_BIN=""
-for w in "$_wires_root"/root/.runtimes/*/bin/wine; do [[ -x $w ]] && WINE_BIN="$w"; done
+for w in "$_wires_root"/root/.runtimes/*/bin/wine; do
+  [[ $w == *Preview.WL-* ]] && continue
+  [[ -x $w ]] && WINE_BIN="$w"
+done
+[ -n "$WINE_BIN" ] || WINE_BIN="$(ls -1 "$HOME/.local/opt"/wine-d2d1-nspa-*/bin/wine 2>/dev/null | head -1 || true)"
 [ -n "$WINE_BIN" ] || WINE_BIN="$(ls -1 "$HOME/.local/opt"/wine-*/bin/wine 2>/dev/null | head -1 || true)"
-[ -n "$WINE_BIN" ] || WINE_BIN="$HOME/.local/opt/wine-d2d1-nspa-11.13/bin/wine"
 WINEPREFIX="$ABLETON_PREFIX"
 
 [ -x "$WINE_BIN" ] || { err "wine d'Ableton introuvable ($WINE_BIN) — le runtime est-il installé ?"; exit 1; }

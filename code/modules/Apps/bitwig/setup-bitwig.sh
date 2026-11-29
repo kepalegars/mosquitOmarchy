@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# setup-bitwig.sh — Installs Bitwig Studio 6.0 Beta 6 via AUR on Omarchy.
+# setup-bitwig.sh — Installs Bitwig Studio 6.1 via AUR on Omarchy.
 #
-# Clones the AUR PKGBUILD bitwig-studio, pins it to version 6.0 Beta 6,
+# Clones the AUR PKGBUILD bitwig-studio, pins it to version 6.1,
 # uses the local .deb provided in the scripts folder as source,
 # builds and installs the package, then ASKS whether to apply the custom
 # bitwig.jar (PATCH/patch-bitwig.sh, license) to /opt/bitwig-studio/bin.
@@ -16,8 +16,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"
 set -euo pipefail
 
 # ─── Constants ───────────────────────────────────────────────────────────────
-BW_VERSION="6.0beta6"
-BW_DEB_SLUG="6.0-beta-6"
+BW_VERSION="6.1"
+BW_DEB_SLUG="6.1"
 BW_APP_ID="com.bitwig.BitwigStudio"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -143,7 +143,8 @@ cleanup_old(){
 install_aur(){
   command -v makepkg >/dev/null || { err "makepkg not found (base-devel required)."; return 1; }
 
-  # Look for the local .deb
+  # Only accept a 6.1 .deb: the broad bitwig*.deb fallback would silently
+  # install the old 6.0 Beta 6 installer under the 6.1 package version.
   local deb_file=""
   local f
   while IFS= read -r -d '' f; do
@@ -151,14 +152,7 @@ install_aur(){
   done < <(find "$SCRIPT_DIR" -maxdepth 1 -type f -iname "bitwig*${BW_DEB_SLUG}*.deb" -print0 2>/dev/null)
 
   if [[ -z "$deb_file" ]] || [[ ! -f "$deb_file" ]]; then
-    # Search more broadly
-    while IFS= read -r -d '' f; do
-      deb_file="$f"; break
-    done < <(find "$SCRIPT_DIR" -maxdepth 1 -type f -iname 'bitwig*.deb' -print0 2>/dev/null)
-  fi
-
-  if [[ -z "$deb_file" ]] || [[ ! -f "$deb_file" ]]; then
-    err "No bitwig .deb found in $SCRIPT_DIR"
+    err "No Bitwig 6.1 .deb found in $SCRIPT_DIR — expected bitwig*6.1*.deb"
     return 1
   fi
 
@@ -213,8 +207,9 @@ install_aur(){
 }
 
 # ─── Custom bitwig.jar (PATCH/patch-bitwig.sh) ───────────────────────
-# The custom jar ships in PATCH/. The standalone patch-bitwig.sh copies it
-# to /opt/bitwig-studio/bin/bitwig.jar, keeping the original as .stock.
+# The custom jar ships in PATCH/. The standalone patch-bitwig.sh merges its
+# license classes into /opt/bitwig-studio/bin/bitwig.jar (the Windows jar is
+# not copied whole: it has no X11 backend), keeping the original as .stock.
 # Asked at the END of the installation.
 apply_custom_jar(){
   local patch_script="$SCRIPT_DIR/PATCH/patch-bitwig.sh"
@@ -234,7 +229,7 @@ apply_custom_jar(){
   fi
   # Already applied? Propose to revert to the stock jar instead of silently
   # re-applying it.
-  if bash "$patch_script" --check 2>/dev/null | grep -q 'already in place'; then
+  if bash "$patch_script" --check 2>/dev/null | grep -q 'license classes patched'; then
     ok "The custom bitwig.jar is already applied."
     if ((YES == 0)) && ask "Remove the custom jar (restore the stock bitwig.jar) ?" n; then
       mq_sudo bash "$patch_script" --revert || warn "The stock jar was not restored."
@@ -257,14 +252,14 @@ apply_custom_jar(){
 check_manual_installer(){
   local found="" f
   while IFS= read -r -d '' f; do found="$f"; break; done \
-    < <(find "$SCRIPT_DIR" -maxdepth 1 -type f -iname 'bitwig*.deb' -print0 2>/dev/null)
+    < <(find "$SCRIPT_DIR" -maxdepth 1 -type f -iname "bitwig*${BW_VERSION}*.deb" -print0 2>/dev/null)
   if [[ -n $found ]]; then
     ok "Bitwig installer present: $(basename "$found")"
     return 0
   fi
   hr
-  warn "Missing manual download — no Bitwig Studio .deb in $SCRIPT_DIR/"
-  warn "  Expected file: bitwig-studio-*.deb (any version)"
+  warn "Missing manual download — no Bitwig Studio $BW_VERSION .deb in $SCRIPT_DIR/"
+  warn "  Expected file: bitwig*${BW_VERSION}*.deb"
   warn "  → download it from your Bitwig account and drop the .deb here:"
   warn "    https://www.bitwig.com/download/"
   warn "    $SCRIPT_DIR/"

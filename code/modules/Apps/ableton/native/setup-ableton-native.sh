@@ -153,7 +153,8 @@ downloads_dir(){
 archive_location(){ # name -> path (empty when it must be downloaded)
   local name="$1" f dl
   dl="$(downloads_dir)"
-  for f in "$ARCHIVE_DIR/$name" "$CLONE/$name" "$dl/$name"; do
+  # The Live Suite zip is shared with both Wires variants in wires/.
+  for f in "$ARCHIVE_DIR/$name" "$ARCHIVE_DIR/wires/$name" "$CLONE/$name" "$dl/$name"; do
     [[ -f $f ]] && { printf '%s\n' "$f"; return 0; }
   done
   return 0
@@ -174,9 +175,11 @@ fetch_archive(){ # name url
         ok "$name moved from $(basename "$dl")/ to the native module folder."
       fi
     fi
-    [[ -f $staged ]] || { err "Could not stage $name in $SCRIPT_DIR."; return 1; }
+    local src="$staged"
+    [[ -f $src ]] || src="$found"   # shared Wires archive: link it, do not re-download
+    [[ -f $src ]] || { err "Could not stage $name in $SCRIPT_DIR."; return 1; }
     if [[ ! -e $target ]]; then
-      ln -s -- "$staged" "$target"
+      ln -s -- "$src" "$target"
     fi
     ok "$name staged for the upstream installer."
     return 0

@@ -1138,7 +1138,7 @@ func (p Picker) ShortcutsHint() string {
 				h = strings.Replace(h, "enter ", "enter/l ", 1)
 			}
 			primary = append(primary, h)
-		} else if isTree && strings.HasSuffix(h, " fold") {
+		} else if isTree && (strings.HasSuffix(h, " fold/unfold") || strings.HasSuffix(h, " fold")) {
 			// The fold gesture is the one thing a tree screen cannot do
 			// without its hint; pin it next to Enter like a primary action.
 			primary = append(primary, h)
@@ -1341,60 +1341,57 @@ func (p Picker) confirm() (Picker, tea.Cmd) {
 	return p, nil
 }
 
-// folderRowUnder is the index of the folder row the cursor is in: the selected
-// row itself when it is a folder, otherwise the nearest folder row above it.
-func folderRowUnder(items []PickerItem, value string) int {
-	target := -1
-	for i, it := range items {
-		if it.Value == value {
-			target = i
-			break
+// closedFolderParent is the walk-up gesture for a folder that is already
+// collapsed: folding it again would do nothing, so go to the category above.
+func (p Picker) closedFolderParent() (string, bool) {
+	v := p.SelectedValue()
+	for _, it := range p.Items() {
+		if it.Value == v && it.Folder && it.Fold == FoldCollapsed {
+			return TreeParentCategory(p.Items(), v)
 		}
 	}
-	if target < 0 {
-		return -1
-	}
-	if items[target].Folder {
-		return target
-	}
-	for i := target - 1; i >= 0; i-- {
-		if items[i].Folder {
-			return i
-		}
-	}
-	return -1
+	return "", false
 }
 
 // toggleFold is `l` on a WithTree picker: flip the folder the cursor is in and
 // let the host rebuild on TreeFoldMsg.
 func (p Picker) toggleFold() (Picker, tea.Cmd) {
-	idx := folderRowUnder(p.Items(), p.SelectedValue())
-	if idx < 0 {
+	if parent, ok := p.closedFolderParent(); ok {
+		return p.SelectValue(parent), nil
+	}
+	folder, focusOnly, ok := TreeFoldIntent(p.Items(), p.SelectedValue())
+	if !ok {
 		return p, nil
 	}
-	folder := p.Items()[idx].Value
 	open := !p.treeOpen[folder]
-	p.treeOpen[folder] = open
-	cursor := p.SelectedValue()
-	if !open {
-		// The children are about to vanish, including the row the cursor is
-		// on. Land on the folder title rather than past the end.
-		cursor = folder
+	if focusOnly {
+		// A leaf only moves the cursor to its folder; the fold state stays.
+		open = p.treeOpen[folder]
 	}
-	return p, func() tea.Msg { return TreeFoldMsg{Folder: folder, Open: open, Cursor: cursor} }
+	p.treeOpen[folder] = open
+	return p, func() tea.Msg { return TreeFoldMsg{Folder: folder, Open: open, Cursor: folder} }
 }
 
 // toggleFoldSort is `l` on a WithFoldState picker: the direction that flips the
 // folder's current fold glyph, sent as the PickerSortMsg the host already
 // handles.
 func (p Picker) toggleFoldSort() (Picker, tea.Cmd) {
-	idx := folderRowUnder(p.Items(), p.SelectedValue())
-	if idx < 0 {
+	if parent, ok := p.closedFolderParent(); ok {
+		return p.SelectValue(parent), nil
+	}
+	folder, focusOnly, ok := TreeFoldIntent(p.Items(), p.SelectedValue())
+	if !ok {
 		return p, nil
 	}
+	if focusOnly {
+		return p.SelectValue(folder), nil
+	}
 	dir := 1
-	if p.Items()[idx].Fold == FoldExpanded {
-		dir = -1
+	for _, it := range p.Items() {
+		if it.Value == folder && it.Fold == FoldExpanded {
+			dir = -1
+			break
+		}
 	}
 	return p, func() tea.Msg { return PickerSortMsg{Dir: dir} }
 }
@@ -1410,14 +1407,20 @@ func (p Picker) toggleFoldSort() (Picker, tea.Cmd) {
 // On a row that belongs to no folder it emits PickerSortMsg exactly as before,
 // which is what keeps a settings screen that cycles a value with ←/→ working.
 func (p Picker) foldKey(dir int) (Picker, tea.Cmd) {
+	if dir < 0 {
+		if parent, ok := p.closedFolderParent(); ok {
+			return p.SelectValue(parent), nil
+		}
+	}
 	if p.treeOpen != nil {
-		if folder, inFolder := ParentFolderFlag(p.Items(), p.SelectedValue()); inFolder {
+		if folder, focusOnly, ok := TreeFoldIntent(p.Items(), p.SelectedValue()); ok {
 			open := dir > 0
+			if focusOnly && dir < 0 {
+				open = p.treeOpen[folder]
+			}
 			p.treeOpen[folder] = open
 			cursor := p.SelectedValue()
-			if !open {
-				// The children are about to vanish, including the row the cursor
-				// is on. Land on the folder title rather than past the end.
+			if !open || focusOnly {
 				cursor = folder
 			}
 			return p, func() tea.Msg {

@@ -13,7 +13,7 @@ func TestGreyedAssetGatedRowShowsShortLabel(t *testing.T) {
 	folders := []FolderRec{{Folder: "apps", Label: "Apps"}}
 	items := []SetupItemRec{{
 		Folder:   "apps",
-		Key:      "ableton-wires",
+		Key:      "ableton-wires-wl",
 		Label:    "ableton - v1.0.0",
 		Info:     "Ableton Live 12 via Wine (shibco/ableton-linux) — needs a Live zip in code/modules/Apps/ableton/wires/",
 		Disabled: true,

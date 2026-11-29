@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	tuikit "mosquitomarchy.local/tui-kit"
 )
 
 // pressArrow sends a REAL arrow key and runs the message it produces.
@@ -61,18 +62,69 @@ func TestLeftOnASubPluginClosesItsFolderOnTheUninstallScreen(t *testing.T) {
 	}
 
 	got := pressArrow(t, *m, tea.KeyLeft)
+	if !got.folderExpanded["vendor:FabFilter"] {
+		t.Fatal("← on a sub-plugin closed instead of focusing its folder")
+	}
+	if v := got.picker.SelectedValue(); v != "vendor:FabFilter" {
+		t.Fatalf("cursor is on %q, want the folder name", v)
+	}
+	// A second ←, now on the folder, closes only that folder.
+	got = pressArrow(t, got, tea.KeyLeft)
 	if got.folderExpanded["vendor:FabFilter"] {
-		t.Fatal("← on a sub-plugin did not close its folder")
+		t.Fatal("← on the folder did not close it")
 	}
 	for _, it := range got.picker.Items() {
 		if it.Value == "vst:vst2:/x/Two.dll" {
 			t.Error("the sub-plugin is still listed under a closed folder")
 		}
 	}
-	// The row the cursor was on is gone, so it has to land on the folder.
 	if v := got.picker.SelectedValue(); v != "vendor:FabFilter" {
 		t.Errorf("cursor is on %q after folding, want the folder we closed", v)
 	}
+}
+
+// A folder that is already closed has nothing left to fold: ← walks up to the
+// containing vendor, exactly like mosquitomarchy's nested folders.
+func TestLeftOnClosedSubgroupGoesToVendor(t *testing.T) {
+	m := &model{
+		nav: []screen{scrUninstallPick}, w: 100, h: 40,
+		uninstallCache: []Item{
+			{Kind: "folder", Value: "vendor:FabFilter", Display: "FabFilter"},
+			{Kind: "plugin", Value: "vst:/x/One", Display: "One", Parent: "vendor:FabFilter", Group: "One"},
+			{Kind: "plugin", Value: "vst:/x/Two", Display: "Two", Parent: "vendor:FabFilter", Group: "Two"},
+		},
+		uninstallChecked: map[string]bool{},
+		folderExpanded:   map[string]bool{"vendor:FabFilter": true}, // vendor open, lines closed
+	}
+	m.rebuildUninstallPicker()
+	line := "vendor:FabFilter\x00One"
+	found := false
+	for _, it := range m.picker.Items() {
+		if it.Value == line {
+			m.picker = m.picker.SelectIndex(indexOfItem(m.picker.Items(), line))
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("closed product line not visible")
+	}
+	got := pressArrow(t, *m, tea.KeyLeft)
+	if got.folderExpanded[line] {
+		t.Fatal("← on a closed line must not open it")
+	}
+	if v := got.picker.SelectedValue(); v != "vendor:FabFilter" {
+		t.Errorf("cursor is on %q, want the vendor", v)
+	}
+}
+
+func indexOfItem(items []tuikit.PickerItem, value string) int {
+	for i, it := range items {
+		if it.Value == value {
+			return i
+		}
+	}
+	return -1
 }
 
 // And the same gesture must work on every folder screen, including the two the
@@ -125,8 +177,15 @@ func TestLeftOnAChildFoldsOnEveryFolderScreen(t *testing.T) {
 				t.Skipf("this screen does not nest %q under a folder row", c.child)
 			}
 			got := pressArrow(t, *m, tea.KeyLeft)
+			if !got.folderExpanded[c.folder] {
+				t.Errorf("← on a child closed %q instead of focusing it", c.folder)
+			}
+			if v := got.picker.SelectedValue(); v != c.folder {
+				t.Errorf("cursor is on %q, want %q", v, c.folder)
+			}
+			got = pressArrow(t, got, tea.KeyLeft)
 			if got.folderExpanded[c.folder] {
-				t.Errorf("← on a child did not close %q", c.folder)
+				t.Errorf("← on %q did not close it", c.folder)
 			}
 		})
 	}

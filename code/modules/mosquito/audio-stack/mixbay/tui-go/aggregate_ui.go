@@ -278,8 +278,17 @@ func aggregateGroupKey(n patchbay.Node) string {
 			return spec.ID
 		}
 	}
+	// ALSA can expose several cards with the SAME card name (the Radeon HDMI
+	// card and the ALC257 analog card are both "HD-Audio Generic"). The card
+	// index keeps them apart instead of merging HDMI into the analog block.
 	if n.CardName != "" {
+		if n.Card != "" {
+			return n.CardName + ":" + n.Card
+		}
 		return n.CardName
+	}
+	if n.Card != "" {
+		return n.Card
 	}
 	return n.Name
 }
@@ -320,10 +329,38 @@ func (m model) aggregateGroups() []aggregateGroup {
 	for _, g := range groups {
 		// The most common nickname wins: the raw EVO node says "EVO8", its
 		// six split nodes say "EVO 8", and the card is shown once as "EVO 8".
-		best, bestN := g.key, -1
+		bestN := 0
+		for _, n := range g.votes {
+			if n > bestN {
+				bestN = n
+			}
+		}
+		var tied []string
 		for label, n := range g.votes {
-			if n > bestN || (n == bestN && len(label) > len(best)) {
-				best, bestN = label, n
+			if n == bestN {
+				tied = append(tied, label)
+			}
+		}
+		sort.Strings(tied)
+		best := g.key
+		if len(tied) > 0 {
+			best = tied[0]
+		}
+		if len(tied) > 1 {
+			// HDMI 0 / HDMI 1 / HDMI 2 tie: show the shared family name.
+			first := strings.Fields(best)
+			common := len(first) > 0
+			if common {
+				for _, l := range tied[1:] {
+					f := strings.Fields(l)
+					if len(f) == 0 || f[0] != first[0] {
+						common = false
+						break
+					}
+				}
+			}
+			if common {
+				best = first[0]
 			}
 		}
 		g.label = best

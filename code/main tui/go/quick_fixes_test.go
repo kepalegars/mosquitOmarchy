@@ -57,11 +57,18 @@ func TestQuickFixesLFoldsInsteadOfApplying(t *testing.T) {
 	if cmd != nil {
 		next, _ = next.update(cmd())
 	}
-	if next.quickFixesOpen["Windows & input"] {
-		t.Fatal("l did not collapse the quick-fix category")
+	if !next.quickFixesOpen["Windows & input"] {
+		t.Fatal("l on a fix row collapsed instead of focusing its category")
 	}
 	if next.pendingAction != "" {
 		t.Fatalf("l applied a fix instead of folding: action=%q", next.pendingAction)
+	}
+	next, cmd = next.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	if cmd != nil {
+		next, _ = next.update(cmd())
+	}
+	if next.quickFixesOpen["Windows & input"] {
+		t.Fatal("l on the category title did not collapse it")
 	}
 }
 

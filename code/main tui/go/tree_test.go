@@ -366,23 +366,28 @@ func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	}
 	m.setupPicker = m.setupPicker.SelectIndex(idx)
 
-	// ← from inside the category.
+	// First ← from a module only walks the cursor up to its category.
 	m2, _ := m.update(tuikit.PickerSortMsg{Dir: -1})
-	if m2.folderOpen["apps"] {
-		t.Fatal("← from a module did not fold its category")
+	if !m2.folderOpen["apps"] {
+		t.Fatal("← from a module closed its category instead of focusing it")
+	}
+	if got := m2.setupPicker.SelectedValue(); got != folderValue("apps") {
+		t.Fatalf("cursor is on %q after ←, want the category name (%q)", got, folderValue("apps"))
 	}
 	// The other category is untouched.
 	if !m2.folderOpen["mosquito"] {
-		t.Fatal("← folded an unrelated category too")
+		t.Fatal("← folded an unrelated category")
 	}
-	// The row we were on no longer exists, so the cursor has to land somewhere
-	// real — the category we just closed.
-	if got := m2.setupPicker.SelectedValue(); got != folderValue("apps") {
-		t.Fatalf("cursor is on %q after folding, want the category we closed (%q)", got, folderValue("apps"))
+	// A second ←, now on the category, closes only that one.
+	m3, _ := m2.update(tuikit.PickerSortMsg{Dir: -1})
+	if m3.folderOpen["apps"] {
+		t.Fatal("← from the category title did not close it")
 	}
-	// And → re-opens it from there.
-	m3, _ := m2.update(tuikit.PickerSortMsg{Dir: 1})
-	if !m3.folderOpen["apps"] {
+	if !m3.folderOpen["mosquito"] {
+		t.Fatal("closing apps also closed another category")
+	}
+	m4, _ := m3.update(tuikit.PickerSortMsg{Dir: 1})
+	if !m4.folderOpen["apps"] {
 		t.Fatal("→ from the category title did not re-open it")
 	}
 }
@@ -412,14 +417,18 @@ func TestStatusLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	m.statusPicker = m.statusPicker.SelectIndex(idx)
 
 	m2, _ := m.update(tea.KeyMsg{Type: tea.KeyLeft})
-	if m2.statusOpen["apps"] {
-		t.Fatal("← from a status module did not fold its category")
-	}
-	if !m2.statusOpen["tuis"] {
-		t.Fatal("← folded an unrelated status category too")
+	if !m2.statusOpen["apps"] {
+		t.Fatal("← from a status module folded instead of focusing its category")
 	}
 	if got := m2.statusPicker.SelectedValue(); got != "status-cat:apps" {
-		t.Fatalf("cursor is on %q after folding, want status-cat:apps", got)
+		t.Fatalf("cursor is on %q after ←, want status-cat:apps", got)
+	}
+	m3, _ := m2.update(tea.KeyMsg{Type: tea.KeyLeft})
+	if m3.statusOpen["apps"] {
+		t.Fatal("← from the status category title did not close it")
+	}
+	if !m3.statusOpen["tuis"] {
+		t.Fatal("← folded an unrelated status category too")
 	}
 }
 
@@ -1456,13 +1465,13 @@ func TestAudioStackFolderLooksFlatAndStaysNested(t *testing.T) {
 	var folderRow, childRow, parentRow bool
 	for _, it := range m.setupPicker.items {
 		if it.Value == folderValue("audio-stack") {
-			folderRow = it.Parent == "mosquito" && strings.Contains(it.Display, "    └─ □ audio-stack")
+			folderRow = it.Parent == "mosquito" && strings.Contains(it.Display, "    ├─ □ audio-stack")
 		}
 		if it.Value == setupValue("audio-stack", "mixbay") {
 			childRow = it.Parent == "mosquito" && strings.Contains(it.Display, "        ├─ ○ mixbay")
 		}
 		if it.Value == setupValue("mosquito", "jamjamjam") {
-			parentRow = strings.Contains(it.Display, "    ├─ ○ jamjamjam")
+			parentRow = strings.Contains(it.Display, "    └─ ○ jamjamjam")
 		}
 	}
 	if !folderRow {
@@ -1612,11 +1621,11 @@ func TestBackupThemesNestedBranches(t *testing.T) {
 			defaultsChild = r.Display
 		}
 	}
-	if !strings.Contains(userRow, "├─ □ user") {
-		t.Fatalf("user should be the non-last child: %q", userRow)
+	if !strings.Contains(defaultsRow, "├─ □ defaults") {
+		t.Fatalf("defaults should come first alphabetically: %q", defaultsRow)
 	}
-	if !strings.Contains(defaultsRow, "└─ □ defaults") {
-		t.Fatalf("defaults should be the last child: %q", defaultsRow)
+	if !strings.Contains(userRow, "└─ □ user") {
+		t.Fatalf("user should be the last child: %q", userRow)
 	}
 	if strings.Contains(defaultsChild, "│") {
 		t.Fatalf("defaults children must stop at the corner: %q", defaultsChild)
@@ -1739,11 +1748,11 @@ func TestNativePatchPromptExplainsTheFlow(t *testing.T) {
 // Patch flag, and p with nothing to patch does nothing at all (no toast).
 func TestPatchHintOnlyWhenScriptExists(t *testing.T) {
 	m := flatSetup()
-	it := SetupItemRec{Folder: "apps", Key: "ableton-wires", Label: "Ableton Live — v1", Patch: true}
+	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true}
 	m.setupItems = append(m.setupItems, it)
-	m.setupByValue[setupValue("apps", "ableton-wires")] = it
+	m.setupByValue[setupValue("apps", "ableton-wires-wl")] = it
 	m.setupPicker = m.rebuildSetup()
-	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires"))
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires-wl"))
 
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "p patch") {
 		t.Fatalf("Setup legend does not advertise the p key on a patchable row:\n%s", view)
@@ -1760,11 +1769,11 @@ func TestPatchHintOnlyWhenScriptExists(t *testing.T) {
 // the hidden p that still applies the R2R patch.
 func TestMoveWineUsesUppercaseP(t *testing.T) {
 	m := flatSetup()
-	it := SetupItemRec{Folder: "apps", Key: "ableton-wires", Label: "Ableton Live — v1", Patch: true, MovePatch: true}
+	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true, MovePatch: true}
 	m.setupItems = append(m.setupItems, it)
-	m.setupByValue[setupValue("apps", "ableton-wires")] = it
+	m.setupByValue[setupValue("apps", "ableton-wires-wl")] = it
 	m.setupPicker = m.rebuildSetup()
-	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires"))
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires-wl"))
 
 	view := ansi.Strip(m.View())
 	if !strings.Contains(view, "p patch") || !strings.Contains(view, "P Move patch") {
@@ -1784,9 +1793,9 @@ func TestMoveWineUsesUppercaseP(t *testing.T) {
 	u := flatSetup()
 	u.treeMode = "uninstall"
 	u.setupItems = append(u.setupItems, it)
-	u.setupByValue[setupValue("apps", "ableton-wires")] = it
+	u.setupByValue[setupValue("apps", "ableton-wires-wl")] = it
 	u.setupPicker = u.rebuildSetup()
-	u.setupPicker = u.setupPicker.SelectValue(setupValue("apps", "ableton-wires"))
+	u.setupPicker = u.setupPicker.SelectValue(setupValue("apps", "ableton-wires-wl"))
 	if view := ansi.Strip(u.View()); !strings.Contains(view, "P restore Move") {
 		t.Fatalf("Uninstall legend does not advertise the Move restore:\n%s", view)
 	}
@@ -1826,19 +1835,23 @@ func TestVimLFoldsATreeWithoutActing(t *testing.T) {
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
 
 	m = pressKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
-	if m.folderOpen["apps"] {
-		t.Fatal("l did not collapse the folder under the cursor")
+	if !m.folderOpen["apps"] {
+		t.Fatal("l on a module collapsed instead of focusing its folder")
 	}
 	if len(m.selected) != 0 || m.pendingAction != "" {
 		t.Fatalf("l acted on a tree row: selected=%v action=%q", m.selected, m.pendingAction)
 	}
 	if m.setupPicker.SelectedValue() != folderValue("apps") {
-		t.Fatalf("cursor did not land on the closed folder: %q", m.setupPicker.SelectedValue())
+		t.Fatalf("cursor did not land on the folder: %q", m.setupPicker.SelectedValue())
 	}
 
 	m = pressKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	if m.folderOpen["apps"] {
+		t.Fatal("l on the folder did not collapse it")
+	}
+	m = pressKey(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
 	if !m.folderOpen["apps"] {
-		t.Fatal("a second l did not re-open the folder")
+		t.Fatal("a third l did not re-open the folder")
 	}
 }
 
@@ -1846,11 +1859,11 @@ func TestVimLFoldsATreeWithoutActing(t *testing.T) {
 // patch) is still advertised.
 func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 	m := flatSetup()
-	it := SetupItemRec{Folder: "apps", Key: "ableton-wires", Label: "Ableton Live — v1", Patch: true}
+	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true}
 	m.setupItems = append(m.setupItems, it)
-	m.setupByValue[setupValue("apps", "ableton-wires")] = it
+	m.setupByValue[setupValue("apps", "ableton-wires-wl")] = it
 	m.setupPicker = m.rebuildSetup()
-	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires"))
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "ableton-wires-wl"))
 
 	view := ansi.Strip(m.View())
 	if strings.Contains(view, "P Move patch") || !strings.Contains(view, "p patch") {
@@ -1862,10 +1875,10 @@ func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 	}
 }
 
-// ← closes the outermost category from anywhere inside it, nested folders
-// included. The gesture reads FolderRec.Parent, so it applies to any category
-// that gains a subfolder, not only Themes.
-func TestSetupFoldFromNestedRowClosesOuterFolder(t *testing.T) {
+// ← obeys ONE rule in nested trees too: a folder folds itself, a row inside a
+// folder only moves the cursor to that folder. It never closes the outer
+// category from a nested row, and closing a subfolder leaves its parent open.
+func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 	for _, tc := range []struct{ top, inner, leaf string }{
 		{"themes", "user", "achraf67"},
 		{"mosquito", "audio-stack", "apm"},
@@ -1886,32 +1899,96 @@ func TestSetupFoldFromNestedRowClosesOuterFolder(t *testing.T) {
 			m.folderOpen[tc.inner] = true
 			m.setupPicker = m.rebuildSetup()
 
-			foldFrom := func(value string) {
-				idx := -1
-				for i, it := range m.setupPicker.items {
+			selectRow := func(value string) {
+				t.Helper()
+				visible := false
+				for _, it := range m.setupPicker.items {
 					if it.Value == value {
-						idx = i
+						visible = true
+						break
 					}
 				}
-				if idx < 0 {
+				if !visible {
 					t.Fatalf("row %q not visible", value)
 				}
-				m.setupPicker = m.setupPicker.SelectIndex(idx)
-				m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
-				if m.folderOpen[tc.top] {
-					t.Fatalf("← from %q left %q open", value, tc.top)
-				}
-				if got := m.setupPicker.SelectedValue(); got != folderValue(tc.top) {
-					t.Fatalf("cursor after fold = %q, want %q", got, folderValue(tc.top))
-				}
-				m.folderOpen[tc.top] = true
-				m.folderOpen[tc.inner] = true
-				m.setupPicker = m.rebuildSetup()
+				m.setupPicker = m.setupPicker.SelectValue(value)
 			}
 
-			foldFrom(setupValue(tc.inner, tc.leaf)) // a row inside the subfolder
-			foldFrom(folderValue(tc.inner))         // the subfolder's own header
+			// From a row inside the subfolder: focus its folder, fold nothing.
+			selectRow(setupValue(tc.inner, tc.leaf))
+			m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+			if !m.folderOpen[tc.top] || !m.folderOpen[tc.inner] {
+				t.Fatal("← from a nested row closed a folder")
+			}
+			if got := m.setupPicker.SelectedValue(); got != folderValue(tc.inner) {
+				t.Fatalf("cursor after ← = %q, want %q", got, folderValue(tc.inner))
+			}
+
+			// On the subfolder's own header: close only that subfolder.
+			selectRow(folderValue(tc.inner))
+			m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+			if m.folderOpen[tc.inner] {
+				t.Fatalf("← from %q did not close it", tc.inner)
+			}
+			if !m.folderOpen[tc.top] {
+				t.Fatalf("closing %q also closed its parent %q", tc.inner, tc.top)
+			}
+			if got := m.setupPicker.SelectedValue(); got != folderValue(tc.inner) {
+				t.Fatalf("cursor after fold = %q, want %q", got, folderValue(tc.inner))
+			}
+
+			// And on the outer category: close it without touching children.
+			m.folderOpen[tc.inner] = true
+			m.setupPicker = m.rebuildSetup()
+			selectRow(folderValue(tc.top))
+			m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+			if m.folderOpen[tc.top] {
+				t.Fatalf("← from %q did not close it", tc.top)
+			}
+			if !m.folderOpen[tc.inner] {
+				t.Fatalf("closing %q also closed its subfolder %q", tc.top, tc.inner)
+			}
 		})
+	}
+}
+
+// A module directly in a category goes to that CATEGORY, not to a sibling
+// subfolder that happens to sit just above it in alphabetical order.
+func TestSetupLeftFromDirectLeafSkipsSiblingSubfolder(t *testing.T) {
+	m := initialModel()
+	m.nav = []screen{scrMain, scrSetup}
+	m.w, m.h = 100, 34
+	m.setupFolders = []FolderRec{
+		{Folder: "apps", Label: "apps"},
+		{Folder: "ableton", Label: "ableton", Parent: "apps"},
+	}
+	m.setupItems = []SetupItemRec{
+		{Folder: "apps", Key: "bitwig", Label: "bitwig"},
+		{Folder: "apps", Key: "flea", Label: "flea"},
+		{Folder: "ableton", Key: "wires", Label: "wires"},
+	}
+	for _, it := range m.setupItems {
+		m.setupByValue[setupValue(it.Folder, it.Key)] = it
+	}
+	m.folderOpen["apps"] = true
+	m.folderOpen["ableton"] = true
+	m.setupPicker = m.rebuildSetup()
+
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "bitwig"))
+	m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+	if !m.folderOpen["apps"] || !m.folderOpen["ableton"] {
+		t.Fatal("← from a direct leaf changed fold state")
+	}
+	if got := m.setupPicker.SelectedValue(); got != folderValue("apps") {
+		t.Fatalf("cursor is on %q, want the category %q", got, folderValue("apps"))
+	}
+
+	m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
+	if m.folderOpen["apps"] {
+		t.Fatal("← from the category did not close it")
+	}
+	if !m.folderOpen["ableton"] {
+		t.Fatal("closing the category also closed its subfolder")
 	}
 }
 

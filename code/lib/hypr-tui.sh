@@ -56,7 +56,11 @@ mq_tui_width(){
     [[ -n $v && $v != null ]] && scale=$v
   fi
   awk -v c="$cols" -v pt="$pt" -v pad="$padx" -v dpi="$dpi" -v s="$scale" 'BEGIN {
-    cell = pt * dpi * s / 72 * 0.6 / s   # physical px at the screen DPI, back to logical
+    # foot with dpi-aware=no (the default) scales the font and ROUNDS the cell
+    # to whole physical pixels. Rounding after the scale is applied, then
+    # converting back to logical px, is what keeps the wordmark at 123 columns
+    # on a 1.6 monitor; canceling s here made every scale get the same 920px.
+    cell = int(pt * dpi / 72 * 0.6 * s + 0.5) / s
     w = (c + 2) * cell + 2 * pad         # grid + one margin column each side + pad
     printf "%d", int((w + 9) / 10) * 10
   }'

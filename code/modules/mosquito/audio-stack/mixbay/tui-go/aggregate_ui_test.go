@@ -182,6 +182,27 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	}
 }
 
+func TestAggregateGroupingSeparatesHdmiFromAnalog(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "alsa_output.pci-0000_64_00.1.pro-output-3", Class: "Audio/Sink", Nick: "HDMI 0", CardName: "HD-Audio Generic", Card: "0"},
+		{Name: "alsa_output.pci-0000_64_00.1.pro-output-7", Class: "Audio/Sink", Nick: "HDMI 1", CardName: "HD-Audio Generic", Card: "0"},
+		{Name: "alsa_output.pci-0000_64_00.6.pro-output-0", Class: "Audio/Sink", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+		{Name: "alsa_input.pci-0000_64_00.6.pro-input-0", Class: "Audio/Source", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+	}}
+	groups := m.aggregateGroups()
+	if len(groups) != 2 {
+		t.Fatalf("HDMI and ALC257 must be two cards, got %+v", groups)
+	}
+	labels := map[string]bool{}
+	for _, g := range groups {
+		labels[g.label] = true
+	}
+	if !labels["HDMI"] || !labels["ALC257 Analog"] {
+		t.Fatalf("unexpected group labels: %v", labels)
+	}
+}
+
 func TestAggregateSplitToggleRemembersSelection(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{

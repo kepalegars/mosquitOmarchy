@@ -2,6 +2,7 @@ package tuikit
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -127,6 +128,106 @@ func TreeParentOf(items []PickerItem, value string) (folder string, ok bool) {
 		return "", false
 	}
 	return owner, true
+}
+
+// TreeFoldIntent is the ONE collapse rule shared by every mosquito TUI.
+//
+//   - The cursor is on a folder row: that folder is the target and it IS
+//     collapsed. Its own child folders keep their open state.
+//   - The cursor is on a leaf: nothing is collapsed. The containing folder is
+//     returned so the host can move the cursor to its name in one step.
+//
+// Prefix-agnostic on purpose: it reads PickerItem.Folder, so cat:/item:,
+// status-cat:/status: and APM's opaque values all behave identically.
+func TreeFoldIntent(items []PickerItem, value string) (folder string, focusOnly bool, ok bool) {
+	target := -1
+	for i, it := range items {
+		if it.Value == value {
+			target = i
+			break
+		}
+	}
+	if target < 0 || items[target].Value == "back" {
+		return "", false, false
+	}
+	if items[target].Folder {
+		return value, false, true
+	}
+	// A leaf encoded as item:<folder>:<key> carries its real owner. With
+	// subfolders interleaved alphabetically, the nearest folder row above can
+	// be a SIBLING subfolder: use the encoded owner instead so ← lands on the
+	// whole category the module belongs to.
+	prefix, id, isTree := TreeSplit(value)
+	if isTree && prefix == TreeItemPrefix {
+		ownerID := id
+		if i := strings.IndexByte(id, ':'); i >= 0 {
+			ownerID = id[:i]
+		}
+		owner := TreeValue(TreeFolderPrefix, ownerID)
+		for _, it := range items {
+			if it.Value == owner && it.Folder {
+				return owner, true, true
+			}
+		}
+	}
+	// Hosts with opaque values can stamp Parent on a loose leaf to name its
+	// real owner (APM does this for plugins directly under a vendor folder).
+	if owner := items[target].Parent; owner != "" {
+		for _, it := range items {
+			if it.Value == owner && it.Folder {
+				return owner, true, true
+			}
+		}
+	}
+	// Status (status:<id>) and nested APM plugins have no encoded owner and no
+	// stamped parent; their nearest folder row is the semantic parent.
+	for i := target - 1; i >= 0; i-- {
+		if items[i].Folder {
+			return items[i].Value, true, true
+		}
+	}
+	return "", false, false
+}
+
+// TreeParentCategory reports the folder row above a given row. Used when a
+// collapse gesture lands on a folder that is already closed: there is nothing
+// left to fold there, so the cursor walks up to the containing category.
+func TreeParentCategory(items []PickerItem, value string) (string, bool) {
+	target := -1
+	for i, it := range items {
+		if it.Value == value {
+			target = i
+			break
+		}
+	}
+	if target < 0 {
+		return "", false
+	}
+	for i := target - 1; i >= 0; i-- {
+		if items[i].Folder {
+			return items[i].Value, true
+		}
+	}
+	return "", false
+}
+
+// TreeBlock is one rendered child of a folder: either a leaf row or a nested
+// folder together with its own rows.
+type TreeBlock struct {
+	Label string
+	Rows  []PickerItem
+	Data  any // host payload (item or child folder), used after sorting
+}
+
+// MergeTreeBlocks interleaves nested folders with leaf rows in one
+// case-folded alphabetical order. A subfolder is never parked after all the
+// modules of its parent.
+func MergeTreeBlocks(blocks []TreeBlock) []TreeBlock {
+	out := append([]TreeBlock(nil), blocks...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label)
+	})
+	return out
 }
 
 // ParentFolderOf is the same question as TreeParentOf for hosts whose rows do

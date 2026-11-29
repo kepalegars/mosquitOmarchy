@@ -39,30 +39,114 @@ func fold(t *testing.T, p Picker, keyStr string) (TreeFoldMsg, bool) {
 	return msg, ok
 }
 
-// The gesture the user asked for: ← on a CHILD closes the folder the cursor is
-// in. Before this, a host that only looked at the selected row found no folder
-// on a plugin row and left the vendor open.
-func TestLeftOnAChildFoldsTheFolderItIsIn(t *testing.T) {
+// ← on a CHILD only walks the cursor up to its folder's name. The folder
+// itself stays open; the next ←, now on the folder, is what closes it.
+func TestLeftOnAChildFocusesItsFolderWithoutFolding(t *testing.T) {
 	open := map[string]bool{"cat:FabFilter": true}
 	p := treePicker(open, "item:Two")
 
 	msg, ok := fold(t, p, "left")
 	if !ok {
-		t.Fatal("← on a child did not produce a fold")
+		t.Fatal("← on a child did not produce a fold message")
 	}
 	if msg.Folder != "cat:FabFilter" {
-		t.Errorf("← on a child of FabFilter folded %q", msg.Folder)
+		t.Errorf("← on a child of FabFilter targeted %q", msg.Folder)
 	}
-	if msg.Open {
-		t.Error("← opened the folder instead of closing it")
+	if !msg.Open || !open["cat:FabFilter"] {
+		t.Error("← on a child must not close its folder")
 	}
-	if !open["cat:FabFilter"] == false {
-		t.Error("the shared map was not flipped")
-	}
-	// The cursor was on a child that just disappeared, so it has to land on
-	// the folder — not on a now-nonexistent row.
 	if msg.Cursor != "cat:FabFilter" {
-		t.Errorf("the cursor would land on %q, a row that no longer exists", msg.Cursor)
+		t.Errorf("cursor should land on the folder, got %q", msg.Cursor)
+	}
+}
+
+// ← on a folder row closes THAT folder only, never its parent or its children.
+func TestLeftOnAFolderClosesOnlyThatFolder(t *testing.T) {
+	open := map[string]bool{"cat:FabFilter": true, "cat:Serum": true}
+	p := NewPicker("", []PickerItem{
+		{Value: "cat:FabFilter", Display: "FabFilter", Folder: true, Fold: FoldExpanded},
+		{Value: "item:Two", Display: "Two"},
+		{Value: "cat:Serum", Display: "Serum", Folder: true, Fold: FoldExpanded},
+		{Value: "item:One", Display: "One"},
+	}).WithTree(open)
+	p = p.SelectValue("item:One")
+
+	msg, ok := fold(t, p.SelectValue("cat:Serum"), "left")
+	if !ok {
+		t.Fatal("← on a folder did not produce a fold")
+	}
+	if msg.Open || open["cat:Serum"] {
+		t.Error("← on a folder must close it")
+	}
+	if !open["cat:FabFilter"] {
+		t.Error("closing a folder must not close its siblings")
+	}
+	if msg.Cursor != "cat:Serum" {
+		t.Errorf("cursor should stay on the folder, got %q", msg.Cursor)
+	}
+}
+
+// An item directly in a category must fold/focus THAT category, even when an
+// alphabetically interleaved subfolder row sits immediately above it. The
+// item:<folder>:<key> value carries the real owner.
+func TestLeftOnLeafUsesItsEncodedOwner(t *testing.T) {
+	open := map[string]bool{"cat:apps": true, "cat:ableton": true}
+	p := NewPicker("", []PickerItem{
+		{Value: "cat:apps", Display: "Apps", Folder: true, Fold: FoldExpanded},
+		{Value: "cat:ableton", Display: "ableton", Folder: true, Fold: FoldExpanded, Flat: true},
+		{Value: "item:apps:bitwig", Display: "bitwig"},
+		{Value: "item:ableton:wires", Display: "wires"},
+	}).WithTree(open).SelectValue("item:apps:bitwig")
+
+	msg, ok := fold(t, p, "left")
+	if !ok {
+		t.Fatal("← on a leaf produced no fold message")
+	}
+	if msg.Folder != "cat:apps" {
+		t.Errorf("← targeted %q, want the leaf's own category cat:apps", msg.Folder)
+	}
+	if !msg.Open || msg.Cursor != "cat:apps" {
+		t.Errorf("← should only focus the owner: open=%v cursor=%q", msg.Open, msg.Cursor)
+	}
+}
+
+// Hosts with opaque values (APM plugins) stamp Parent on loose leaves so they
+// still resolve to their real folder, not a sibling subgroup row above them.
+func TestLeftOnOpaqueLeafUsesStampedParent(t *testing.T) {
+	open := map[string]bool{"vendor:X": true, "group:Y": true}
+	p := NewPicker("", []PickerItem{
+		{Value: "vendor:X", Display: "X", Folder: true, Fold: FoldExpanded},
+		{Value: "group:Y", Display: "Y", Folder: true, Fold: FoldExpanded},
+		{Value: "vst:/x/Loose", Display: "Loose", Parent: "vendor:X"},
+	}).WithTree(open).SelectValue("vst:/x/Loose")
+
+	msg, ok := fold(t, p, "left")
+	if !ok {
+		t.Fatal("← on an opaque leaf produced no fold message")
+	}
+	if msg.Folder != "vendor:X" {
+		t.Errorf("← targeted %q, want the stamped parent vendor:X", msg.Folder)
+	}
+	if !msg.Open || msg.Cursor != "vendor:X" {
+		t.Errorf("← should only focus the parent: open=%v cursor=%q", msg.Open, msg.Cursor)
+	}
+}
+
+// A left gesture on a folder that is already closed has nothing to fold: walk
+// up to the containing category instead.
+func TestLeftOnClosedFolderGoesToParent(t *testing.T) {
+	open := map[string]bool{"cat:apps": true}
+	p := NewPicker("", []PickerItem{
+		{Value: "cat:apps", Display: "apps", Folder: true, Fold: FoldExpanded},
+		{Value: "cat:ableton", Display: "ableton", Folder: true, Fold: FoldCollapsed},
+	}).WithTree(open).SelectValue("cat:ableton")
+
+	p, cmd := p.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	if cmd != nil {
+		t.Fatal("a closed folder must not emit a fold message")
+	}
+	if got := p.SelectedValue(); got != "cat:apps" {
+		t.Errorf("cursor is on %q, want the parent category cat:apps", got)
 	}
 }
 

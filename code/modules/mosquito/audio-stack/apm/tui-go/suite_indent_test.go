@@ -45,6 +45,28 @@ func TestSuiteLinePluginsAlignUnderTheLine(t *testing.T) {
 	}
 }
 
+// A product line's square sits at the child column, not in the badge column
+// shared with its vendor — the same nested-folder shape as mosquitomarchy.
+func TestSubfolderSquareIsIndentedPastItsVendor(t *testing.T) {
+	tree := uninstallTree(suiteItems())
+	rows := treeItemsToPicker(tree, map[string]bool{}, map[string]bool{"vendor:iZotope": true})
+	vendor, line := -1, -1
+	for _, r := range rows {
+		switch {
+		case strings.TrimSpace(r.Display) == "iZotope":
+			vendor = leading(r.Display)
+		case strings.Contains(r.Display, "├─ □ ") && strings.HasSuffix(strings.TrimSpace(r.Display), "Neutron 5"):
+			line = leading(r.Display)
+		}
+	}
+	if vendor < 0 || line < 0 {
+		t.Fatalf("rows missing (vendor=%d line=%d): %v", vendor, line, rows)
+	}
+	if line <= vendor+2 {
+		t.Errorf("subfolder square at %d is not indented past its vendor at %d", line, vendor)
+	}
+}
+
 // Enter on a folder row must resolve to the plugins inside it.
 //
 // uninstall-batch only understands vst:/win:/native: tokens, so a folder's
@@ -88,9 +110,9 @@ func leading(s string) int {
 
 // A suite's product lines come FIRST, then the plugins that belong to no line.
 //
-// The lines rendered below the loose plugins, so the parts of the suite appeared
-// after things that are not part of it — bottom-up.
-func TestSuiteLinesComeBeforeUngroupedPlugins(t *testing.T) {
+// Product lines and loose plugins now share one alphabetical order, like every
+// other mosquito tree: Loose Tool comes before Neutron 5 and RX 11.
+func TestSuiteLinesShareAlphabeticalOrderWithUngroupedPlugins(t *testing.T) {
 	items := []Item{
 		{Display: "Loose Tool", Value: "vst:vst3:/x/Loose Tool", Kind: "plugin",
 			Parent: "vendor:iZotope", Formats: "vst3"},
@@ -119,7 +141,7 @@ func TestSuiteLinesComeBeforeUngroupedPlugins(t *testing.T) {
 	if loose < 0 || firstLine < 0 {
 		t.Fatalf("missing rows (loose=%d firstLine=%d)\n%v", loose, firstLine, rows)
 	}
-	if firstLine > loose {
-		t.Errorf("a product line is at row %d and the ungrouped plugin at %d: the lines must come first", firstLine, loose)
+	if firstLine < loose {
+		t.Errorf("a product line is at row %d and the ungrouped plugin at %d: children must share one alphabetical order", firstLine, loose)
 	}
 }
