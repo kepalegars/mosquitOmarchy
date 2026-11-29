@@ -104,6 +104,19 @@ func TestSuiteLinesOnlyShowWhenTheVendorIsOpen(t *testing.T) {
 	}
 }
 
+// A suite line's value is not a backend Item, so isFolderRow alone cannot see
+// it. Tab was toggling a phantom key instead of the whole subfolder.
+func TestSuiteLineIsASelectableFolder(t *testing.T) {
+	items := suiteItems()
+	line := "vendor:iZotope\x00RX 11"
+	if isFolderRow(items, line) {
+		t.Fatal("a suite line is not a backend folder row")
+	}
+	if !isSelectableFolder(items, line) {
+		t.Fatal("Tab on a suite line was not recognised as a folder toggle")
+	}
+}
+
 // Tab on a product line must select that line's plugins.
 //
 // The line's folder value is "<vendor>\x00<line>", which no plugin's Parent

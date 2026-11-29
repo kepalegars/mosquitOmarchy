@@ -2,6 +2,7 @@ package tuikit
 
 import (
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -56,10 +57,24 @@ func TestFastDoubleTapTogglesTwice(t *testing.T) {
 	}
 }
 
-// A held Tab (the repeat stream) is: two toggles then the lock. The row
-// cannot flip-flop forever — the bug the user saw as "Tab acting like the
-// key was stuck down".
-func TestHeldTabLocksAfterTwoToggles(t *testing.T) {
+// Once the pacing interval has passed, another Tab toggles again — the key
+// never reaches a state where it stops working.
+func TestHeldTabTogglesAgainAfterThePacingInterval(t *testing.T) {
+	p := tabPicker()
+	p, msgs := tabMsgs(p, "tab", "tab", "tab")
+	if got := tabToggles(msgs); got != 2 {
+		t.Fatalf("burst gave %d toggles, want 2", got)
+	}
+	time.Sleep(tabRepeatInterval + 20*time.Millisecond)
+	_, more := tabMsgs(p, "tab")
+	if got := tabToggles(more); got != 1 {
+		t.Fatalf("Tab after the interval gave %d toggles, want 1", got)
+	}
+}
+
+// A burst of Tab presses inside one repeat window toggles twice immediately;
+// the rest are paced, not locked. Holding the key never freezes the action.
+func TestHeldTabKeepsTogglingWithoutLocking(t *testing.T) {
 	p := tabPicker()
 	_, msgs := tabMsgs(p, "tab", "tab", "tab", "tab", "tab")
 	if got := tabToggles(msgs); got != 2 {
@@ -67,11 +82,9 @@ func TestHeldTabLocksAfterTwoToggles(t *testing.T) {
 	}
 }
 
-// The lock must outlive the host's repaint: the host rebuilds the Picker
-// between every repeat. Drive that exact cycle and the row still toggles
-// twice then goes quiet, instead of restarting the count on each rebuild
-// (the real-world flip-flop).
-func TestHeldTabSurvivesRepaintRebuild(t *testing.T) {
+// The pacing must outlive the host's repaint: the host rebuilds the Picker
+// between every toggle, so a per-Picker guard would restart on each rebuild.
+func TestHeldTabPacingSurvivesRepaintRebuild(t *testing.T) {
 	p := tabPicker()
 	toggles := 0
 	var cmd tea.Cmd

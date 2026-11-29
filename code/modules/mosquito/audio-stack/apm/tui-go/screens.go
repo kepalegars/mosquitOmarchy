@@ -434,6 +434,13 @@ func isFolderRow(items []Item, value string) bool {
 	return false
 }
 
+// isSelectableFolder also knows the suite-line rows built by vendorNode:
+// their "<vendor>\x00<line>" value is not a backend Item, so isFolderRow
+// alone made Tab on a product line toggle a phantom key and select nothing.
+func isSelectableFolder(items []Item, value string) bool {
+	return strings.Contains(value, "\x00") || isFolderRow(items, value)
+}
+
 // expandFolderTarget resolves a folder row's value to the plugins it holds, so
 // Enter on a folder uninstalls its contents instead of handing the backend a
 // "vendor:<name>" token it does not understand.
@@ -2396,7 +2403,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			rows := pluginItemsAsItems(m.pluginCache)
-			if isFolderRow(rows, tg.Value) {
+			if isSelectableFolder(rows, tg.Value) {
 				// Folder row: hide/show every plugin it contains.
 				toggleFolderPlugins(rows, tg.Value, m.pluginChecked)
 			} else {
@@ -3065,7 +3072,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// whole installer" gesture with one keystroke, and the
 			// folder's ○/● mark turns filled. Tab on a single plugin
 			// row: toggle only that one, cursor stays where it is.
-			if isFolderRow(m.uninstallCache, tg.Value) {
+			if isSelectableFolder(m.uninstallCache, tg.Value) {
 				toggleFolderPlugins(m.uninstallCache, tg.Value, m.uninstallChecked)
 			} else {
 				m.uninstallChecked[tg.Value] = !m.uninstallChecked[tg.Value]

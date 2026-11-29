@@ -37,31 +37,31 @@ type PickerToggleMsg struct{ Value string }
 type PickerActionMsg struct{ Key string }
 
 // tabRepeatWindow groups consecutive Tab presses on the same row: inside it
-// they are one held gesture — a lone repeat stream, or a fast double-tap.
-// The first two presses toggle (so a deliberate double-tap still unticks
-// instantly); the third locks, and every repeat after that changes nothing,
-// so a HELD Tab can never flip-flop the row. Physical repeat runs at tens
-// per second with a ~250-500ms initial delay, so the window has to cover
-// that delay; a deliberate re-press past it starts fresh.
-var tabRepeatWindow = 600 * time.Millisecond
+// they are one held gesture — a repeat stream, or a fast double-tap.
+// tabRepeatInterval is the MAXIMUM rate of that gesture: the first two presses
+// always toggle (a deliberate double-tap unticks instantly), then a held Tab
+// keeps toggling at a readable pace instead of locking forever.
+var (
+	tabRepeatWindow   = 600 * time.Millisecond
+	tabRepeatInterval = 100 * time.Millisecond
+)
 
-// tabGuardValue/tabGuardCount/tabGuardAt are the Tab repeat guard. They live
-// at package scope, NOT on the Picker, because every host repaints a toggle
-// by building a brand-new Picker: a guard kept in the struct was zeroed by
-// the very rebuild the toggle triggered, so a held Tab toggled on every
-// repeat and the row flickered instead of settling. The guard is process-wide
-// on purpose — one interaction drives one picker at a time.
+// tabGuardValue/tabGuardCount/tabGuardAt/tabGuardEmit are the Tab repeat
+// guard. They live at package scope, NOT on the Picker, because every host
+// repaints a toggle by building a brand-new Picker: a guard kept in the
+// struct was zeroed by the very rebuild the toggle triggered.
 var (
 	tabGuardValue string
 	tabGuardCount int
 	tabGuardAt    time.Time
+	tabGuardEmit  time.Time
 )
 
 // ResetTabRepeatGuard clears the package-level Tab repeat guard. The guard is
 // intentionally process-wide (see above), so test suites that drive Tab
 // across independent cases must clear it between them.
 func ResetTabRepeatGuard() {
-	tabGuardValue, tabGuardCount, tabGuardAt = "", 0, time.Time{}
+	tabGuardValue, tabGuardCount, tabGuardAt, tabGuardEmit = "", 0, time.Time{}, time.Time{}
 }
 
 // PickerSortMsg is sent on Left/Right — cycle the active sort live without
@@ -1247,25 +1247,25 @@ func (p Picker) Update(msg tea.Msg) (Picker, tea.Cmd) {
 				// exactly where it is (the user's rule: multi-selecting
 				// with Tab must not move the selection; Down/Up navigate).
 				//
-				// The first two fast presses on a row both toggle (a fast
-				// double-tap unticks instantly); the third locks, so a held
-				// Tab — the key's repeat stream — stops flipping the row.
-				// The guard is package-level because the host rebuilds this
-				// Picker on every toggle, which used to zero a struct copy
-				// of the count and let the row flip-flop forever.
+				// The first two fast presses always toggle (a deliberate
+				// double-tap unticks instantly). After that a held Tab keeps
+				// toggling, but no faster than tabRepeatInterval so the row
+				// stays readable. Nothing ever locks the key.
 				now := time.Now()
 				if it.Value == tabGuardValue && now.Sub(tabGuardAt) < tabRepeatWindow {
 					tabGuardAt = now
-					if tabGuardCount >= 3 {
+					if tabGuardCount < 2 {
+						tabGuardCount++
+						tabGuardEmit = now
+						return p, func() tea.Msg { return PickerToggleMsg{Value: it.Value} }
+					}
+					if now.Sub(tabGuardEmit) < tabRepeatInterval {
 						return p, nil
 					}
-					tabGuardCount++
-					if tabGuardCount >= 3 {
-						return p, nil
-					}
+					tabGuardEmit = now
 					return p, func() tea.Msg { return PickerToggleMsg{Value: it.Value} }
 				}
-				tabGuardValue, tabGuardCount, tabGuardAt = it.Value, 1, now
+				tabGuardValue, tabGuardCount, tabGuardAt, tabGuardEmit = it.Value, 1, now, now
 				return p, func() tea.Msg { return PickerToggleMsg{Value: it.Value} }
 			}
 			return p, nil
