@@ -267,11 +267,8 @@ do_install(){
   ((rc)) && return "$rc"
   rename_shortcut
   do_links
-  local patch="$PATCH_DIR/patch-ableton-wires.sh"
-  if [[ -f $patch ]]; then
-    msg "Applying the R2R patch to the Wires prefix"
-    ABLETON_PREFIX="$WIRES_ROOT/Works/$WORK/environment" bash "$patch" -y || warn "R2R patch step was inconclusive."
-  fi
+  # The R2R patch is never part of an install: it is an explicit opt-in via
+  # the P shortcut on the Setup row, which runs patch-ableton-wires.sh.
   ok "Wires installation finished"
 }
 
