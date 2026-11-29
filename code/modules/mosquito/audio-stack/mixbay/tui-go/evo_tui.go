@@ -1684,12 +1684,12 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 	hints := []evoHint{
 		{key: "Tab", desc: " " + string(arrowD) + string(arrowU)},
 		{key: "↵/l", desc: " " + act},
-		{key: "Esc/h", desc: " cancel"},
+		{key: "q", desc: " close"},
 	}
-	// While a name is being typed, h/l are literal letters — do not promise
-	// them as back/confirm on this screen.
+	// While a name is being typed, h/j/k/l/q are literal letters — do not
+	// promise them as back/confirm on this screen.
 	if (u.mode == 1 || u.renaming) && u.pickerEditable() {
-		hints[1].key, hints[2].key = "↵", "Esc"
+		hints[1].key, hints[2].key, hints[2].desc = "↵", "Esc", " cancel"
 	}
 	if u.mode == 1 {
 		hints = append(hints, evoHint{key: "r", desc: " rename"})
@@ -2710,7 +2710,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 	// before the switch so a preset called "jack" can be typed.
 	if (u.mode == 1 || u.renaming) && u.pickerEditable() {
 		switch k {
-		case "h", "j", "k", "l":
+		case "h", "j", "k", "l", "q":
 			u.pickerInsertChar(k)
 			return nil
 		}
@@ -2782,6 +2782,12 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 		}
 	case "h":
 		u.mode = 0
+		return nil
+	case "q":
+		// q closes the preset picker from any row, like everywhere else on
+		// the card; it is a literal letter only while a name is being typed.
+		u.mode = 0
+		u.renaming = false
 		return nil
 	case "up", "k":
 		u.pickerMove(-1, false)

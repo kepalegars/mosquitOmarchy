@@ -596,6 +596,33 @@ func TestEvoResetAllConfirms(t *testing.T) {
 	}
 }
 
+// q closes the preset picker like every other Mixbay surface, but stays a
+// literal letter while a preset name is being typed.
+func TestEvoPickerQClosesAndTypesLiterally(t *testing.T) {
+	m := evoModel(t, drivers.DevEVO8, 0)
+	m.evoKey("s")
+	if m.evo.mode != 1 {
+		t.Fatalf("save mode not entered: mode=%d", m.evo.mode)
+	}
+	m.evoKey("q")
+	if m.evo.mode != 0 {
+		t.Fatalf("q did not close the preset picker: mode=%d", m.evo.mode)
+	}
+
+	m.evoKey("s")
+	for i := 0; i < len(m.evo.fileList); i++ {
+		m.evoKey("down")
+	}
+	if !m.evo.pickerEditable() {
+		t.Fatal("new-preset row must accept typing")
+	}
+	before := m.evo.fileInput
+	m.evoKey("q")
+	if m.evo.mode != 1 || m.evo.fileInput != before+"q" {
+		t.Fatalf("q while typing = mode %d, input %q; want mode 1 and %q", m.evo.mode, m.evo.fileInput, before+"q")
+	}
+}
+
 // The save picker's trailing "new preset" row accepts a typed name.
 func TestEvoSavePickerNewPreset(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
