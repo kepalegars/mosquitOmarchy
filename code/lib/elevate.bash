@@ -25,6 +25,27 @@
 [[ -n ${MQ_ELEVATE_SOURCED:-} ]] && return 0
 MQ_ELEVATE_SOURCED=1
 
+# polkit 128 dropped the setuid helper; authentication goes through this
+# socket. When it is dead, pkexec fails before any input and the agent shows a
+# bogus "Wrong password". Fail fast with an actionable message instead.
+mq_polkit_usable() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  [[ -u ${MQ_POLKIT_HELPER:-/usr/lib/polkit-1/polkit-agent-helper-1} ]] && return 0
+  local load state
+  load="$(systemctl show polkit-agent-helper.socket -p LoadState --value 2>/dev/null)"
+  [[ $load == loaded ]] || return 0   # no socket unit -> old polkit, do not block
+  state="$(systemctl show polkit-agent-helper.socket -p ActiveState --value 2>/dev/null)"
+  [[ $state == active ]] && return 0
+  if [[ -z ${MQ_POLKIT_WARNED:-} ]]; then
+    MQ_POLKIT_WARNED=1
+    printf '%s\n' \
+      "mosquitomarchy: polkit agent unavailable (polkit-agent-helper.socket is $state)." \
+      "  A reboot might be required, or run:" \
+      "  sudo systemctl reset-failed polkit-agent-helper.socket && sudo systemctl start polkit-agent-helper.socket && omarchy restart shell" >&2
+  fi
+  return 1
+}
+
 # True only when pkexec could actually reach an authentication agent: a
 # session bus and a graphical session must both be present, otherwise pkexec
 # fails with "No authentication agent found" instead of showing a prompt.
@@ -32,6 +53,7 @@ mq_polkit_agent_usable() {
   command -v pkexec >/dev/null 2>&1 || return 1
   [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || return 1
   [[ -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]] || return 1
+  mq_polkit_usable || return 1
   return 0
 }
 
@@ -211,7 +233,10 @@ SH
 # module with several root steps asked several times. Instead we start a root
 # helper ONCE via pkexec; every later root command of the run is executed
 # through it (see code/lib/mq-root-helper.sh). Same commands, one prompt.
-MQ_ROOT_DIR="${MQ_ROOT_DIR:-${XDG_RUNTIME_DIR:-/tmp}/mq-root}"
+# Private per process: a fixed shared path lets one run delete another run's
+# live FIFOs and orphan its root helper. Created lazily, exported so children
+# reuse the same helper (one prompt per run).
+MQ_ROOT_DIR="${MQ_ROOT_DIR:-}"
 _MQ_ROOT_HELPER="${MQ_ROOT_HELPER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mq-root-helper.sh}"
 
 mq_root_helper_alive() {
@@ -222,6 +247,7 @@ mq_root_helper_alive() {
 }
 
 _MQ_PENDING_PKEC_PID=""
+_MQ_HELPER_PID=""
 
 _mq_cancel_pending_pkexec() {
   local pid="${_MQ_PENDING_PKEC_PID:-}"
@@ -229,6 +255,16 @@ _mq_cancel_pending_pkexec() {
   [[ $pid =~ ^[0-9]+$ ]] || return 0
   pkill -TERM -P "$pid" 2>/dev/null || true   # pkexec, child of timeout
   kill -TERM "$pid" 2>/dev/null || true
+}
+
+# Only this shell owns the helper; a child that merely inherited MQ_ROOT_DIR
+# must not kill or delete it on exit.
+_mq_stop_root_helper() {
+  local pid="${_MQ_HELPER_PID:-}"
+  _MQ_HELPER_PID=""
+  [[ -n $pid ]] || return 0
+  kill -TERM "$pid" 2>/dev/null || true
+  [[ -n ${MQ_ROOT_DIR:-} ]] && rm -rf "$MQ_ROOT_DIR" 2>/dev/null || true
 }
 
 # Cancel a still-pending prompt when the action ends or is cancelled. Without
@@ -241,14 +277,18 @@ _mq_install_pkexec_cleanup() {
     old="$(trap -p "$sig" 2>/dev/null)"
     if [[ -n $old ]]; then
       cmd="${old#trap -- \'}"; cmd="${cmd%\' $sig}"
-      trap "$cmd; _mq_cancel_pending_pkexec" "$sig"
+      trap "$cmd; _mq_cancel_pending_pkexec; _mq_stop_root_helper" "$sig"
     else
-      trap '_mq_cancel_pending_pkexec' "$sig"
+      trap '_mq_cancel_pending_pkexec; _mq_stop_root_helper' "$sig"
     fi
   done
 }
 
 mq_root_helper_start() {
+  if [[ -z $MQ_ROOT_DIR ]]; then
+    MQ_ROOT_DIR="$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/mq-root.XXXXXX")" || return 1
+    export MQ_ROOT_DIR
+  fi
   mq_root_helper_alive && return 0
   [[ -f $_MQ_ROOT_HELPER ]] || return 1
   rm -rf "$MQ_ROOT_DIR" 2>/dev/null || true
@@ -269,6 +309,7 @@ mq_root_helper_start() {
   for ((i = 0; i < 100; i++)); do
     if [[ -f "$MQ_ROOT_DIR/ready" ]]; then
       _MQ_PENDING_PKEC_PID=""   # authorized: helper stays up for the whole run
+      _MQ_HELPER_PID=$helper_pid
       return 0
     fi
     sleep 0.1
@@ -279,8 +320,11 @@ mq_root_helper_start() {
 }
 
 mq_root_helper_run() {
+  mq_root_helper_alive || return 1
   local dir="$MQ_ROOT_DIR" line rc
-  { printf '%s\0' "$@"; printf '\0'; } > "$dir/req" 2>/dev/null || return 1
+  # Opening a dead helper's FIFO for writing would block forever.
+  timeout 5 bash -c 'd=$1; shift; { printf "%s\\0" "$@"; printf "\\0"; } > "$d"' \
+    _ "$dir/req" "$@" 2>/dev/null || return 1
   while IFS= read -r line < "$dir/resp"; do
     if [[ $line == "#__MQ_RC__# "* ]]; then
       rc="${line#\#__MQ_RC__\# }"

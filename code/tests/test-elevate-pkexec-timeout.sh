@@ -47,4 +47,20 @@ sleep 0.2
 pid="$(cat "$TMP/pid")"
 ! kill -0 "$pid" 2>/dev/null || { echo 'fail: pending pkexec survived action exit' >&2; exit 1; }
 
-echo 'ok: pkexec bounded, pending prompt cancelled on failure and on exit'
+# 4. A dead polkit socket must be reported, not turned into a bogus "Wrong".
+cat > "$TMP/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *LoadState*) echo loaded ;;
+  *ActiveState*) echo failed ;;
+esac
+SH
+chmod +x "$TMP/bin/systemctl"
+: > "$TMP/not-setuid-helper"
+export MQ_POLKIT_HELPER="$TMP/not-setuid-helper"
+export DBUS_SESSION_BUS_ADDRESS='unix:path=/tmp/none' DISPLAY=':0'
+MQ_POLKIT_WARNED=""
+err="$(mq_polkit_agent_usable 2>&1)" && { echo 'fail: dead polkit socket reported as usable' >&2; exit 1; }
+[[ $err == *'A reboot might be required'* ]] || { echo "fail: no reboot hint ($err)" >&2; exit 1; }
+
+echo 'ok: pkexec bounded, pending prompt cancelled, dead polkit reported'
