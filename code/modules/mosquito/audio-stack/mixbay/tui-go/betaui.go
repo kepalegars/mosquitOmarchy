@@ -313,7 +313,7 @@ func reverseHarnessCmd(a harnessArgs) tea.Cmd {
 }
 
 func (m model) addInterfaceItems() []tuikit.PickerItem {
-	items := []tuikit.PickerItem{{Display: "Connected, not native", Heading: true}}
+	items := []tuikit.PickerItem{{Display: "Connected, not native", Heading: true, Section: true}}
 	for i, c := range m.scanCards {
 		items = append(items, tuikit.PickerItem{
 			Display: "  " + c.Name,

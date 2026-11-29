@@ -150,9 +150,9 @@ func (m model) foundationItems() []tuikit.PickerItem {
 		def = m.foundation.Default
 	}
 	items := []tuikit.PickerItem{
-		{Display: "Default", Heading: true},
+		{Display: "Default", Heading: true, Section: true},
 		{Display: "  Default audio interface: " + def, Value: "default"},
-		{Display: "Audio interfaces", Heading: true},
+		{Display: "Audio interfaces", Heading: true, Section: true},
 	}
 	for _, c := range m.foundation.Devices {
 		installed := "not set"

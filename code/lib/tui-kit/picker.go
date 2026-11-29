@@ -155,10 +155,10 @@ type PickerItem struct {
 	// in StyleDisabled, so a section title came out looking like an unavailable
 	// option instead of a header.
 	Heading bool
-	// Section is an opt-in framed section title. Unlike Heading, it changes
-	// how the row is drawn: the kit renders a bordered header spanning the
-	// picker's uniform block, so a category can never be mistaken for an
-	// option. Pages adopt it one at a time; inert() still skips the cursor.
+	// Section is an opt-in category title. Unlike Heading, it changes how
+	// the row is drawn: the kit renders the same fixed accent block as a
+	// Back option, without the selected/unselected colour toggle. Pages
+	// adopt it one at a time; inert() still skips the cursor.
 	Section bool
 	// Toggle marks this row as a two-state SETTING rather than an action. Its
 	// Display is then expected to be Toggle.Display(true) or
@@ -944,8 +944,8 @@ func rowMetrics(items []PickerItem) (maxRowW, badgeSlot, trailSlot int, hasSub b
 		// uniform width. The badge slot and (for an exit row) the accent
 		// box padding are part of what the delegate actually draws.
 		w := lipgloss.Width("  "+" "+it.Display) + 1 + badgeSlot + trailSlot + lipgloss.Width(it.Suffix)
-		if isTerminalValue(it.Value) {
-			w += terminalBoxPad
+		if isTerminalValue(it.Value) || it.Section {
+			w += terminalBoxPad // the accent block needs one column each side
 		}
 		// A description deliberately does NOT widen the block. It is drawn on
 		// its own line and already clipped to the pane width at render time

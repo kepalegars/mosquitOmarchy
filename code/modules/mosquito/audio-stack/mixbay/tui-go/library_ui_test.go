@@ -214,9 +214,14 @@ func TestSettingsListsProfilesThenFoundation(t *testing.T) {
 	levelsGuardEnabled = func() bool { return true } // no install notice row
 	t.Cleanup(func() { levelsGuardEnabled = old })
 	m := model{}
-	items := m.settingsItems()
-	if len(items) < 2 || items[0].Value != "profiles" || items[1].Value != "foundation" {
-		t.Fatalf("settings order = %v, want profiles then foundation", []string{items[0].Value, items[1].Value})
+	var rows []tuikit.PickerItem
+	for _, it := range m.settingsItems() {
+		if !it.Heading && !it.Section {
+			rows = append(rows, it)
+		}
+	}
+	if len(rows) < 2 || rows[0].Value != "profiles" || rows[1].Value != "foundation" {
+		t.Fatalf("settings order = %v, want profiles then foundation", []string{rows[0].Value, rows[1].Value})
 	}
 }
 

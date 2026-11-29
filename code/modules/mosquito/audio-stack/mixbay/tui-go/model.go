@@ -737,18 +737,22 @@ func (m model) settingsItems() []tuikit.PickerItem {
 		sticky.Disabled = true
 	}
 	return append(settingsNotice(guard), []tuikit.PickerItem{
+		{Display: "General", Heading: true, Section: true},
 		profilesRow,
 		{Display: "Audio foundation settings", Value: "foundation"},
 		{Display: "Listed interfaces: " + listedLabel(m.ui.Listed), Value: "listed"},
 		native,
+		{Display: "Startup & windows", Heading: true, Section: true},
 		{Display: "Launch Mixbay at startup: " + onOff(m.ui.LaunchAtStartup), Value: "launch_startup"},
 		{Display: "Launch Mixbay in scratchpad: " + onOff(m.ui.LaunchInScratchpad), Value: "launch_scratchpad"},
 		{Display: "Let Mixbay handle external windows: " + onOff(m.ui.HandleExternalWindows), Value: "external_windows"},
+		{Display: "Interface watcher", Heading: true, Section: true},
 		detect,
 		notify,
 		notifyGone,
 		sticky,
 		{Display: "Interface watcher: " + watcherLabel(m.ui.WatcherMode), Value: "watcher_mode"},
+		{Display: "Interfaces", Heading: true, Section: true},
 		{Display: "Add an audio interface", Value: "add_interface"},
 		{Display: "Back", Value: "back"},
 	}...)
@@ -804,7 +808,7 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 	var items []tuikit.PickerItem
 	hasControls := hasControls(st)
 	if len(st.Inputs) > 0 && (caps.Gain || caps.Phantom) {
-		items = append(items, tuikit.PickerItem{Display: "Inputs", Heading: true})
+		items = append(items, tuikit.PickerItem{Display: "Inputs", Heading: true, Section: true})
 		for _, in := range st.Inputs {
 			if caps.Gain {
 				items = append(items, tuikit.PickerItem{
@@ -827,7 +831,7 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 		}
 	}
 	if len(st.Outputs) > 0 && (caps.Volume || caps.Mute) {
-		items = append(items, tuikit.PickerItem{Display: "Outputs", Heading: true})
+		items = append(items, tuikit.PickerItem{Display: "Outputs", Heading: true, Section: true})
 		for i, o := range st.Outputs {
 			if caps.Volume {
 				items = append(items, tuikit.PickerItem{
@@ -856,7 +860,7 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 	if !hasControls {
 		indent = ""
 	} else {
-		items = append(items, tuikit.PickerItem{Display: "Actions", Heading: true})
+		items = append(items, tuikit.PickerItem{Display: "Actions", Heading: true, Section: true})
 	}
 	add := func(label, value string) {
 		items = append(items, tuikit.PickerItem{Display: indent + label, Value: value})
@@ -872,7 +876,7 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 	}
 	if st.Spec.Beta {
 		items = append(items,
-			tuikit.PickerItem{Display: "Beta", Heading: true},
+			tuikit.PickerItem{Display: "Beta", Heading: true, Section: true},
 			tuikit.PickerItem{Display: "  Restart reverse engineering", Value: "beta:reverse"},
 		)
 	}

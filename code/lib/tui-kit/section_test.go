@@ -9,25 +9,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestSectionTitleBoxFramesTheTitle(t *testing.T) {
-	box := SectionTitleBox("Aggregate devices", 40)
-	if lipgloss.Width(box) != 40 {
-		t.Fatalf("box width = %d, want 40: %q", lipgloss.Width(box), box)
+func TestSectionLabelUsesTheBackBlockWithoutToggle(t *testing.T) {
+	label := SectionLabel("Aggregate devices")
+	plain := ansi.Strip(label)
+	if plain != " Aggregate devices " {
+		t.Fatalf("section label = %q, want the Back block padding", plain)
 	}
-	for _, glyph := range []string{"╭", "╮", "╰", "╯", "Aggregate devices"} {
-		if !strings.Contains(box, glyph) {
-			t.Errorf("box missing %q: %q", glyph, box)
-		}
+	if lipgloss.Width(label) != lipgloss.Width(plain) {
+		t.Fatalf("ANSI changed the width: %q", label)
 	}
-	// A long title must be cut, never wrapped into a second line.
-	long := SectionTitleBox(strings.Repeat("x", 80), 30)
-	// One title line between the top and bottom border — never a wrapped
-	// second title line that would throw the picker's pagination off.
-	if got := strings.Count(long, "\n"); got != 2 {
-		t.Fatalf("long section title rendered %d lines: %q", got+1, long)
-	}
-	if lipgloss.Width(long) != 30 {
-		t.Fatalf("long box width = %d, want 30", lipgloss.Width(long))
+	// Exactly the Back row's block, but the fixed (never selected) variant:
+	// no inversion, no rounded border of its own.
+	if label != terminalRowStyle(true, false).Render("Aggregate devices") {
+		t.Fatalf("section label drifted from the Back block: %q", label)
 	}
 }
 
@@ -39,10 +33,10 @@ func TestPickerSectionIsFramedAndSkipped(t *testing.T) {
 	}
 	p := NewPicker("", items).SetSize(60, 20)
 	view := ansi.Strip(p.View())
-	if !strings.Contains(view, "╭") || !strings.Contains(view, "Aggregate devices") {
-		t.Fatalf("section title not framed:\n%s", view)
+	if !strings.Contains(view, " Aggregate devices ") {
+		t.Fatalf("section title missing from view:\n%s", view)
 	}
-	if !inert(items[0]) {
+	if !inert(items[0]) || !tabInert(items[0]) {
 		t.Fatal("section row is not inert")
 	}
 	if got := p.SelectedValue(); got != "a" {

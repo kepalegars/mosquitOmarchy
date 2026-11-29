@@ -312,7 +312,7 @@ func (m model) installedItems() []tuikit.PickerItem {
 			})
 		}
 		if len(rows) > 0 {
-			items = append(items, tuikit.PickerItem{Display: "Duplicate entries", Heading: true})
+			items = append(items, tuikit.PickerItem{Display: "Duplicate entries", Heading: true, Section: true})
 			items = append(items, rows...)
 			dupsShown = len(rows)
 		}
