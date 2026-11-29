@@ -709,7 +709,11 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   jamais de lignes, donc les arbres ne se chevauchent pas. L'arbre est grisé
   tant que toutes ses extrémités ne sont pas cochées, et prend l'accent quand
   elles le sont. La largeur des colonnes est calculée en split on, donc elle ne
-  bouge pas quand on bascule.
+  bouge pas quand on bascule. Le trait vers la sortie s'allonge seulement sur
+  l'output sous le curseur ; ailleurs il reste collé au crochet avec le même
+  espace d'un caractère. En mode groupé, une direction est toujours un bloc
+  entier (jamais un sous-ensemble) ; le sous-ensemble précis est mémorisé par
+  côté et revient quand on re-split.
   Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de

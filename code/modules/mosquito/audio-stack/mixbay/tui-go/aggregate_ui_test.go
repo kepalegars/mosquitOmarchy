@@ -213,6 +213,38 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	}
 }
 
+func TestAggregateSplitRoundTripKeepsWholeBlocksAndMemory(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+	}}
+	m.aggregate.split = true
+	m.aggregate.picked = map[string]bool{
+		"evo8_main_output": true,
+		"evo8_output_3_4":  true,
+		"evo8_mic_1_2":     true,
+	}
+	m.toggleSplit() // grouped: whole blocks only
+	if !m.aggregate.picked["card:evo8:out"] || !m.aggregate.picked["card:evo8:in"] {
+		t.Fatalf("grouped mode must hold whole blocks: %+v", m.aggregate.picked)
+	}
+	m.toggleSplit() // split: full selection restored
+	if !m.aggregate.picked["evo8_main_output"] || !m.aggregate.picked["evo8_output_3_4"] {
+		t.Fatalf("split mode lost the full selection: %+v", m.aggregate.picked)
+	}
+	delete(m.aggregate.picked, "evo8_output_3_4")
+	m.toggleSplit() // grouped again: still a whole output block
+	if !m.aggregate.picked["card:evo8:out"] {
+		t.Fatalf("grouped mode must stay whole after a split deselection: %+v", m.aggregate.picked)
+	}
+	m.toggleSplit() // split: remembers the earlier partial subset
+	if !m.aggregate.picked["evo8_main_output"] || m.aggregate.picked["evo8_output_3_4"] {
+		t.Fatalf("partial subset was not remembered: %+v", m.aggregate.picked)
+	}
+}
+
 func TestAggregatePickerColumnsDoNotMoveOnSplitToggle(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 26

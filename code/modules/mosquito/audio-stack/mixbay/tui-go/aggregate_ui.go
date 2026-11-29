@@ -31,7 +31,7 @@ type aggregateView struct {
 	split bool
 	// savedNodes keeps the exact split-mode selection while grouped mode is
 	// showing one row per card, so a partial selection survives a round trip.
-	savedNodes map[string]bool
+	savedNodes map[string]map[string]bool
 }
 
 type aggregateLoadedMsg struct {
@@ -439,69 +439,74 @@ func (m model) pickOutputs() []pickEntry {
 }
 
 func (m *model) toggleSplit() {
-	// Expand a grouped selection into its real nodes when turning split on,
-	// and collapse any selected node into its card key when turning it off.
-	// Real keys are kept so a partial split selection survives a round trip.
+	// Grouped mode can only hold whole blocks: a side is selected or it is
+	// not. The exact split-mode subset is remembered per side so that coming
+	// back to split restores it, while a grouped toggle overrides that memory.
 	picked := m.aggregate.picked
 	if picked == nil {
 		picked = map[string]bool{}
 	}
+	saved := m.aggregate.savedNodes
+	if saved == nil {
+		saved = map[string]map[string]bool{}
+	}
+	groups := m.aggregateGroups()
+	sides := func(g aggregateGroup) []struct {
+		suffix string
+		nodes  []string
+	} {
+		return []struct {
+			suffix string
+			nodes  []string
+		}{{"out", g.outputs}, {"in", g.inputs}}
+	}
 	if !m.aggregate.split {
-		if len(m.aggregate.savedNodes) > 0 {
-			// Restore the exact nodes that were selected before grouping.
-			for key := range picked {
-				if strings.HasPrefix(key, "card:") {
-					delete(picked, key)
+		// Split ON: grouped side keys become real nodes. A remembered subset
+		// wins only when that grouped side was not explicitly changed.
+		for _, g := range groups {
+			for _, side := range sides(g) {
+				key := "card:" + g.key + ":" + side.suffix
+				if !picked[key] {
+					continue
 				}
-			}
-			for name := range m.aggregate.savedNodes {
-				picked[name] = true
-			}
-			m.aggregate.savedNodes = nil
-		} else {
-			for _, g := range m.aggregateGroups() {
-				for _, side := range []struct {
-					suffix string
-					nodes  []string
-				}{{"out", g.outputs}, {"in", g.inputs}} {
-					if picked["card:"+g.key+":"+side.suffix] {
-						for _, name := range side.nodes {
-							picked[name] = true
-						}
-						delete(picked, "card:"+g.key+":"+side.suffix)
+				delete(picked, key)
+				if subset, ok := saved[key]; ok && len(subset) > 0 {
+					for name := range subset {
+						picked[name] = true
+					}
+				} else {
+					for _, name := range side.nodes {
+						picked[name] = true
 					}
 				}
 			}
 		}
 		m.aggregate.split = true
 	} else {
-		groups := m.aggregateGroups()
-		saved := map[string]bool{}
-		for key, on := range picked {
-			if !on || strings.HasPrefix(key, "card:") {
-				continue
-			}
-			saved[key] = true
-			for _, g := range groups {
-				for _, side := range []struct {
-					suffix string
-					nodes  []string
-				}{{"out", g.outputs}, {"in", g.inputs}} {
-					for _, name := range side.nodes {
-						if name == key {
-							picked["card:"+g.key+":"+side.suffix] = true
-						}
+		// Split OFF: any selected node means the whole side; nothing smaller
+		// than a whole input or output block can exist in grouped mode.
+		for _, g := range groups {
+			for _, side := range sides(g) {
+				key := "card:" + g.key + ":" + side.suffix
+				subset := map[string]bool{}
+				for _, name := range side.nodes {
+					if picked[name] {
+						subset[name] = true
 					}
 				}
+				if len(subset) > 0 {
+					picked[key] = true
+					saved[key] = subset
+				} else {
+					delete(picked, key)
+					delete(saved, key)
+				}
 			}
-		}
-		if len(saved) > 0 {
-			m.aggregate.savedNodes = saved
 		}
 		m.aggregate.split = false
 	}
 	m.aggregate.picked = picked
-	// Keep the row index pointing at the same kind of row where possible.
+	m.aggregate.savedNodes = saved
 	m.syncAggregatePick()
 }
 
@@ -726,8 +731,9 @@ func (m model) aggregatePickView(w, h int) string {
 			}
 		}
 	}
-	// One extra column guarantees at least one dash before every spine.
-	labelW++
+	// Two extra columns guarantee one dash before the spine and one space
+	// before the output label, even for the longest nickname.
+	labelW += 2
 	if labelW > 36 {
 		labelW = 36
 	}
@@ -810,7 +816,14 @@ func (m model) aggregatePickView(w, h int) string {
 			leftDash = " " + strings.Repeat("─", labelW-leftW-1)
 		}
 		if rightW > 0 {
-			rightDash = strings.Repeat("─", labelW-rightW-1) + " "
+			// The connector grows to the output under the cursor; every other
+			// output stays hooked tight with the same one-space gap as inputs.
+			activeOutput := m.aggregate.column == 1 && m.aggregate.row == r
+			if activeOutput {
+				rightDash = strings.Repeat("─", labelW-rightW-1) + " "
+			} else {
+				rightDash = "─" + strings.Repeat(" ", labelW-rightW-2) + " "
+			}
 		}
 		tree := m.aggregateTreeStyle(info.cardKey).Render(leftDash + spineL + centerPart + spineR + rightDash)
 		line := slot + leftText + tree + rightText
@@ -1074,8 +1087,8 @@ func (m *model) toggleAggregateActive() {
 	}
 	m.aggregate.picked[entry.key] = !m.aggregate.picked[entry.key]
 	if !m.aggregate.split {
-		// A deliberate grouped toggle replaces any previously saved subset.
-		m.aggregate.savedNodes = nil
+		// A deliberate grouped toggle replaces that side's remembered subset.
+		delete(m.aggregate.savedNodes, entry.key)
 	}
 	m.syncAggregatePick()
 }
