@@ -1423,6 +1423,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			switch msg.what {
 			case "save":
+				// The name prompt and the picker are both done: land on the
+				// list so the new recipe can be activated right away.
+				if m.top() == scrAggregatePick {
+					m.pop()
+				}
 				m.toast, _ = m.toast.SetOK("aggregate saved")
 			case "activate":
 				m.toast, _ = m.toast.SetOK("aggregate activated — choose the new output in the audio panel")

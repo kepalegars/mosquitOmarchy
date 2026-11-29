@@ -23,6 +23,16 @@ func deviceRow(t *testing.T, value string) tuikit.PickerItem {
 	return tuikit.PickerItem{}
 }
 
+func TestAggregateSaveReturnsToDeviceList(t *testing.T) {
+	m := initialModel()
+	m.nav = []screen{scrDevices, scrAggregate, scrAggregatePick}
+	next, _ := m.update(aggregateActionMsg{what: "save"})
+	got := next.(model)
+	if got.top() != scrAggregate {
+		t.Fatalf("after save top = %v, want %v", got.top(), scrAggregate)
+	}
+}
+
 func TestAggregateRowIsProminent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	row := deviceRow(t, "aggregate")
