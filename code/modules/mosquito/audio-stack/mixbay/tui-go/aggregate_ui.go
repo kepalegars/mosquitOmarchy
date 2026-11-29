@@ -370,38 +370,58 @@ func (m model) aggregateGroups() []aggregateGroup {
 	return out
 }
 
-func (m model) pickOutputs() []pickEntry {
-	var out []pickEntry
-	if !m.aggregate.split {
-		for _, g := range m.aggregateGroups() {
-			if len(g.outputs) == 0 {
-				continue
+// pickCard is one physical card in the picker. Inputs and outputs are kept
+// together so their rows align before any alphabetical order inside a side.
+type pickCard struct {
+	key     string
+	label   string
+	inputs  []pickEntry
+	outputs []pickEntry
+}
+
+func (m model) pickCards() []pickCard {
+	groups := m.aggregateGroups()
+	_, _, nodes := m.aggregatePickLists()
+	var cards []pickCard
+	for _, g := range groups {
+		c := pickCard{key: g.key, label: g.label}
+		if m.aggregate.split {
+			for _, name := range g.inputs {
+				c.inputs = append(c.inputs, pickEntry{key: name, label: panelLabel(nodes[name])})
 			}
-			out = append(out, pickEntry{key: "card:" + g.key + ":out", label: g.label})
+			for _, name := range g.outputs {
+				c.outputs = append(c.outputs, pickEntry{key: name, label: panelLabel(nodes[name])})
+			}
+		} else {
+			if len(g.inputs) > 0 {
+				c.inputs = append(c.inputs, pickEntry{key: "card:" + g.key + ":in", label: g.label})
+			}
+			if len(g.outputs) > 0 {
+				c.outputs = append(c.outputs, pickEntry{key: "card:" + g.key + ":out", label: g.label})
+			}
 		}
-		return out
+		if len(c.inputs)+len(c.outputs) > 0 {
+			cards = append(cards, c)
+		}
 	}
-	outputs, _, nodes := m.aggregatePickLists()
-	for _, name := range outputs {
-		out = append(out, pickEntry{key: name, label: panelLabel(nodes[name])})
+	return cards
+}
+
+// pickInputs and pickOutputs are the flattened cursor orders. They follow the
+// card blocks, not independent alphabetic lists, so a card with more outputs
+// than inputs cannot drift out of alignment with its own inputs.
+func (m model) pickInputs() []pickEntry {
+	var out []pickEntry
+	for _, c := range m.pickCards() {
+		out = append(out, c.inputs...)
 	}
 	return out
 }
 
-func (m model) pickInputs() []pickEntry {
+func (m model) pickOutputs() []pickEntry {
 	var out []pickEntry
-	if !m.aggregate.split {
-		for _, g := range m.aggregateGroups() {
-			if len(g.inputs) == 0 {
-				continue
-			}
-			out = append(out, pickEntry{key: "card:" + g.key + ":in", label: g.label})
-		}
-		return out
-	}
-	_, inputs, nodes := m.aggregatePickLists()
-	for _, name := range inputs {
-		out = append(out, pickEntry{key: name, label: panelLabel(nodes[name])})
+	for _, c := range m.pickCards() {
+		out = append(out, c.outputs...)
 	}
 	return out
 }
@@ -488,9 +508,9 @@ func (m *model) clampAggregateRow() {
 	if m.aggregate.row == rows {
 		return
 	}
-	list := m.pickOutputs()
+	list := m.pickInputs()
 	if m.aggregate.column == 1 {
-		list = m.pickInputs()
+		list = m.pickOutputs()
 	}
 	if m.aggregate.row >= len(list) {
 		if len(list) == 0 {
@@ -534,8 +554,8 @@ func (m model) aggregatePickCell(list []pickEntry, row, col int) string {
 }
 
 func (m model) aggregatePickItems() []tuikit.PickerItem {
-	outputs, inputs := m.pickOutputs(), m.pickInputs()
-	rows := max(len(outputs), len(inputs))
+	inputs, outputs := m.pickInputs(), m.pickOutputs()
+	rows := max(len(inputs), len(outputs))
 	if rows == 0 {
 		return []tuikit.PickerItem{
 			{Display: "No audio nodes in the PipeWire graph", Disabled: true},
@@ -549,10 +569,10 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 	if colW > 40 {
 		colW = 40
 	}
-	items := []tuikit.PickerItem{{Display: fmt.Sprintf("%-*s  %s", colW, "Outputs", "Inputs"), Disabled: true}}
+	items := []tuikit.PickerItem{{Display: fmt.Sprintf("%-*s  %s", colW, "Inputs", "Outputs"), Disabled: true}}
 	for r := 0; r < rows; r++ {
-		left := m.aggregatePickCell(outputs, r, 0)
-		right := m.aggregatePickCell(inputs, r, 1)
+		left := m.aggregatePickCell(inputs, r, 0)
+		right := m.aggregatePickCell(outputs, r, 1)
 		items = append(items, tuikit.PickerItem{
 			Display: fmt.Sprintf("%-*s  %s", colW, left, right),
 			Value:   aggregateRowValue(r),
@@ -585,23 +605,74 @@ func padCell(s string, width int) string {
 
 // aggregatePickView draws the two-column grid itself. tuikit.Picker always
 // styles the whole selected row, so it is deliberately not used here.
+type pickRow struct {
+	left, right *pickEntry
+	cardRows    int
+	sub         int
+}
+
+func (m model) aggregatePickRows() []pickRow {
+	var out []pickRow
+	for _, c := range m.pickCards() {
+		n := max(len(c.inputs), len(c.outputs))
+		for i := 0; i < n; i++ {
+			r := pickRow{cardRows: n, sub: i}
+			if i < len(c.inputs) {
+				e := c.inputs[i]
+				r.left = &e
+			}
+			if i < len(c.outputs) {
+				e := c.outputs[i]
+				r.right = &e
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (m model) aggregateCellText(e *pickEntry, row, col int) string {
+	if e == nil {
+		return ""
+	}
+	mark := "[ ]"
+	if m.aggregate.picked[e.key] {
+		mark = "[x]"
+	}
+	pointer := "  "
+	if m.aggregate.row == row && m.aggregate.column == col {
+		pointer = "▶ "
+	}
+	text := pointer + mark + e.label
+	if pointer == "▶ " {
+		return aggregateHighlight(text)
+	}
+	return text
+}
+
+// aggregatePickView draws inputs on the left and outputs on the right. Cards
+// are rendered as consecutive blocks, so their two sides align even when one
+// has more nodes than the other. A card block is tied together by a small tree:
+// a horizontal bar for a single row, or two spines joined in the middle for a
+// split card. Blocks never share rows, so trees cannot overlap.
 func (m model) aggregatePickView(w, h int) string {
-	outputs, inputs := m.pickOutputs(), m.pickInputs()
-	rows := max(len(outputs), len(inputs))
-	colW := (w - 6) / 2
-	if colW < 12 {
-		colW = 12
+	rowsInfo := m.aggregatePickRows()
+	rows := len(rowsInfo)
+	colW := (w - 9) / 2
+	if colW < 14 {
+		colW = 14
 	}
 	if colW > 40 {
 		colW = 40
 	}
-	// The Picker reserved a 3-column indicator slot on every row; keep that
-	// margin and pad every line to one block width so the caller can center
-	// the whole grid instead of leaving Back stranded at the left edge.
+	const gapW = 3
+	contentW := colW - 2
 	const slot = "   "
-	blockW := len(slot) + colW + 2 + colW
+	blockW := len(slot) + colW + gapW + colW
+
 	var b strings.Builder
-	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(padCell("Outputs", colW)+"  Inputs"), blockW))
+	header := padCell("Inputs", contentW) + "  " + strings.Repeat(" ", gapW) + "  " + padCell("Outputs", contentW)
+	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
 	visible := h - 4
@@ -617,16 +688,19 @@ func (m model) aggregatePickView(w, h int) string {
 	}
 	end := min(rows, start+visible)
 	for r := start; r < end; r++ {
-		left := m.aggregatePickCell(outputs, r, 0)
-		right := m.aggregatePickCell(inputs, r, 1)
-		lp, rp := padCell(left, colW), padCell(right, colW)
-		if m.aggregate.column == 0 && m.aggregate.row == r {
-			lp = aggregateHighlight(left) + strings.Repeat(" ", max(0, colW-lipgloss.Width(left)))
+		info := rowsInfo[r]
+		center := info.cardRows / 2
+		spineL, spineR, gap := " ", " ", strings.Repeat(" ", gapW)
+		if info.cardRows == 1 {
+			spineL, spineR, gap = "─", "─", strings.Repeat("─", gapW)
+		} else if info.sub == center {
+			spineL, spineR, gap = "├", "┤", strings.Repeat("─", gapW)
+		} else {
+			spineL, spineR = "│", "│"
 		}
-		if m.aggregate.column == 1 && m.aggregate.row == r {
-			rp = aggregateHighlight(right) + strings.Repeat(" ", max(0, colW-lipgloss.Width(right)))
-		}
-		b.WriteString(padCell(slot+lp+"  "+rp, blockW))
+		left := padCell(m.aggregateCellText(info.left, r, 0), contentW)
+		right := padCell(m.aggregateCellText(info.right, r, 1), contentW)
+		b.WriteString(padCell(slot+left+" "+spineL+gap+spineR+" "+right, blockW))
 		b.WriteString("\n")
 	}
 	// Same Back row as the menu above: 3-column indicator slot plus the
@@ -642,9 +716,9 @@ func (m model) aggregatePickView(w, h int) string {
 
 // aggregateActiveEntry is the cell under the shared (row, column) cursor.
 func (m model) aggregateActiveEntry() (pickEntry, bool) {
-	list := m.pickOutputs()
+	list := m.pickInputs()
 	if m.aggregate.column == 1 {
-		list = m.pickInputs()
+		list = m.pickOutputs()
 	}
 	if m.aggregate.row >= len(list) {
 		return pickEntry{}, false

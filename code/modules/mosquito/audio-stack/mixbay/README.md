@@ -696,10 +696,14 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
 - `Devices → Aggregate devices` : le menu liste les agrégats puis les liens
   bruts dans deux sections alignées comme **Audio interface profiles**, avec
-  **New aggregate (n)** juste avant **Close** (la touche `n` fait la même chose).
-  `n` ouvre **Pick the interfaces to aggregate**, qui affiche deux colonnes
-  (outputs / inputs) partageant la même ligne
-  et la même sélection. Un seul curseur, placé avant la case `[x]`, surligne
+  **New aggregate (n)** juste avant **Back** (la touche `n` fait la même chose).
+  `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
+  droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
+  ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
+  lignes, groupées par carte, jamais entrelacées. Un trait horizontal relie les
+  deux côtés d'une carte en mode groupé ; en split, un petit arbre à deux
+  colonnes relie les nœuds au centre, sans chevauchement entre cartes.
+  Un seul curseur, placé avant la case `[x]`, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
   colonne, `tab` coche/décoche, `s` bascule le split (**off** par défaut : une

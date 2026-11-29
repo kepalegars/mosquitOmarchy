@@ -92,9 +92,9 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 	m.w, m.h = 100, 30
 	m.nav = append(m.nav, scrAggregatePick)
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
-		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
-		{Name: "out_b", Class: "Audio/Sink", Description: "B analog"},
-		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
+		{Name: "out_a", Class: "Audio/Sink", Description: "A analog", CardName: "Test Card"},
+		{Name: "out_b", Class: "Audio/Sink", Description: "B analog", CardName: "Test Card"},
+		{Name: "in_a", Class: "Audio/Source", Description: "A microphone", CardName: "Test Card"},
 	}}
 	m.aggregate.split = true
 	m.syncAggregatePick()
@@ -112,17 +112,19 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 		}
 		return entry.key
 	}
-	if got := active(); got != "out_a" {
-		t.Fatalf("initial active = %q", got)
+	if got := active(); got != "in_a" {
+		t.Fatalf("initial active = %q (inputs are the left column)", got)
 	}
 	key("h")
-	if m.aggregate.column != 1 || active() != "in_a" {
+	if m.aggregate.column != 1 || active() != "out_a" {
 		t.Fatalf("h must switch columns, got column=%d active=%s", m.aggregate.column, active())
 	}
 	key("left")
-	if m.aggregate.column != 0 || active() != "out_a" {
+	if m.aggregate.column != 0 || active() != "in_a" {
 		t.Fatalf("left arrow must switch columns too, got column=%d active=%s", m.aggregate.column, active())
 	}
+	// Move back to the outputs column before walking to its second row.
+	key("h")
 	key("j")
 	if m.aggregate.row != 1 || active() != "out_b" {
 		t.Fatalf("j must move down a row, got row=%d active=%s", m.aggregate.row, active())
@@ -152,25 +154,25 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.w, m.h = 100, 30
 	m.nav = append(m.nav, scrAggregatePick)
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
-		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
-		{Name: "in_a", Class: "Audio/Source", Description: "A microphone"},
+		{Name: "out_a", Class: "Audio/Sink", Description: "A analog", CardName: "Test Card"},
+		{Name: "in_a", Class: "Audio/Source", Description: "A microphone", CardName: "Test Card"},
 	}}
 	m.aggregate.split = true
 	m.syncAggregatePick()
 	view := m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A analog") {
-		t.Fatalf("one cursor on the active left cell, got:\n%s", view)
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A microphone") {
+		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
 	}
-	if !strings.Contains(view, "  [ ]A microphone") {
-		t.Fatalf("the other cell must still be listed:\n%s", view)
+	if !strings.Contains(view, "  [ ]A analog") {
+		t.Fatalf("the output cell must still be listed:\n%s", view)
 	}
 	m.aggregate.column = 1
 	view = m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A microphone") {
-		t.Fatalf("the one cursor must move to the right cell:\n%s", view)
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A analog") {
+		t.Fatalf("the one cursor must move to the output cell:\n%s", view)
 	}
-	if !strings.Contains(view, "  [ ]A analog") {
-		t.Fatalf("the left cell must still be listed:\n%s", view)
+	if !strings.Contains(view, "  [ ]A microphone") {
+		t.Fatalf("the input cell must still be listed:\n%s", view)
 	}
 	for i := 0; i <= m.aggregateRows(); i++ {
 		m.aggregate.row = i
@@ -179,6 +181,35 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.aggregate.row = m.aggregateRows()
 	if !m.onBack() {
 		t.Fatal("the cursor must be able to reach Back")
+	}
+}
+
+func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "q_out_1", Class: "Audio/Sink", Nick: "Quantum out 1", CardName: "Quantum ES 4", Card: "3"},
+		{Name: "q_out_2", Class: "Audio/Sink", Nick: "Quantum out 2", CardName: "Quantum ES 4", Card: "3"},
+		{Name: "q_in_1", Class: "Audio/Source", Nick: "Quantum in 1", CardName: "Quantum ES 4", Card: "3"},
+		{Name: "alc_out", Class: "Audio/Sink", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+		{Name: "alc_in", Class: "Audio/Source", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
+	}}
+	m.aggregate.split = true
+	rows := m.aggregatePickRows()
+	if len(rows) != 3 {
+		t.Fatalf("expected 1 ALC row + 2 Quantum rows, got %d", len(rows))
+	}
+	if rows[1].cardRows != 2 || rows[2].cardRows != 2 {
+		t.Fatalf("the two Quantum rows must be one aligned block: %+v", rows)
+	}
+	if rows[1].right == nil || rows[2].right == nil || rows[1].left == nil || rows[2].left != nil {
+		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[1:])
+	}
+	view := m.aggregatePickView(100, 20)
+	if !strings.Contains(view, "├") || !strings.Contains(view, "┤") {
+		t.Fatalf("split card must draw a two-sided tree:\n%s", view)
+	}
+	if !strings.Contains(view, "─") {
+		t.Fatalf("single-row card must draw a horizontal tie:\n%s", view)
 	}
 }
 
