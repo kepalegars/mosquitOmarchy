@@ -340,7 +340,7 @@ func (m model) legendLine(w int) string {
 	var hint string
 	switch m.top() {
 	case scrDevices:
-		hint = "↑/k up · ↓/j down · enter/l open · h/q quit · r refresh"
+		hint = "↑/k up · ↓/j down · enter/l open · h quit · r refresh"
 	case scrControls:
 		if hasControls(m.status) {
 			if m.controlModel() == modelGrid {
@@ -368,7 +368,7 @@ func (m model) legendLine(w int) string {
 		if m.aggregate.split {
 			split = "split on"
 		}
-		hint = "j/k row · h/←/→ column · tab toggle · s " + split + " · enter/l name & save or Back · esc back"
+		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc back"
 	case scrFoundation:
 		hint = "enter/l install/remove · d default · r refresh · esc/h back"
 		if _, ok := m.selectedSplitCard(); ok {

@@ -160,18 +160,18 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.aggregate.split = true
 	m.syncAggregatePick()
 	view := m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A microphone") {
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "A microphone▶○") {
 		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
 	}
-	if !strings.Contains(view, "  [ ]A analog") {
+	if !strings.Contains(view, "○A analog") {
 		t.Fatalf("the output cell must still be listed:\n%s", view)
 	}
 	m.aggregate.column = 1
 	view = m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶ [ ]A analog") {
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶○A analog") {
 		t.Fatalf("the one cursor must move to the output cell:\n%s", view)
 	}
-	if !strings.Contains(view, "  [ ]A microphone") {
+	if !strings.Contains(view, "A microphone ○") {
 		t.Fatalf("the input cell must still be listed:\n%s", view)
 	}
 	for i := 0; i <= m.aggregateRows(); i++ {
@@ -205,19 +205,19 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[1:])
 	}
 	// Nothing is selected: no tree at all.
-	if view := m.aggregatePickView(100, 20); strings.Contains(view, "┼") || strings.Contains(view, "│") {
+	if view := m.aggregatePickView(100, 20); strings.Contains(view, "────") || strings.Contains(view, "│") {
 		t.Fatalf("no link has been validated yet:\n%s", view)
 	}
 	// One input validated, cursor hovering an output: tentative tree.
 	m.aggregate.picked = map[string]bool{"q_in_1": true}
 	m.aggregate.column, m.aggregate.row = 1, 1
-	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "┼") {
+	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "────") {
 		t.Fatalf("hovering the other side must propose a tree:\n%s", view)
 	}
 	// Both validated: the tree stays even after the cursor moves away.
 	m.aggregate.picked["q_out_1"] = true
 	m.aggregate.column, m.aggregate.row = 0, 0
-	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "┼") {
+	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "────") {
 		t.Fatalf("a validated link must keep its tree:\n%s", view)
 	}
 }

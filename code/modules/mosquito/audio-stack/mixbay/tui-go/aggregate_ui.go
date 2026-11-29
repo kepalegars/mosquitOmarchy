@@ -671,23 +671,39 @@ func (m model) aggregatePickRows() []pickRow {
 	return out
 }
 
-func (m model) aggregateCellText(e *pickEntry, row, col int) string {
+func padLeft(s string, width int) string {
+	if n := width - lipgloss.Width(s); n > 0 {
+		return strings.Repeat(" ", n) + s
+	}
+	return s
+}
+
+// aggregateCell draws the label right-aligned against the centre on the input
+// side and left-aligned on the output side, with the filled/hollow circle
+// facing the connector. The cursor sits immediately before the circle.
+func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	if e == nil || e.empty {
-		return ""
+		return strings.Repeat(" ", textW+2)
 	}
-	mark := "[ ]"
+	circle := "○"
 	if m.aggregate.picked[e.key] {
-		mark = "[x]"
+		circle = "●"
 	}
-	pointer := "  "
-	if m.aggregate.row == row && m.aggregate.column == col {
-		pointer = "▶ "
+	cursor := " "
+	active := m.aggregate.row == row && m.aggregate.column == col
+	if active {
+		cursor = "▶"
 	}
-	text := pointer + mark + e.label
-	if pointer == "▶ " {
-		return aggregateHighlight(text)
+	cell := ""
+	if col == 0 {
+		cell = padLeft(e.label, textW) + cursor + circle
+	} else {
+		cell = cursor + circle + padCell(e.label, textW)
 	}
-	return text
+	if active {
+		return aggregateHighlight(cell)
+	}
+	return cell
 }
 
 // aggregatePickView draws inputs on the left and outputs on the right. Cards
@@ -709,24 +725,22 @@ func (m model) aggregatePickView(w, h int) string {
 			if e == nil || e.empty {
 				continue
 			}
-			if n := lipgloss.Width("  [x]" + e.label); n > labelW {
+			if n := lipgloss.Width(e.label); n > labelW {
 				labelW = n
 			}
 		}
 	}
-	// Two extra columns guarantee one dash before the spine and one space
-	// before the output label, even for the longest nickname.
-	labelW += 2
 	if labelW > 36 {
 		labelW = 36
 	}
 	const centerW = 3
+	const leadW = 6 // one space + at least one dash before the spine
 	const slot = "   "
-	blockW := len(slot) + labelW + 1 + centerW + 1 + labelW
+	cellW := labelW + 2
+	blockW := len(slot) + cellW + leadW + 1 + centerW + 1 + leadW + cellW
 
 	var b strings.Builder
-	header := padCell("Inputs", labelW) + " " + strings.Repeat(" ", centerW) + " " +
-		strings.Repeat(" ", labelW-len("Outputs")) + "Outputs"
+	header := padLeft("Inputs", cellW) + strings.Repeat(" ", leadW+1+centerW+1+leadW) + padCell("Outputs", cellW)
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
@@ -744,10 +758,12 @@ func (m model) aggregatePickView(w, h int) string {
 	selected := func(e *pickEntry) bool { return e != nil && !e.empty && m.aggregate.picked[e.key] }
 	hasSelL, hasSelR := false, false
 	leftBranch, rightBranch := make([]bool, rows), make([]bool, rows)
+	leftValid, rightValid := make([]bool, rows), make([]bool, rows)
 	for r, info := range rowsInfo {
-		leftBranch[r], rightBranch[r] = selected(info.left), selected(info.right)
-		hasSelL = hasSelL || leftBranch[r]
-		hasSelR = hasSelR || rightBranch[r]
+		leftValid[r], rightValid[r] = selected(info.left), selected(info.right)
+		leftBranch[r], rightBranch[r] = leftValid[r], rightValid[r]
+		hasSelL = hasSelL || leftValid[r]
+		hasSelR = hasSelR || rightValid[r]
 	}
 	// A tentative link is shown when the cursor has already validated one
 	// side and now hovers an unvalidated cell in the other column.
@@ -801,27 +817,25 @@ func (m model) aggregatePickView(w, h int) string {
 	end := min(rows, start+visible)
 	for r := start; r < end; r++ {
 		info := rowsInfo[r]
-		leftText, rightText := "", ""
-		if info.left != nil && !info.left.empty {
-			leftText = m.aggregateCellText(info.left, r, 0)
-		}
-		if info.right != nil && !info.right.empty {
-			rightText = m.aggregateCellText(info.right, r, 1)
-		}
-		leftW, rightW := lipgloss.Width(leftText), lipgloss.Width(rightText)
-		leftDash, rightDash := strings.Repeat(" ", labelW-leftW), strings.Repeat(" ", labelW-rightW)
+		leftCell := m.aggregateCell(info.left, r, 0, labelW)
+		rightCell := m.aggregateCell(info.right, r, 1, labelW)
+		spaces := strings.Repeat(" ", leadW)
+		leftDash, rightDash := spaces, spaces
 		spineL, spineR, centerPart := " ", " ", strings.Repeat(" ", centerW)
 		if showTree {
+			lineDash := " " + strings.Repeat("─", leadW-1)
 			if r == center {
 				centerPart = strings.Repeat("─", centerW)
 			}
-			if r >= minL && r <= maxL {
+			// A link between two single blocks is a plain horizontal line:
+			// no vertical segment belongs to a side with only one row.
+			if r >= minL && r <= maxL && minL != maxL {
 				spineL = "│"
 				if r == center && !leftBranch[r] {
 					spineL = "├"
 				}
 				if leftBranch[r] {
-					leftDash = " " + strings.Repeat("─", labelW-leftW-1)
+					leftDash = lineDash
 					switch {
 					case r == center:
 						spineL = "┼"
@@ -833,18 +847,17 @@ func (m model) aggregatePickView(w, h int) string {
 						spineL = "┤"
 					}
 				}
+			} else if r == minL && leftBranch[r] {
+				leftDash = lineDash
+				spineL = "─"
 			}
-			if r >= minR && r <= maxR {
+			if r >= minR && r <= maxR && minR != maxR {
 				spineR = "│"
 				if r == center && !rightBranch[r] {
 					spineR = "┤"
 				}
 				if rightBranch[r] {
-					if m.aggregate.column == 1 && m.aggregate.row == r {
-						rightDash = strings.Repeat("─", labelW-rightW-1) + " "
-					} else {
-						rightDash = "─" + strings.Repeat(" ", labelW-rightW-2) + " "
-					}
+					rightDash = lineDash
 					switch {
 					case r == center:
 						spineR = "┼"
@@ -856,12 +869,24 @@ func (m model) aggregatePickView(w, h int) string {
 						spineR = "├"
 					}
 				}
+			} else if r == minR && rightBranch[r] {
+				rightDash = lineDash
+				spineR = "─"
 			}
-			// The tree is always grey, never accent-coloured.
-			conn := tuikit.StyleDisabled.Render(leftDash + spineL + centerPart + spineR + rightDash)
-			b.WriteString(padCell(slot+leftText+conn+rightText, blockW))
+			// Validated segments are accent-coloured; only the part a hover
+			// suggests stays grey so the proposal is readable.
+			style := func(valid bool) lipgloss.Style {
+				if valid {
+					return tuikit.StyleAccent
+				}
+				return tuikit.StyleDisabled
+			}
+			conn := style(leftValid[r]).Render(leftDash+spineL) +
+				style(leftValid[r] && rightValid[r]).Render(centerPart) +
+				style(rightValid[r]).Render(spineR+rightDash)
+			b.WriteString(padCell(slot+leftCell+conn+rightCell, blockW))
 		} else {
-			b.WriteString(padCell(slot+leftText+leftDash+strings.Repeat(" ", centerW+2)+rightDash+rightText, blockW))
+			b.WriteString(padCell(slot+leftCell+spaces+strings.Repeat(" ", centerW+2)+spaces+rightCell, blockW))
 		}
 		b.WriteString("\n")
 	}
@@ -1159,6 +1184,11 @@ func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Off (default) groups each card into one block; on shows the raw
 		// split nodes. Both directions translate the selection map.
 		m.toggleSplit()
+		return m, nil
+	case "c":
+		m.aggregate.picked = map[string]bool{}
+		m.aggregate.savedNodes = map[string]map[string]bool{}
+		m.syncAggregatePick()
 		return m, nil
 	case "enter", "l":
 		if m.onBack() {

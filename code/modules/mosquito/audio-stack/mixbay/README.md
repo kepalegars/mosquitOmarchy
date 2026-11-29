@@ -712,10 +712,12 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   pas au basculement ; le trait de sortie ne s'allonge que sur l'output sous le
   curseur. En mode groupé, une direction est toujours un bloc entier ; le
   sous-ensemble précis est mémorisé par côté et revient au re-split.
-  Un seul curseur, placé avant la case `[x]`, surligne
+  Les cases deviennent des ronds `○`/`●` comme dans les autres TUI : côté
+  input le rond est à droite du texte, côté output à gauche, les textes
+  alignés vers le centre. Un seul curseur, placé avant le rond, surligne
   uniquement la cellule active — jamais toute la ligne. `j/k` ou `↑/↓`
   changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
-  colonne, `tab` coche/décoche, `s` bascule le split (**off** par défaut : une
+  colonne, `tab` coche/décoche, `c` efface la sélection, `s` bascule le split (**off** par défaut : une
   ligne par carte, cocher une direction sélectionne tous ses nœuds ; **on** :
   tous les nœuds séparés). La sélection est traduite dans les deux sens, y
   compris un sous-ensemble partiel, et `enter`/`l` demandent un nom sur une
