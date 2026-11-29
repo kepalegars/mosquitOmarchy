@@ -160,18 +160,18 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	m.aggregate.split = true
 	m.syncAggregatePick()
 	view := m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "A microphone▶○") {
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "A microphone ▶○") {
 		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
 	}
-	if !strings.Contains(view, "○A analog") {
+	if !strings.Contains(view, "○ A analog") {
 		t.Fatalf("the output cell must still be listed:\n%s", view)
 	}
 	m.aggregate.column = 1
 	view = m.aggregatePickView(100, 30)
-	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶○A analog") {
+	if strings.Count(view, "▶") != 1 || !strings.Contains(view, "▶○ A analog") {
 		t.Fatalf("the one cursor must move to the output cell:\n%s", view)
 	}
-	if !strings.Contains(view, "A microphone ○") {
+	if !strings.Contains(view, "A microphone  ○") {
 		t.Fatalf("the input cell must still be listed:\n%s", view)
 	}
 	for i := 0; i <= m.aggregateRows(); i++ {

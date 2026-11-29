@@ -696,9 +696,9 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	}
 	cell := ""
 	if col == 0 {
-		cell = padLeft(e.label, textW) + cursor + circle
+		cell = padLeft(e.label, textW) + " " + cursor + circle
 	} else {
-		cell = cursor + circle + padCell(e.label, textW)
+		cell = cursor + circle + " " + padCell(e.label, textW)
 	}
 	if active {
 		return aggregateHighlight(cell)
@@ -736,11 +736,12 @@ func (m model) aggregatePickView(w, h int) string {
 	const centerW = 3
 	const leadW = 6 // one space + at least one dash before the spine
 	const slot = "   "
-	cellW := labelW + 2
+	cellW := labelW + 3 // text + one space + cursor + circle (mirrored)
 	blockW := len(slot) + cellW + leadW + 1 + centerW + 1 + leadW + cellW
 
 	var b strings.Builder
-	header := padLeft("Inputs", cellW) + strings.Repeat(" ", leadW+1+centerW+1+leadW) + padCell("Outputs", cellW)
+	// Column titles line up with the text, not with the circle column.
+	header := padLeft("Inputs", labelW) + strings.Repeat(" ", cellW-labelW+leadW+1+centerW+1+leadW) + padCell("Outputs", labelW)
 	b.WriteString(padCell(slot+tuikit.StyleHelp.Render(header), blockW))
 	b.WriteString("\n")
 
@@ -830,60 +831,57 @@ func (m model) aggregatePickView(w, h int) string {
 			// A link between two single blocks is a plain horizontal line:
 			// no vertical segment belongs to a side with only one row.
 			if r >= minL && r <= maxL && minL != maxL {
-				spineL = "│"
-				if r == center && !leftBranch[r] {
-					spineL = "├"
-				}
 				if leftBranch[r] {
 					leftDash = lineDash
 					switch {
-					case r == center:
-						spineL = "┼"
 					case r == minL:
 						spineL = "┐"
 					case r == maxL:
 						spineL = "┘"
+					case r == center:
+						spineL = "┼"
 					default:
 						spineL = "┤"
 					}
+				} else if r == center {
+					spineL = "├"
+				} else {
+					spineL = "│"
 				}
 			} else if r == minL && leftBranch[r] {
 				leftDash = lineDash
 				spineL = "─"
 			}
 			if r >= minR && r <= maxR && minR != maxR {
-				spineR = "│"
-				if r == center && !rightBranch[r] {
-					spineR = "┤"
-				}
 				if rightBranch[r] {
 					rightDash = lineDash
 					switch {
-					case r == center:
-						spineR = "┼"
 					case r == minR:
 						spineR = "┌"
 					case r == maxR:
 						spineR = "└"
+					case r == center:
+						spineR = "┼"
 					default:
 						spineR = "├"
 					}
+				} else if r == center {
+					spineR = "┤"
+				} else {
+					spineR = "│"
 				}
 			} else if r == minR && rightBranch[r] {
 				rightDash = lineDash
 				spineR = "─"
 			}
-			// Validated segments are accent-coloured; only the part a hover
-			// suggests stays grey so the proposal is readable.
-			style := func(valid bool) lipgloss.Style {
-				if valid {
-					return tuikit.StyleAccent
-				}
-				return tuikit.StyleDisabled
+			// One style for the whole connector: accent only when both ends
+			// are validated, grey for a hover-only suggestion. No colour
+			// seams inside a single line.
+			connStyle := tuikit.StyleDisabled
+			if leftValid[r] && rightValid[r] {
+				connStyle = tuikit.StyleAccent
 			}
-			conn := style(leftValid[r]).Render(leftDash+spineL) +
-				style(leftValid[r] && rightValid[r]).Render(centerPart) +
-				style(rightValid[r]).Render(spineR+rightDash)
+			conn := connStyle.Render(leftDash + spineL + centerPart + spineR + rightDash)
 			b.WriteString(padCell(slot+leftCell+conn+rightCell, blockW))
 		} else {
 			b.WriteString(padCell(slot+leftCell+spaces+strings.Repeat(" ", centerW+2)+spaces+rightCell, blockW))
