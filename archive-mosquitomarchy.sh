@@ -175,7 +175,8 @@ collect_complete(){
   (( ${LOGS:-0} )) || exclude+='|\.log$'
   # Ableton caches now live two and three levels down (wires/wires/,
   # wires/wires-x11/, native/linux-native-ableton/), so match any depth.
-  (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/(ableton/.*\.(run|zip|tar\.zst|sha256)|ableton/(wires/wires|wires/wires-x11|native/linux-native-ableton)/.*|bitwig/[^/]+\.deb|davinci/[^/]+\.zip|spektrafilm/[^/]+\.zip|guitarpro/[^/]+\.exe)$'
+  (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/.*\.(run|zip|deb|exe|msi|pkg|dmg|iso|AppImage|appimage|tar|tar\.gz|tgz|tar\.xz|tar\.zst|tar\.bz2|gz|xz|bz2|zst|7z|rar|sha256|sha512|md5|auz)$'
+  (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/ableton/(wires/wires|wires/wires-x11|native/linux-native-ableton)/.*'
   (( ${ARCHIVE_BACKUPS:-0} )) || exclude+='|(^|/)backups/|\.bak($|\.)|\.backup($|\.)'
   (( ${ARCHIVE_INTEGRATIONS:-0} )) || exclude+='|(^|/)mixbay/integrations/'
   {
@@ -189,6 +190,7 @@ installer_files(){
   for f in "$ROOT"/code/modules/Apps/ableton/*.{run,zip} \
            "$ROOT"/code/modules/Apps/ableton/*/*.{run,zip} \
            "$ROOT"/code/modules/Apps/ableton/*/*/*.{run,zip,tar.zst,sha256} \
+           "$ROOT"/code/modules/Apps/*/*/*.{run,zip,deb,exe,iso,dmg,AppImage,tar.zst,tar.gz,7z,rar} \
            "$ROOT"/code/modules/Apps/bitwig/*.deb \
            "$ROOT"/code/modules/Apps/davinci/*.zip \
            "$ROOT"/code/modules/Apps/spektrafilm/*.zip \

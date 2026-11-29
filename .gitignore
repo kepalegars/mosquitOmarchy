@@ -1,20 +1,43 @@
-# ── Large binaries / installation archives (provided separately, never on GitHub) ──
-# These files are downloaded on demand via apps/download-assets.sh
-# (assets.links catalog). Do NOT commit them: they far exceed the
-# GitHub repository limit (100 MB per file) and bloat the clone.
-code/modules/Apps/ableton/**/*.zip
-code/modules/Apps/davinci/*.zip
-code/modules/Apps/spektrafilm/*.zip
-code/modules/Apps/guitarpro/*.exe
+# ── User-supplied installers and downloaded archives: never on GitHub ──
+# Everything below is fetched or downloaded by the user (or by mosquitomarchy
+# at runtime). None of it is project source: Ableton Suite/Push 3 zips, DaVinci
+# and SpektraFilm archives, Bitwig .deb, Guitar Pro .exe, Wires runtimes and
+# their checksums, Reapertips theme, etc. The installers read them from the
+# module folders or ~/Downloads; git must never carry them.
+code/modules/Apps/**/*.zip
 code/modules/Apps/**/*.run
+code/modules/Apps/**/*.deb
+code/modules/Apps/**/*.exe
+code/modules/Apps/**/*.msi
+code/modules/Apps/**/*.pkg
+code/modules/Apps/**/*.dmg
+code/modules/Apps/**/*.iso
+code/modules/Apps/**/*.AppImage
+code/modules/Apps/**/*.appimage
+code/modules/Apps/**/*.tar
+code/modules/Apps/**/*.tar.gz
+code/modules/Apps/**/*.tgz
+code/modules/Apps/**/*.tar.xz
+code/modules/Apps/**/*.tar.zst
+code/modules/Apps/**/*.tar.bz2
+code/modules/Apps/**/*.gz
+code/modules/Apps/**/*.xz
+code/modules/Apps/**/*.bz2
+code/modules/Apps/**/*.zst
+code/modules/Apps/**/*.7z
+code/modules/Apps/**/*.rar
+code/modules/Apps/**/*.sha256
+code/modules/Apps/**/*.sha512
+code/modules/Apps/**/*.md5
+code/modules/Apps/**/*.auz
+code/modules/Apps/**/*.bundle
+code/modules/Apps/**/*.vst3
+code/modules/Apps/**/*.component
+code/modules/Apps/**/*.so
+code/modules/Apps/**/*.dll
+code/modules/Apps/**/*.dylib
 # Offline authorization files are machine-specific and never belong in git.
 *.auz
-code/modules/Apps/bitwig/*.deb
-# Reapertips theme archive: collected from ~/Downloads by bootstrap.sh and kept
-# local (it is not ours to redistribute). configs/custom/ IS committed: it is
-# the config this repo ships.
-code/modules/Apps/reaper/configs/*.zip
-# Dated REAPER config backups stay local; the one-time Wayland migration
 # backup (old X11 libSwell / imgui / launcher / hyprland.lua) IS committed.
 
 # ── Local backups: copies made before an edit/install, never source ──
@@ -46,7 +69,7 @@ code/modules/Apps/mimeinfo.cache
 
 # ── Crash logs: local-only, one dated log per failed mosquitOmarchy run ──
 # Written by code/lib/crash.bash into .local/crash-logs/. NEVER pushed and
-# NEVER archived (archive-customarchy.sh excludes .local/ too).
+# NEVER archived (archive-mosquitomarchy.sh excludes .local/ too).
 .local/
 
 # ── Machine-scoped state (mosquito Audio Plugin Manager): per-machine, never committed ──# audio-plugin-manager-state.json is the installed-plugins truth log; the
@@ -71,8 +94,6 @@ code/modules/Apps/ableton/wires/PATCH/uninstall-witchwand.sh
 # Wires downloads/runtime are local payloads, never GitHub content.
 code/modules/Apps/ableton/wires/wires/
 code/modules/Apps/ableton/wires/wires-x11/
-code/modules/Apps/ableton/wires/*.tar.zst
-code/modules/Apps/ableton/wires/*.sha256
 code/modules/Apps/ableton/native/linux-native-ableton/
 code/modules/Apps/ableton/native/PATCH/
 code/modules/Apps/guitarpro/PATCH/
@@ -125,7 +146,7 @@ omarchy-backup-*.tar.gz.gpg
 # them up from disk instead.
 mosquitomarchy-backups/
 
-# ── User-only notes (see archive-customarchy.sh release) ──
+# ── User-only notes (see archive-mosquitomarchy.sh release) ──
 SECRET-README.md
 # Extracted DaVinci OFX plugin bundle (downloaded/manual)
 code/modules/Apps/davinci/*.bundle/
