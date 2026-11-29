@@ -346,7 +346,7 @@ func (m model) legendLine(w int) string {
 			if m.controlModel() == modelGrid {
 				// The EVO grid is one of the two real 2D surfaces: h/l move
 				// columns, j/k move rows, and they keep meaning here.
-				hint = "Tab mixer · j/k rows · h/l cols · enter · [ ] adjust · { } big · digits dial · esc back · s/o save/load · ? help"
+				hint = "Tab mixer · j/k rows · h/l cols · enter · q close · [ ] adjust · { } big · digits dial · s/o save/load · ? help"
 			} else {
 				hint = "Tab mixer · ↑/k up · ↓/j down · enter/l · [ ] adjust · { } big · digits dial · esc/h back · s/o save/load · ? help"
 			}
@@ -355,7 +355,7 @@ func (m model) legendLine(w int) string {
 		}
 	case scrMixer:
 		if m.controlModel() == modelGrid {
-			hint = "Tab controls · j/k rows · h/l sources · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · esc back · ? help"
+			hint = "Tab controls · j/k rows · h/l sources · q close · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · ? help"
 		} else {
 			hint = "Tab controls · ↑/k up · ↓/j down · enter/l · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · esc/h back · ? help"
 		}
@@ -388,7 +388,7 @@ func (m model) legendLine(w int) string {
 			hint = "←/→/h/l tabs · tab select · enter update · F search · e export · D uninstall · i info · r refresh · esc back"
 		}
 	default:
-		hint = "↑/k up · ↓/j down · enter/l · q quit"
+		hint = "↑/k up · ↓/j down · enter/l · h back"
 	}
 	return tuikit.StyleHelp.Render(centerTrunc(hint, w))
 }

@@ -1261,7 +1261,7 @@ func (r *evoRender) drawStatusBar(row, cx, sectionW int) int {
 }
 
 // drawStatusBarWith is the EVO separator line and its right-aligned hints.
-// The UGM192 uses it too: same place for q quit, without save/load.
+// The UGM192 uses it too: same place for q close, without save/load.
 func (r *evoRender) drawStatusBarWith(row, cx, sectionW int, numBuf, unit string, hints []evoHint, vim bool) int {
 	dim := evoDim
 	if numBuf != "" {
