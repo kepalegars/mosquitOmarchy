@@ -314,7 +314,7 @@ func (m model) statusNote() string {
 		note = " "
 	}
 	if m.numBuf != "" {
-		note = fmt.Sprintf("dial: %s_  (enter/l applies · esc/h cancels)", m.numBuf)
+		note = fmt.Sprintf("dial: %s_  (enter/l applies · esc/h/q cancels)", m.numBuf)
 	}
 	return note
 }

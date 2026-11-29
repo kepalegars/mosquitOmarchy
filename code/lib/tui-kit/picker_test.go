@@ -185,7 +185,7 @@ func TestShortcutsHintKeepsFoldAndBackWhenNarrow(t *testing.T) {
 		kb("enter", "install selection"),
 	)
 	plain := ansi.Strip(p.ShortcutsHint())
-	for _, want := range []string{"←/→/l fold/unfold", "enter install selection", "esc/h back"} {
+	for _, want := range []string{"←/→/l fold/unfold", "enter install selection", "esc/h/q back"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("narrow tree bar dropped %q: %s", want, plain)
 		}

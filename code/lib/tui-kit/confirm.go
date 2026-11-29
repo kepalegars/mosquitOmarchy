@@ -28,7 +28,7 @@ type ConfirmResultMsg struct {
 
 // Confirm is a modal yes/no dialog. Left/Right or Tab cycles the focused
 // button, Enter (or vim's `l`) submits, y/n are direct shortcuts for an
-// explicit yes/no answer, ctrl+c/esc/h always cancel (back out, matching
+// explicit yes/no answer, ctrl+c/esc/h/q always cancel (back out, matching
 // Picker's and TextInput's own ctrl+c/esc convention — never conflated with the
 // No button, see ConfirmResultMsg's own doc comment).
 //
@@ -363,16 +363,16 @@ func intersperse(parts []string, sep string) []string {
 }
 
 // ShortcutsHint returns the bottom-row shortcut hint for a Confirm:
-// "←/→ choose · enter/l submit · esc/h back" — matches every Confirm's
+// "←/→ choose · enter/l submit · esc/h/q back" — matches every Confirm's
 // controls (Left/Right or Tab to move focus, Enter or `l` to submit, Esc/Ctrl+C
 // or `h` to cancel).
 func (c Confirm) ShortcutsHint() string {
 	if c.listScrollable() {
 		// The arrows are on the two jobs at once here, so the hint has to say
 		// which is which: ↑/↓ walk the list, ←/→ pick an answer.
-		return StyleHelp.Render("↑/↓ scroll list · ←/→ choose · enter/l submit · esc/h back")
+		return StyleHelp.Render("↑/↓ scroll list · ←/→ choose · enter/l submit · esc/h/q back")
 	}
-	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h back")
+	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h/q back")
 }
 
 // ListBoundsForTest exposes the visible window. A test in another module has to

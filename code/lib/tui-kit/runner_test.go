@@ -13,7 +13,7 @@ import (
 // only advertises cancel, and a finished runner advertises enter/esc to
 // leave the log.
 func TestRunnerShortcutsHint(t *testing.T) {
-	if got := NewRunner().ShortcutsHint(); !strings.Contains(got, "esc/h cancel") {
+	if got := NewRunner().ShortcutsHint(); !strings.Contains(got, "esc/h/q cancel") {
 		t.Fatalf("running hint = %q, want esc/h cancel", got)
 	}
 	if got := NewRunner().ShortcutsHint(); strings.Contains(got, "enter next step") {
@@ -22,7 +22,7 @@ func TestRunnerShortcutsHint(t *testing.T) {
 
 	done := NewRunner()
 	done.done = true
-	if got := done.ShortcutsHint(); !strings.Contains(got, "enter/l · esc/h continue") {
+	if got := done.ShortcutsHint(); !strings.Contains(got, "enter/l · esc/h/q continue") {
 		t.Fatalf("done hint = %q, want enter/l · esc/h continue", got)
 	}
 }

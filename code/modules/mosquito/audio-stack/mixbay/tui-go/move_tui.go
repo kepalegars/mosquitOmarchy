@@ -139,7 +139,7 @@ func (m model) levelsOnlyView(note string) string {
 	}
 	if m.hasBlock("help") {
 		r.drawHelpFooter(ny+len(noteLines)+1, cx,
-			[]evoHint{{key: "Space", desc: " reset peaks"}, {key: "p", desc: " freeze"}, {key: "Esc/h/enter/l", desc: " back"}, {key: "q", desc: " close"}}, nil)
+			[]evoHint{{key: "Space", desc: " reset peaks"}, {key: "p", desc: " freeze"}, {key: "Esc/h/q/enter/l", desc: " back"}, {key: "q", desc: " close"}}, nil)
 	}
 	return c.render(pal)
 }

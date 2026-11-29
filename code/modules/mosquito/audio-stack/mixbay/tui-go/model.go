@@ -1169,7 +1169,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.offeredProfiles[o.ID] = true
 			id := o.ID
-			m.confirm = tuikit.NewConfirm(fmt.Sprintf("%s is connected.\n\nMixbay supports it, but its profile (%s) is not installed. Install it now?", o.Display, o.Version), "Later", "Install")
+			m.confirm = tuikit.NewConfirm(fmt.Sprintf("%s is connected.\n\nMixbay supports it, but its profile (%s) is not installed. Install it now?", o.Display, o.Version), "Cancel", "Install")
 			m.confirmAct = func() tea.Cmd {
 				return tea.Sequence(
 					func() tea.Msg { return libraryBusyMsg{what: "Installing " + id + "…"} },
@@ -1322,12 +1322,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toast, _ = m.toast.SetOK("Connection history cleared")
 			case "split-on":
 				m.toast, _ = m.toast.SetOK(msg.id + " split on")
-				m.confirm = tuikit.NewConfirm("Restart the Omarchy shell now so the audio panel lists every stereo pair?", "Later", "Restart now")
+				m.confirm = tuikit.NewConfirm("Restart the Omarchy shell now so the audio panel lists every stereo pair?", "Cancel", "Restart now")
 				m.confirmAct = func() tea.Cmd { return shellRestartCmd() }
 				m.push(scrConfirm)
 			case "split-off":
 				m.toast, _ = m.toast.SetOK(msg.id + " split off")
-				m.confirm = tuikit.NewConfirm("Restart the Omarchy shell now so the audio panel shows one EVO entry?", "Later", "Restart now")
+				m.confirm = tuikit.NewConfirm("Restart the Omarchy shell now so the audio panel shows one EVO entry?", "Cancel", "Restart now")
 				m.confirmAct = func() tea.Cmd { return shellRestartCmd() }
 				m.push(scrConfirm)
 			}
@@ -1497,6 +1497,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			u.fileInput = ""
 		}
 		return m, u.evoStatus("deleted "+msg.name, false)
+
+	case tuikit.PickerResultMsg:
+		// q cancels through the kit picker on every list screen (esc/h are
+		// handled explicitly in updateKey). Without a global handler the
+		// Canceled message was dropped, so q appeared to do nothing.
+		if msg.Canceled {
+			if m.top() == scrDevices {
+				m.evoQuitConfirm()
+				return m, nil
+			}
+			m.pop()
+			return m, nil
+		}
 
 	case tea.KeyMsg:
 		return m.updateKey(msg)
@@ -2380,7 +2393,7 @@ func helpText() string {
 		"  Ctrl+Shift+←/→: volume/gain/monitor ±1, pan ±5\n" +
 		"  digits type a value, Enter applies · Space cycles pan/volume\n" +
 		"  Tab switches CONTROLS/MIXER · m mute or mix · P 48V\n" +
-		"  r reset · R reset all · s save · o load · esc back\n\n" +
+		"  r reset · R reset all · s save · o load · q close\n\n" +
 		"Mixer page (loopback bus, write-only on EVO — shadowed on disk):\n" +
 		"  the same movement/adjustment rules apply; the first row switches the\n" +
 		"MIX bus (MIX 1|2, MIX 3|4 on EVO 8). Values refresh from the hardware\n" +

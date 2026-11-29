@@ -83,6 +83,25 @@ func TestControlItemsALSAShowsNoGainRows(t *testing.T) {
 	}
 }
 
+// q on a plain picker cancels like esc/h: the kit emits a Canceled result
+// that the host must turn into a pop on every list screen.
+func TestQPopsPlainPickerScreens(t *testing.T) {
+	for _, screenID := range []screen{scrSettings, scrAggregate, scrFoundation, scrFoundationDefault, scrAddInterface, scrLibrary} {
+		m := initialModel()
+		m.w, m.h = 100, 30
+		m.nav = []screen{scrDevices, screenID}
+		m.picker = tuikit.NewPicker("", nil).SetSize(100, 20)
+		m.syncPicker()
+		nm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+		if cmd != nil {
+			nm, _ = nm.(model).Update(cmd())
+		}
+		if got := nm.(model).top(); got != scrDevices {
+			t.Errorf("q on screen %d did not pop: top=%d", screenID, got)
+		}
+	}
+}
+
 // h moves between columns on the EVO grid; q closes the card from any page.
 func TestEvoHColumnsAndQCloses(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)

@@ -3493,7 +3493,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
-				return tuikit.NewPicker("Toggle which executables appear in the menu — keep picking, esc/h to finish:", execItemsToPicker(et.items)).
+				return tuikit.NewPicker("Toggle which executables appear in the menu — keep picking, esc/h/q to finish:", execItemsToPicker(et.items)).
 					SetSize(m.contentSize()).
 					SetHelpKeys(
 						key.NewBinding(key.WithKeys("tab", "x"), key.WithHelp("tab/x", "toggle")),
@@ -3975,7 +3975,7 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		m.scanBusy = true
 		m.scanFrame = 0
 		m.picker = m.picker.SetBusyGlyph(tuikit.BusyFrames[0])
-		m.toast, _ = m.toast.SetWarn("scanning for untracked plugins… (esc/h : cancel)")
+		m.toast, _ = m.toast.SetWarn("scanning for untracked plugins… (esc/h/q : cancel)")
 		return m, tea.Batch(rescanCmd(m.scanGen), scanTickCmd())
 	case "pick_plugins_root":
 		m.loading = true

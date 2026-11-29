@@ -795,7 +795,7 @@ type Picker struct {
 	helpOpen bool
 	// extraHints are the human-readable hint strings of any custom keys
 	// registered through SetHelpKeys, kept here so ShortcutsHint() can
-	// produce a single-line "↑/k up · ↓/j down · enter/l select · esc/h back ·
+	// produce a single-line "↑/k up · ↓/j down · enter/l select · esc/h/q back ·
 	// ? more · tab select · ←/→ sort" string without re-implementing
 	// bubbles' help renderer.
 	extraHints []string
@@ -1081,7 +1081,7 @@ func (p Picker) SetHelpNote(note string) Picker {
 
 // ShortcutsHint returns the canonical single-line shortcut bar for this
 // picker: the built-in navigation keys ("↑/k up · ↓/j down · enter/l select ·
-// esc/h back · ? help") plus any custom hints registered through SetHelpKeys
+// esc/h/q back · ? help") plus any custom hints registered through SetHelpKeys
 // ("tab select", "←/→ sort", …). Empty for a zero Picker.
 //
 // The bar is a FIXED number of rows (BarRows) — every layout budget subtracts
@@ -1127,7 +1127,7 @@ func (p Picker) ShortcutsHint() string {
 	// the bar has to shrink. The screen's OWN hints go only after these, and
 	// then from the tail — they are the only description of what this
 	// particular screen's keys do.
-	tail := []string{"esc/h back", "? help"}
+	tail := []string{"esc/h/q back", "? help"}
 
 	extras := append([]string{}, p.extraHints...)
 
@@ -1192,7 +1192,7 @@ func (p Picker) ShortcutsHint() string {
 	}
 	// 3. Only if the universal keys alone still do not fit, shed the least
 	// useful of them: redundant vim/arrow aliases, and esc/h last of all.
-	for _, k := range []string{"↑/k up", "↓/j down", "enter/l select", "esc/h back"} {
+	for _, k := range []string{"↑/k up", "↓/j down", "enter/l select", "esc/h/q back"} {
 		if idx := indexOf(tail, k); idx >= 0 {
 			tail = append(tail[:idx], tail[idx+1:]...)
 			if lipgloss.Width(fit()) <= w {
@@ -1583,7 +1583,7 @@ func (p Picker) FullHelpText() string {
 		base[1] = "enter/l        select the highlighted row"
 	}
 	base = append(base,
-		"esc/h · ctrl+c cancel / back",
+		"esc/h/q · ctrl+c cancel / back",
 		"?              close this help",
 	)
 	// The bottom bar combines Enter's host hint with `l`; the overlay must say

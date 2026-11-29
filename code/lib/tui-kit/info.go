@@ -138,15 +138,15 @@ func (i Info) View() string {
 }
 
 // ShortcutsHint returns the bottom-row shortcut hint for this Info:
-// "↑/↓ scroll · c copy · esc/h/enter/l to continue" when the body is long enough
-// to scroll, "c copy · esc/h/enter/l to continue" otherwise. `c` is always
+// "↑/↓ scroll · c copy · esc/h/q/enter/l to continue" when the body is long enough
+// to scroll, "c copy · esc/h/q/enter/l to continue" otherwise. `c` is always
 // offered — this is the screen that shows logs, and getting a log out of it is
 // the whole point (a truncated copy would be useless, so it copies the entire
 // body).
 func (i Info) ShortcutsHint() string {
 	scrollable := i.viewport.Height > 0 && i.viewport.TotalLineCount() > i.viewport.Height
 	if scrollable {
-		return StyleHelp.Render("↑/↓ scroll · c copy · esc/h/enter/l to continue")
+		return StyleHelp.Render("↑/↓ scroll · c copy · esc/h/q/enter/l to continue")
 	}
-	return StyleHelp.Render("c copy · esc/h/enter/l to continue")
+	return StyleHelp.Render("c copy · esc/h/q/enter/l to continue")
 }

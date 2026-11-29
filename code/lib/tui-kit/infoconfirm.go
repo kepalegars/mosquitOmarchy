@@ -110,5 +110,5 @@ func (c InfoConfirm) View() string {
 
 // ShortcutsHint is the same hint line a Confirm shows.
 func (c InfoConfirm) ShortcutsHint() string {
-	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h back")
+	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h/q back")
 }

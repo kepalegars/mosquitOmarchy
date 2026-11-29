@@ -238,11 +238,11 @@ func (r Runner) View() string {
 }
 
 // ShortcutsHint returns the bottom-row shortcut hint for this Runner: Esc (or
-// `h`) cancels the run, and a finished run still advertises enter/l and esc/h
+// `h`) cancels the run, and a finished run still advertises enter/l and esc/h/q
 // to leave the log.
 func (r Runner) ShortcutsHint() string {
 	if r.done {
-		return StyleHelp.Render("enter/l · esc/h continue")
+		return StyleHelp.Render("enter/l · esc/h/q continue")
 	}
-	return StyleHelp.Render("esc/h cancel")
+	return StyleHelp.Render("esc/h/q cancel")
 }
