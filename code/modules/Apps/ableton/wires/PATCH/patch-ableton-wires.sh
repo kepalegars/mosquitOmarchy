@@ -432,7 +432,7 @@ if [[ -n "$AUZ_FILE" && -f "$AUZ_FILE" ]]; then
   msg "Ouverture de l'autorisation $(basename "$AUZ_FILE") avec Ableton Live"
   # Détaché : Live reste ouvert, mais le patch se termine tout de suite et
   # ses fixmes Wine ne polluent pas le terminal.
-  local log="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/ableton-authorization.log"
+  log="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/ableton-authorization.log"
   mkdir -p -- "$(dirname -- "$log")" || log=/dev/null
   setsid env WINEPREFIX="$WINEPREFIX" "$LIVE_WINE" "$ABLETON_EXE" "$auz_win" \
     >"$log" 2>&1 </dev/null &
