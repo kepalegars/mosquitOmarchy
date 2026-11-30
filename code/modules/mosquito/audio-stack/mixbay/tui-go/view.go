@@ -108,11 +108,15 @@ func (m model) View() string {
 		b.WriteString(m.picker.View())
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
-	case scrAggregatePick:
+	case scrAggregatePick, scrAggregateDetail:
 		// Unlike the other pickers, this short grid is pinned to the top and
 		// the two-row footer is pinned to the bottom, like the profile list.
 		ver := versionRow(w)
-		title, _ := m.accentBudget(h, "Pick the interfaces to aggregate")
+		heading := "Pick the interfaces to aggregate"
+		if m.top() == scrAggregateDetail && m.aggregate.detail != nil {
+			heading = "Aggregate — " + m.aggregate.detail.name
+		}
+		title, _ := m.accentBudget(h, heading)
 		body := centerBlock(title, w) + "\n" + centerBlock(m.aggregatePickView(w, h), w)
 		used := 1 + strings.Count(body, "\n") + 1 // version + body lines
 		gap := h - used - tuikit.BarRows
@@ -192,7 +196,7 @@ func (m model) View() string {
 	// showing the Mixbay script version there too made two versions appear in
 	// the same interface. Keep the script version on the list/settings chrome
 	// only.
-	if m.top() == scrDevices || m.top() == scrSettings || m.top() == scrAggregate || m.top() == scrAggregatePick || m.top() == scrFoundation || m.top() == scrFoundationDefault || m.top() == scrAddInterface {
+	if m.top() == scrDevices || m.top() == scrSettings || m.top() == scrAggregate || m.top() == scrAggregatePick || m.top() == scrAggregateDetail || m.top() == scrFoundation || m.top() == scrFoundationDefault || m.top() == scrAddInterface {
 		ver = versionRow(w)
 		ch := h - 1
 		if ch < 1 {
@@ -368,9 +372,9 @@ func (m model) legendLine(w int) string {
 		lock := ""
 		if m.aggregate.info.Locked {
 			if m.aggregate.info.Unlocked {
-				lock = " · A re-lock"
+				lock = " · L re-lock"
 			} else {
-				lock = " · A unlock"
+				lock = " · L unlock"
 			}
 		}
 		hint = "a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
@@ -380,6 +384,8 @@ func (m model) legendLine(w int) string {
 			split = "split on"
 		}
 		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc/h/q back"
+	case scrAggregateDetail:
+		hint = "j/k row · enter/l activate or deactivate · esc/h/q back"
 	case scrFoundation:
 		hint = "enter/l install/remove · d default · r refresh · esc/h/q back"
 		if _, ok := m.selectedSplitCard(); ok {

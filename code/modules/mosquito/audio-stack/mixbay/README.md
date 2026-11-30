@@ -699,10 +699,17 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
 - `Devices → Aggregate devices` : le menu liste les recettes puis les liens
   bruts dans deux sections alignées comme **Audio interface profiles**. Chaque
-  recette affiche `n out / m in [● online]` (ou `[● active]`) quand ses membres
-  sont dans le graphe, `[offline]` sinon — le badge est grisé comme sur
-  l'accueil. Plus de `New aggregate` ici ni de touche `n` : la création est dans
+  recette affiche `[● online]  n out / m in` quand ses membres sont dans le
+  graphe, `[offline]  n out / m in` sinon — le badge occupe l'ancienne colonne
+  de `active` et le reste est grisé comme sur l'accueil. La ligne d'état
+  séparée (nom, `active`, Hz, resampling) a été supprimée. Plus de `New
+  aggregate` ici ni de touche `n` : la création est dans
   `Settings → Aggregate devices`.
+  `enter` sur une recette ouvre une page en lecture seule, même grille que la
+  création mais limitée aux blocs de cette recette et à leurs liens ; un bloc
+  dont l'interface est déconnectée est grisé, ainsi que sa ligne. Un second
+  `enter` demande l'activation/la désactivation. `a`/`l` sur la liste gardent
+  l'action directe.
 - `Settings → Aggregate devices` (après **Interface watcher**) : **New
   aggregate**, **Aggregate devices on/off** (désactive l'entrée du menu
   d'accueil, défaut on) et **Lock aggregate changes on/off** (le même verrou que
@@ -766,7 +773,7 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   `pw-mon` (événements, jamais de polling) et rejoue les liens qu'un éditeur de
   graphe aurait supprimés — sans jamais en déconnecter. L'activation démarre le
   guard et la désactivation l'arrête, même pour un agrégat créé après le login.
-- `p` répare manuellement, `d` supprime une recette, `A` affiche l'action de
+- `p` répare manuellement, `d` supprime une recette, `L` affiche l'action de
   verrouillage disponible (`unlock` ou `re-lock`) et disparaît quand Live Mode
   ne verrouille pas les agrégats.
 - `~/.config/mosquitomixbay/aggregate/` contient les recettes, `active.json` et

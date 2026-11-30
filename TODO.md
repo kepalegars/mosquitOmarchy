@@ -176,6 +176,17 @@ Last reviewed: 2026-11-03.
       resampling et liens — pas de ppm/xruns fiables sans outil supplémentaire,
       et aucun bit-perfect promis. Reste la validation matérielle : deux cartes
       USB de clocks différentes, puis une paire word-clockée.
+- [ ] **Mixbay — dedicated aggregate UI that fits every situation** (follow-up
+      to the read-only `scrAggregateDetail` page). Today that page reuses the
+      EVO 8 picker grid: one block per member, filled circles, and the tree
+      between a card's two sides, with missing interfaces greyed. Deliverable:
+      a single window that shows **all** blocks of the aggregate at once —
+      outputs, inputs and the virtual `agg_*` sink/source — regardless of card
+      count, group/asymmetric cards, offline members, drift flags or live vs
+      saved state. Start from the EVO 8 template (card-aligned columns,
+      mirrored cursors, tee/cross joints, card-aligned titles) and generalise
+      it: no scrolling-dependent links, one coherent picture of the whole
+      aggregate, and the same grey treatment when an interface is absent.
 - [ ] **Mixbay — Dante protocol in the audio foundation** (design in
       `docs/AUDIO-PROTOCOLS-LINUX.md` §8, implementation NOT started).
       Explicit upstream: `inferno` <https://github.com/teodly/inferno>

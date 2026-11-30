@@ -33,6 +33,20 @@ type aggregateView struct {
 	// savedNodes keeps the exact split-mode selection while grouped mode is
 	// showing one row per card, so a partial selection survives a round trip.
 	savedNodes map[string]map[string]bool
+
+	// detail is non-nil on the read-only aggregate page. It holds the picker
+	// state to restore on the way out and the blocks whose interface is gone.
+	detail *aggregateDetail
+}
+
+type aggregateDetail struct {
+	name    string
+	graph   patchbay.Graph
+	split   bool
+	picked  map[string]bool
+	row     int
+	column  int
+	offline map[string]bool
 }
 
 type aggregateLoadedMsg struct {
@@ -173,23 +187,6 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 	case m.aggregate.err != "":
 		items = append(items, tuikit.PickerItem{Display: "  error: " + m.aggregate.err, Disabled: true})
 	default:
-		if m.aggregate.info.Active != "" {
-			resampled := 0
-			for _, member := range m.aggregate.info.Members {
-				if member.Drift {
-					resampled++
-				}
-			}
-			state := m.aggregate.info.State
-			if !m.aggregate.info.LinksOK {
-				state += " (link missing)"
-			}
-			items = append(items, tuikit.PickerItem{
-				Display: fmt.Sprintf("  %-28s %-12s %d Hz · resampling %d/%d",
-					m.aggregate.info.Active, state, m.aggregate.info.Rate, resampled, len(m.aggregate.info.Members)),
-				Disabled: true,
-			})
-		}
 		if len(m.aggregate.presets) == 0 {
 			items = append(items, tuikit.PickerItem{Display: "  no aggregate yet", Disabled: true})
 		}
@@ -198,18 +195,17 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			nodes[n.Name] = true
 		}
 		for _, p := range m.aggregate.presets {
-			badge := "offline"
-			if aggregatePresetOnline(p, nodes) {
-				badge = "● online"
+			online := aggregatePresetOnline(p, nodes)
+			badge := "[offline]"
+			if online {
+				badge = "[● online]"
 			}
-			if m.aggregate.info.Active == p.Name {
-				badge = "● active"
-			}
-			prefix := fmt.Sprintf("  %-28s %-12s ",
-				p.Name, fmt.Sprintf("%d out / %d in", len(p.Outputs), len(p.Inputs)))
+			// Reuse the old status line's column widths: the badge sits where
+			// "active" used to, and the counts follow it.
+			prefix := fmt.Sprintf("  %-28s %-12s ", p.Name, badge)
 			row := tuikit.PickerItem{
-				Display:   prefix + "[" + badge + "]",
-				Dim:       badge == "offline",
+				Display:   prefix + fmt.Sprintf("%d out / %d in", len(p.Outputs), len(p.Inputs)),
+				Dim:       !online,
 				DimPrefix: len([]rune(prefix)),
 				Value:     "aggregate:" + p.Name,
 			}
@@ -734,7 +730,8 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 		circle = "●"
 	}
 	cursor := " "
-	active := m.aggregate.row == row && m.aggregate.column == col
+	offline := m.aggregate.detail != nil && m.aggregate.detail.offline[e.key]
+	active := m.aggregate.row == row && m.aggregate.column == col && !offline
 	if active {
 		cursor = "◀"
 		if col == 1 {
@@ -748,6 +745,9 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	} else {
 		// Output: right-pointing cursor, circle, one space, then text.
 		cell = cursor + circle + " " + padCell(e.label, textW)
+	}
+	if offline {
+		return tuikit.StyleDisabled.Render(cell)
 	}
 	if active {
 		return aggregateHighlight(cell)
@@ -809,7 +809,12 @@ func (m model) aggregatePickView(w, h int) string {
 	if maxRows := max(0, rows-visible); start > maxRows {
 		start = maxRows
 	}
-	selected := func(e *pickEntry) bool { return e != nil && !e.empty && m.aggregate.picked[e.key] }
+	selected := func(e *pickEntry) bool {
+		if e == nil || e.empty || !m.aggregate.picked[e.key] {
+			return false
+		}
+		return m.aggregate.detail == nil || !m.aggregate.detail.offline[e.key]
+	}
 	hasSelL, hasSelR := false, false
 	leftBranch, rightBranch := make([]bool, rows), make([]bool, rows)
 	leftValid, rightValid := make([]bool, rows), make([]bool, rows)
@@ -1182,7 +1187,7 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.push(scrConfirm)
 		return m, nil
-	case "A":
+	case "L":
 		if !m.aggregate.info.Locked {
 			m.toast, _ = m.toast.SetOK("Aggregate devices are not locked")
 			return m, nil
@@ -1198,6 +1203,14 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.push(scrConfirm)
 		return m, nil
 	case "a", "enter", "l":
+		if k == "enter" {
+			// Enter opens the read-only page for that recipe; Enter there is
+			// the activation confirmation ("enter enter").
+			if name, ok := m.selectedAggregate(); ok {
+				m.openAggregateDetail(name)
+				return m, nil
+			}
+		}
 		switch m.picker.SelectedValue() {
 		case "back":
 			m.pop()
@@ -1217,21 +1230,7 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, loadAggregateCmd()
 		}
 		if name, ok := m.selectedAggregate(); ok {
-			if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
-				m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
-				return m, nil
-			}
-			if m.aggregate.info.Active == name {
-				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Deactivate aggregate “%s”? The virtual output disappears. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Deactivate")
-				m.confirmAct = func() tea.Cmd {
-					return aggregateSimpleCmd("deactivate", func() error { return aggregate.Deactivate(false) })
-				}
-			} else {
-				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Activate aggregate “%s”? A new output appears in the audio panel. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Activate")
-				m.confirmAct = func() tea.Cmd { return aggregateActivateCmd(name) }
-			}
-			m.push(scrConfirm)
-			return m, nil
+			return m.confirmAggregateToggle(name)
 		}
 	}
 	if k == "d" {
@@ -1253,6 +1252,123 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.picker, cmd = m.picker.Update(msg)
 	return m, cmd
+}
+
+// confirmAggregateToggle is shared by the list (a/l) and the read-only detail
+// page (enter). Both paths carry the same restart warning and Live Mode fence.
+func (m model) confirmAggregateToggle(name string) (tea.Model, tea.Cmd) {
+	if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
+		m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
+		return m, nil
+	}
+	if m.aggregate.info.Active == name {
+		m.confirm = tuikit.NewConfirm(fmt.Sprintf("Deactivate aggregate “%s”? The virtual output disappears. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Deactivate")
+		m.confirmAct = func() tea.Cmd {
+			return aggregateSimpleCmd("deactivate", func() error { return aggregate.Deactivate(false) })
+		}
+	} else {
+		m.confirm = tuikit.NewConfirm(fmt.Sprintf("Activate aggregate “%s”? A new output appears in the audio panel. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Activate")
+		m.confirmAct = func() tea.Cmd { return aggregateActivateCmd(name) }
+	}
+	m.push(scrConfirm)
+	return m, nil
+}
+
+// openAggregateDetail reuses the picker grid in read-only mode, with only the
+// recipe's blocks. Missing interfaces are kept as grey blocks: hiding them
+// would make a disconnected recipe look empty instead of unavailable.
+func (m *model) openAggregateDetail(name string) {
+	var p aggregate.Preset
+	found := false
+	for _, preset := range m.aggregate.presets {
+		if preset.Name == name {
+			p, found = preset, true
+			break
+		}
+	}
+	if !found {
+		if loaded, err := aggregate.Load(name); err == nil {
+			p, found = loaded, true
+		}
+	}
+	if !found {
+		m.toast, _ = m.toast.SetErr("aggregate not found: " + name)
+		return
+	}
+	m.aggregate.detail = &aggregateDetail{
+		name:    name,
+		graph:   m.aggregate.graph,
+		split:   m.aggregate.split,
+		picked:  m.aggregate.picked,
+		row:     m.aggregate.row,
+		column:  m.aggregate.column,
+		offline: map[string]bool{},
+	}
+	live := map[string]patchbay.Node{}
+	for _, n := range m.aggregate.graph.Nodes {
+		live[n.Name] = n
+	}
+	var nodes []patchbay.Node
+	add := func(members []aggregate.Member) {
+		for _, mem := range members {
+			n, ok := live[mem.Node]
+			if !ok {
+				n = patchbay.Node{Name: mem.Node, Class: mem.Class, Profile: mem.Profile, Card: mem.Card, Device: mem.Device}
+				m.aggregate.detail.offline[mem.Node] = true
+			}
+			nodes = append(nodes, n)
+		}
+	}
+	add(p.Outputs)
+	add(p.Inputs)
+	m.aggregate.graph = patchbay.Graph{Nodes: nodes}
+	// Split mode keeps every block individually visible; "picked" fills them
+	// so the tree between a card's two sides is drawn like on the new page.
+	m.aggregate.split = true
+	m.aggregate.picked = map[string]bool{}
+	for _, group := range [][]aggregate.Member{p.Outputs, p.Inputs} {
+		for _, mem := range group {
+			m.aggregate.picked[mem.Node] = true
+		}
+	}
+	m.aggregate.row, m.aggregate.column = 0, 0
+	m.push(scrAggregateDetail)
+}
+
+func (m *model) closeAggregateDetail() {
+	d := m.aggregate.detail
+	if d == nil {
+		return
+	}
+	m.aggregate.graph, m.aggregate.split = d.graph, d.split
+	m.aggregate.picked = d.picked
+	m.aggregate.row, m.aggregate.column = d.row, d.column
+	m.aggregate.detail = nil
+}
+
+func (m model) aggregateDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "backspace", "q", "h":
+		m.closeAggregateDetail()
+		m.pop()
+		return m, nil
+	case "j", "down":
+		m.aggregateMove(1)
+		return m, nil
+	case "k", "up":
+		m.aggregateMove(-1)
+		return m, nil
+	case "enter", "l", "a":
+		if m.onBack() {
+			m.closeAggregateDetail()
+			m.pop()
+			return m, nil
+		}
+		if m.aggregate.detail != nil {
+			return m.confirmAggregateToggle(m.aggregate.detail.name)
+		}
+	}
+	return m, nil
 }
 
 func (m *model) toggleAggregateActive() {

@@ -81,11 +81,60 @@ func TestAggregateRowsShowOnlineStateWithoutCircle(t *testing.T) {
 			t.Fatalf("aggregate rows still carry the old marker: %q", it.Display)
 		}
 	}
-	if !strings.Contains(both, "1 out / 1 in [● online]") {
-		t.Fatalf("online row must put in/out first and badge after: %q", both)
+	if !strings.Contains(both, "[● online]   1 out / 1 in") {
+		t.Fatalf("online row must reuse the status column widths: %q", both)
 	}
-	if !strings.Contains(gone, "1 out / 0 in [offline]") {
-		t.Fatalf("offline row must put in/out first and badge after: %q", gone)
+	if !strings.Contains(gone, "[offline]    1 out / 0 in") {
+		t.Fatalf("offline row must reuse the status column widths: %q", gone)
+	}
+}
+
+func TestAggregateEnterOpensDetailPage(t *testing.T) {
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	m := initialModel()
+	m.nav = []screen{scrDevices, scrAggregate}
+	m.aggregate.presets = []aggregate.Preset{{Name: "Studio pair", Outputs: []aggregate.Member{{Node: "out_a"}}}}
+	m.picker = tuikit.NewPicker("aggregate", []tuikit.PickerItem{{Display: "Studio pair", Value: "aggregate:Studio pair"}})
+	next, _ := m.aggregateKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
+	if next.(model).top() != scrAggregateDetail {
+		t.Fatalf("enter on a recipe must open the detail page, got %v", next.(model).top())
+	}
+}
+
+func TestAggregateDetailPageShowsOnlyItsBlocks(t *testing.T) {
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	m := initialModel()
+	m.nav = []screen{scrDevices, scrAggregate}
+	m.aggregate.info.Available = true
+	m.aggregate.presets = []aggregate.Preset{{
+		Name: "Studio pair",
+		Outputs: []aggregate.Member{
+			{Node: "out_a", Class: "Audio/Sink"},
+			{Node: "out_missing", Class: "Audio/Sink"},
+		},
+	}}
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "out_a", Class: "Audio/Sink", Description: "A analog"},
+		{Name: "other", Class: "Audio/Sink", Description: "Not in the recipe"},
+	}}
+	m.openAggregateDetail("Studio pair")
+	if m.top() != scrAggregateDetail {
+		t.Fatalf("top = %v, want the detail page", m.top())
+	}
+	if m.aggregate.detail == nil || !m.aggregate.detail.offline["out_missing"] {
+		t.Fatalf("missing member must be marked offline: %+v", m.aggregate.detail)
+	}
+	view := stripANSI(m.aggregatePickView(120, 30))
+	if !strings.Contains(view, "A analog") || !strings.Contains(view, "out_missing") {
+		t.Fatalf("detail page must show both blocks, greyed one included:\n%s", view)
+	}
+	if strings.Contains(view, "Not in the recipe") {
+		t.Fatalf("detail page leaked a node from outside the recipe:\n%s", view)
+	}
+	// Enter on the page is the second Enter: it asks for activation.
+	next, _ := m.aggregateDetailKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
+	if next.(model).top() != scrConfirm {
+		t.Fatalf("enter on the detail page must confirm, got %v", next.(model).top())
 	}
 }
 
@@ -94,7 +143,7 @@ func TestAggregateLegendNamesTheNextLockAction(t *testing.T) {
 	m.nav = []screen{scrDevices, scrAggregate}
 
 	m.aggregate.info.Locked = false
-	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "A lock") || strings.Contains(hint, "A unlock") || strings.Contains(hint, "A re-lock") {
+	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "A lock") || strings.Contains(hint, "L unlock") || strings.Contains(hint, "L re-lock") || strings.Contains(hint, "A unlock") || strings.Contains(hint, "A re-lock") {
 		t.Fatalf("lock hint shown when aggregates are not fenced: %q", hint)
 	}
 	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "n new") {
@@ -103,12 +152,12 @@ func TestAggregateLegendNamesTheNextLockAction(t *testing.T) {
 
 	m.aggregate.info.Locked = true
 	m.aggregate.info.Unlocked = false
-	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "A unlock") {
-		t.Fatalf("locked aggregate must offer A unlock: %q", hint)
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "L unlock") {
+		t.Fatalf("locked aggregate must offer L unlock: %q", hint)
 	}
 	m.aggregate.info.Unlocked = true
-	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "A re-lock") {
-		t.Fatalf("session-unlocked aggregate must offer A re-lock: %q", hint)
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "L re-lock") {
+		t.Fatalf("session-unlocked aggregate must offer L re-lock: %q", hint)
 	}
 }
 

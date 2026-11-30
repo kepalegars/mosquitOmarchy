@@ -41,6 +41,7 @@ const (
 	scrSettings
 	scrAggregate
 	scrAggregatePick
+	scrAggregateDetail
 	scrFoundation
 	scrFoundationDefault
 	scrAddInterface
@@ -1439,7 +1440,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case aggregateLoadedMsg:
 		m.aggregate.loading = false
 		m.aggregate.err = ""
-		m.aggregate.info, m.aggregate.presets, m.aggregate.graph = msg.info, msg.presets, msg.graph
+		m.aggregate.info, m.aggregate.presets = msg.info, msg.presets
+		// A late reload must not replace the filtered graph of the detail page.
+		if m.aggregate.detail == nil {
+			m.aggregate.graph = msg.graph
+		}
 		if msg.err != nil {
 			m.aggregate.err = msg.err.Error()
 		}
@@ -1451,6 +1456,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case aggregateActionMsg:
+		if msg.err == nil && m.top() == scrAggregateDetail {
+			// The detail page was only the preview for this action.
+			m.closeAggregateDetail()
+			m.pop()
+		}
 		if msg.err != nil {
 			m.toast, _ = m.toast.SetErr(msg.err.Error())
 		} else {
@@ -1663,6 +1673,9 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.top() == scrAggregatePick {
 		return m.aggregatePickKey(msg)
+	}
+	if m.top() == scrAggregateDetail {
+		return m.aggregateDetailKey(msg)
 	}
 	switch m.top() {
 	case scrDevices:
