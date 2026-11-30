@@ -89,6 +89,10 @@ type PickerItem struct {
 	// marks (e.g. the ○/● checkbox); a badge that should read as a suffix
 	// to the row's own label belongs in TrailingBadge instead.
 	Badge string
+	// BadgeSubtle draws Badge in the muted glyph colour instead of the accent,
+	// so a decorative marker sits exactly like a folder's ▢/▣ square and the
+	// row reads as one of the categories rather than as a state alert.
+	BadgeSubtle bool
 	// TrailingBadge is an optional short marker rendered in the theme accent
 	// at the END of the row's title ("name  ■") rather than in the leading
 	// slot. It is for markers the user explicitly wants after the label
@@ -109,6 +113,10 @@ type PickerItem struct {
 	// counterpart of Accent, so a button reads as active without looking like
 	// a selected category.
 	Engage bool
+	// Bold renders the row's title in bold without Accent's block or the
+	// folder glyph, for a plain row that should stand out by weight alone
+	// (the "Readme" entry under the plugin tree).
+	Bold bool
 	// Suffix is optional text appended right after the title in the row's
 	// ordinary style (not the Accent block), e.g. a "  (6)" count that must
 	// stay in the normal colour next to an accented title.
@@ -423,7 +431,11 @@ func (d pickerDelegate) badgeCell(pi PickerItem) string {
 	if pad < 0 {
 		pad = 0
 	}
-	return StyleAccent.Render(badge) + strings.Repeat(" ", pad)
+	style := StyleAccent
+	if pi.BadgeSubtle {
+		style = lipgloss.NewStyle().Foreground(ColorSubtle)
+	}
+	return style.Render(badge) + strings.Repeat(" ", pad)
 }
 
 // trailingCell renders a row's TrailingBadge: two spaces then the accent
@@ -476,7 +488,7 @@ func (d pickerDelegate) titleStyleFor(pi PickerItem, index, selected int) lipglo
 // Everything else (Accent, terminal box) is delegated unchanged.
 func (d pickerDelegate) folderTitleStyle(pi PickerItem, index, selected int) lipgloss.Style {
 	st := d.titleStyleFor(pi, index, selected)
-	if pi.Folder && !pi.Flat {
+	if (pi.Folder && !pi.Flat) || pi.Bold {
 		st = st.Bold(true)
 	}
 	return st

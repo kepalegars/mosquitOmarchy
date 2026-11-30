@@ -3023,6 +3023,14 @@ apm_ensure_rx_external_editors() {
     done < <(find "$e" -maxdepth 6 -type f -iname '*Audio Editor.exe' 2>/dev/null)
   done
   ((${#found[@]})) || return 0
+  # RX opens its output with 10 channels (7.1.2 engine) and lets the OS
+  # downmix. Wine's Pulse driver rejects a channel count the sink does not
+  # have, so RX cannot open any device and shows "The audio device you used
+  # last time cannot be opened" at startup. Wine's ALSA driver passes the
+  # 10-channel stream through to PipeWire, which downmixes it, so the device
+  # opens normally.
+  WINEPREFIX="$prefix" WINEDEBUG=-all wine reg add 'HKCU\Software\Wine\Drivers' \
+    /v Audio /t REG_SZ /d alsa /f >/dev/null 2>&1 || true
   mkdir -p "$BIN_DIR" 2>/dev/null || return 0
   local exe
   for exe in "${found[@]}"; do
@@ -6770,16 +6778,20 @@ main() {
     --version)   echo "mosquito-audio-plugin-manager v0.4.0"; exit 0 ;;
     launch)
       [[ -n ${2:-} ]] || { err "usage: mosquito-audio-plugin-manager launch <exe>"; exit 1; }
+      # A standalone's exe path names its own prefix. Running it under the
+      # generic ~/.wine ignored that prefix's audio settings — RX then
+      # could not open an output device. Same derivation as launch-exe.
+      local _pfx=""
+      case "$2" in */drive_c/*) _pfx="${2%%/drive_c/*}" ;; esac
+      [[ -d $_pfx ]] || _pfx="$(default_prefix)"
       # A manager (Kilohearts Installer…) is not a plugin GUI: hold the
       # adoption watcher until it closes, so the plugins it installs from its
       # own window are tracked. A .desktop entry may still point here.
       if is_manager_exe "$2"; then
-        local _pfx
-        _pfx="$(default_prefix)"
-        case "$2" in */drive_c/*) _pfx="${2%%/drive_c/*}" ;; esac
         exec watch_for_plugins "$2" "$_pfx" >/dev/null 2>&1
       fi
-      msg "Launching wine $2"; setsid wine start /unix "$2" >/dev/null 2>&1 &
+      msg "Launching wine $2 in $_pfx"
+      setsid env WINEPREFIX="$_pfx" wine start /unix "$2" >/dev/null 2>&1 &
       exit 0 ;;
     install)
       [[ -n ${2:-} ]] || { err "usage: mosquito-audio-plugin-manager install <file>"; exit 1; }

@@ -21,12 +21,31 @@ type InfoDismissedMsg struct{}
 // make a long Info balloon past the terminal's actual size).
 type Info struct {
 	text     string
+	raw      string
 	w, h     int
 	viewport viewport.Model
 }
 
+// A line holding only this marker becomes a rule across the full width of
+// the Info viewport. Backends cannot know the terminal width; the screen can.
+const infoRuleMarker = "{{RULE}}"
+
+func stretchInfoRules(text string, width int) string {
+	if width <= 0 {
+		return text
+	}
+	rule := strings.Repeat("─", width)
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == infoRuleMarker {
+			lines[i] = rule
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func NewInfo(text string) Info {
-	return Info{text: text, viewport: viewport.New(0, 0)}
+	return Info{text: text, raw: text, viewport: viewport.New(0, 0)}
 }
 
 // SetSize bounds the modal to fit within a w x h terminal, matching the
@@ -50,6 +69,9 @@ func (i Info) SetSize(w, h int) Info {
 	}
 	off := i.viewport.YOffset
 	i.viewport = viewport.New(vpW, vpH)
+	// Re-stretch from the raw text on every resize: a rule sized for an old
+	// width must not survive a window resize at that old width.
+	i.text = stretchInfoRules(i.raw, vpW)
 	i.viewport.SetContent(lipgloss.NewStyle().Width(vpW).Render(i.text))
 	i.viewport.SetYOffset(off)
 	return i

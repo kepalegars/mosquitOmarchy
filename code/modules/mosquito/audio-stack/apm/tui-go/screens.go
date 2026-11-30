@@ -1974,10 +1974,11 @@ func (m *model) rebuildPluginPicker() {
 		return
 	}
 	items := treeItemsToPicker(uninstallTree(pluginItemsAsItems(m.pluginCache)), m.pluginChecked, m.folderExpanded)
-	// Cartouche in the same column as the ▢/▣ folder cases: the kit badge
-	// slot is that column, and a leading emoji in Display would sit one
-	// column further right on rows whose badge is blank.
-	items = append(items, tuikit.PickerItem{Display: "Readme", Badge: "📖", Value: readmeSentinel})
+	// 📖 in the badge column lines up with the ▢/▣ selection squares; the
+	// label sits in the text column, alongside the category labels.
+	// Folder rows carry a two-space tree pad in Display, so the same two
+	// spaces put "Readme" on their name column.
+	items = append(items, tuikit.PickerItem{Display: "  Readme", Badge: "📖", BadgeSubtle: true, Bold: true, Value: readmeSentinel})
 	// WithTree: ←/→ are the fold gesture here (they are not sort keys on this
 	// screen any more — the sort cycle moved to `s`), resolved by the kit from
 	// the folder the CURSOR IS IN.
