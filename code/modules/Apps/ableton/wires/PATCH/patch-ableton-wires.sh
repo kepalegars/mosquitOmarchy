@@ -111,25 +111,35 @@ ASK(){
 
 # ───────────────────────── Environnement Ableton-Wine ─────────────────────────
 _wires_root="${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires}"
-# The TUI's "run-patch" action passes no prefix at all, so find the installed
-# Work instead of assuming the WL one (most installs are X11).
+# The TUI passes the variant as WIRES_WORK; honour it exactly, otherwise find
+# the installed Work (the X11 one is the common case).
 if [[ -z ${ABLETON_PREFIX:-} ]]; then
-  for cand in "$_wires_root/root/Works/${WIRES_WORK:-Ableton-X11}/environment" \
-              "$_wires_root/root/Works/Ableton-X11/environment" \
-              "$_wires_root/root/Works/Ableton-WL/environment" \
-              "$_wires_root"/root/Works/*/environment; do
-    if [[ -d $cand/drive_c/ProgramData/Ableton ]]; then ABLETON_PREFIX="$cand"; break; fi
-  done
+  if [[ -n ${WIRES_WORK:-} ]]; then
+    cand="$_wires_root/root/Works/$WIRES_WORK/environment"
+    [[ -d $cand/drive_c/ProgramData/Ableton ]] || { err "Prefix Ableton introuvable pour $WIRES_WORK"; exit 1; }
+    ABLETON_PREFIX="$cand"
+  else
+    for cand in "$_wires_root/root/Works/Ableton-X11/environment" \
+                "$_wires_root/root/Works/Ableton-WL/environment" \
+                "$_wires_root"/root/Works/*/environment; do
+      if [[ -d $cand/drive_c/ProgramData/Ableton ]]; then ABLETON_PREFIX="$cand"; break; fi
+    done
+  fi
 fi
 ABLETON_PREFIX="${ABLETON_PREFIX:-$HOME/.wine-ableton}"
-# The R2R patch always runs under X11/XWayland, never the Wires WL runtime:
-# winewayland draws its own decorations and the shibco patch expects winex11.
+# The R2R patch itself expects winex11; winewayland draws its own decorations.
 WINE_BIN=""
 for w in "$_wires_root"/root/.runtimes/*/bin/wine; do
-  [[ $w == *Preview.WL-* ]] && continue
-  [[ -x $w ]] && WINE_BIN="$w"
+  if [[ $w != *Preview.WL-* && -x $w ]]; then WINE_BIN="$w"; fi
 done
 [ -n "$WINE_BIN" ] || WINE_BIN="$(ls -1 "$HOME/.local/opt"/wine-d2d1-nspa-*/bin/wine 2>/dev/null | head -1 || true)"
+# Live, however, must run under the runtime of the Work the caller asked for.
+LIVE_WINE="$WINE_BIN"
+if [[ ${WIRES_WORK:-} == Ableton-WL ]]; then
+  for w in "$_wires_root"/root/.runtimes/*/bin/wine; do
+    if [[ $w == *Preview.WL-* && -x $w ]]; then LIVE_WINE="$w"; fi
+  done
+fi
 [ -n "$WINE_BIN" ] || WINE_BIN="$(ls -1 "$HOME/.local/opt"/wine-*/bin/wine 2>/dev/null | head -1 || true)"
 WINEPREFIX="$ABLETON_PREFIX"
 
@@ -313,6 +323,7 @@ fi
 msg "Patch Ableton — installateur R2R lancé dans le wine d'Ableton"
 msg "  Prefix  : $ABLETON_PREFIX"
 msg "  Wine    : $WINE_BIN"
+msg "  Wine Live (Work) : $LIVE_WINE"
 
 DEST_DIR="$(dirname "$(pick_ableton)")"
 ABLETON_EXE="$(find "$DEST_DIR" -maxdepth 1 -iname 'Ableton Live 12*.exe' -not -name '*_updated*' | head -1)"
@@ -419,15 +430,14 @@ AUZ_FILE="${AUZ_FILE:-$(find_latest_auz)}"
 if [[ -n "$AUZ_FILE" && -f "$AUZ_FILE" ]]; then
   auz_win="Z:${AUZ_FILE//\//\\}"
   msg "Ouverture de l'autorisation $(basename "$AUZ_FILE") avec Ableton Live"
-  set +e
-  WINEPREFIX="$WINEPREFIX" "$WINE_BIN" "$ABLETON_EXE" "$auz_win"
-  rc=$?
-  set -e
-  if [ "$rc" -eq 0 ]; then
-    ok "Autorisation ouverte avec Ableton Live."
-  else
-    warn "Ableton s'est terminé avec le code $rc."
-  fi
+  # Détaché : Live reste ouvert, mais le patch se termine tout de suite et
+  # ses fixmes Wine ne polluent pas le terminal.
+  local log="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/ableton-authorization.log"
+  mkdir -p -- "$(dirname -- "$log")" || log=/dev/null
+  setsid env WINEPREFIX="$WINEPREFIX" "$LIVE_WINE" "$ABLETON_EXE" "$auz_win" \
+    >"$log" 2>&1 </dev/null &
+  disown 2>/dev/null || true
+  ok "Autorisation ouverte avec Ableton Live (journal : $log)."
 else
   warn "Aucun .auz dans Documents ou $HOME — ouvre-le manuellement avec Ableton."
 fi

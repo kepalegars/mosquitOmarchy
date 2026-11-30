@@ -2719,7 +2719,10 @@ cmd_run_patch(){
     [[ -f $path ]] || { warn "patch script not found for '$key' — skipped."; continue; }
     msg "Applying the $key patch: $(basename "$path")"
     case "$key" in
-      ableton-wires-wl|ableton-wires-x11) bash "$path" -y || rc=1 ;;
+      ableton-wires-wl|ableton-wires-x11)
+        local wires_work=Ableton-X11
+        if [[ $key == ableton-wires-wl ]]; then wires_work=Ableton-WL; fi
+        WIRES_WORK="$wires_work" bash "$path" -y || rc=1 ;;
       bitwig)  mq_sudo bash "$path" || rc=1 ;;
       davinci|davinci-resolve) mq_sudo bash "$path" || rc=1 ;;
       *)       bash "$path" || rc=1 ;;
