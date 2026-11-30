@@ -259,8 +259,8 @@ PY
 }
 
 do_links(){
-  local linker="$SCRIPT_DIR/../../../../mosquitomarchy/audio-stack/apm/link-vst-shared.sh"
-  [[ -x $linker ]] || linker="$HOME/mosquitOmarchy/code/modules/mosquitomarchy/audio-stack/apm/link-vst-shared.sh"
+  local linker="$SCRIPT_DIR/../../../mosquito/audio-stack/apm/link-vst-shared.sh"
+  [[ -x $linker ]] || linker="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/link-vst-shared.sh"
   [[ -x $linker ]] && bash "$linker" || warn "APM linker missing."
 }
 
