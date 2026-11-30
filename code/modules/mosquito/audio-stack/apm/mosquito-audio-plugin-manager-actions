@@ -422,8 +422,24 @@ case "$cmd" in
     ;;
 
   readme-text)
-    jq -nc --arg vst2 "$VST_VST2" --arg vst3 "$VST_VST3" --arg clap "$VST_CLAP" \
-      '{text: ("Where to point your DAW plugin folders:\n\n  vst\t→ " + $vst2 + "\n  vst3\t→ " + $vst3 + "\n  clap\t→ " + $clap)}'
+    # REAPER's External Editors needs an executable, not a .desktop file. APM
+    # drops one per installed RX version at install time; show them here so
+    # the full path is visible from Installed plugins → Readme.
+    rx_section=""
+    rx_w=""
+    for rx_w in "$BIN_DIR"/rx*-external-editor; do
+      [[ -x $rx_w ]] || continue
+      rx_name="${rx_w##*/}"
+      rx_ver="${rx_name#rx}"; rx_ver="${rx_ver%%-*}"
+      rx_section+="  RX ${rx_ver} → ${rx_w}"$'\n'
+    done
+    text=$'Where to point your DAW plugin folders:\n\n  vst\t→ '"$VST_VST2"$'\n  vst3\t→ '"$VST_VST3"$'\n  clap\t→ '"$VST_CLAP"
+    if [[ -n $rx_section ]]; then
+      text+=$'\n\n══════════════════════════════════════════════════════\nREAPER external editor\n\n'
+      text+="$rx_section"
+      text+=$'\nPoint REAPER → Preferences → External Editors → Add, then Browse... to the full path above.'
+    fi
+    jq -nc --arg text "$text" '{text:$text}'
     ;;
 
     # Windows-program-folder entries (a whole wine install, not just one
