@@ -282,6 +282,10 @@ type uiPrefs struct {
 	// true is "free" (media keys and other surfaces may move the hardware
 	// volume); false is "hardware & UI exclusive" (Mixbay owns it).
 	AllowNativeVolume bool `json:"allow_native_volume"`
+	// AggregateEnabled hides the Aggregate devices entry on the home screen.
+	// Default on: the aggregate section owns creation now, so hiding the whole
+	// feature is an explicit choice, not a side effect of a missing key.
+	AggregateEnabled bool `json:"aggregate_enabled"`
 	// LaunchAtStartup and LaunchInScratchpad default to true on a fresh
 	// install (the foundation/startup helper reads the same file).
 	LaunchAtStartup    bool `json:"launch_at_startup"`
@@ -377,7 +381,7 @@ func loadUIPrefs() uiPrefs {
 	p := uiPrefs{
 		Listed: listedConnected, LaunchAtStartup: true, LaunchInScratchpad: true,
 		HandleExternalWindows: true, DetectCards: true, NotifyCards: true,
-		NotifyDisconnected: true, AllowNativeVolume: true, WatcherMode: watcherAlways,
+		NotifyDisconnected: true, AllowNativeVolume: true, AggregateEnabled: true, WatcherMode: watcherAlways,
 	}
 	data, err := os.ReadFile(uiPrefsFile())
 	if err != nil {
@@ -420,6 +424,9 @@ func loadUIPrefs() uiPrefs {
 	// user (or Live Mode) locks them.
 	if _, ok := raw["allow_native_volume"]; !ok {
 		p.AllowNativeVolume = true
+	}
+	if _, ok := raw["aggregate_enabled"]; !ok {
+		p.AggregateEnabled = true
 	}
 	if p.WatcherMode != watcherAlways && p.WatcherMode != watcherOpen && p.WatcherMode != watcherOff {
 		p.WatcherMode = watcherAlways
@@ -623,9 +630,12 @@ func (m model) deviceItems() []tuikit.PickerItem {
 		items = append(items, tuikit.PickerItem{Display: "No interfaces connected", Disabled: true})
 	}
 	pb := tuikit.PickerItem{Display: "Aggregate devices", Value: "aggregate"}
-	if !aggregate.Available() {
+	if !m.ui.AggregateEnabled {
 		pb.Disabled = true
-		pb.Suffix = "  (needs pw-cli and pw-dump)"
+		pb.Suffix = "  (disabled in Settings)"
+	} else if !aggregate.Available() {
+		pb.Disabled = true
+		pb.Suffix = "  (needs pw-cli, pw-dump and systemctl)"
 	}
 	items = append(items,
 		pb,
@@ -726,6 +736,11 @@ func (m model) settingsItems() []tuikit.PickerItem {
 	notify := tuikit.PickerItem{Display: "Notify when an interface is connected: " + onOff(m.ui.notifies()), Value: "notify_cards"}
 	notifyGone := tuikit.PickerItem{Display: "Notify when an interface is disconnected: " + onOff(m.ui.notifiesDisconnected()), Value: "notify_disconnected"}
 	sticky := tuikit.PickerItem{Display: "Keep notifications on screen: " + onOff(m.ui.NotifySticky), Value: "notify_sticky"}
+	newAggregate := tuikit.PickerItem{Display: "New aggregate", Value: "aggregate_new"}
+	if !m.ui.AggregateEnabled {
+		newAggregate.Disabled = true
+		newAggregate.Suffix = "  (enable aggregates first)"
+	}
 	if m.ui.watcherOff() {
 		detect.Disabled = true
 		notify.Disabled = true
@@ -753,8 +768,26 @@ func (m model) settingsItems() []tuikit.PickerItem {
 		notify,
 		notifyGone,
 		sticky,
+		// Aggregate device controls live here, not on the device list: the
+		// list is recipes only, and creation is one more settings action.
+		{Display: "Aggregate devices", Heading: true, Section: true},
+		newAggregate,
+		{Display: "Aggregate devices: " + onOff(m.ui.AggregateEnabled), Value: "aggregate_enabled"},
+		{Display: "Lock aggregate changes: " + aggregateLockLabel(), Value: "aggregate_lock"},
 		{Display: "Back", Value: "back"},
 	}...)
+}
+
+// aggregateLockLabel mirrors the fence Live Mode writes. A session unlock is
+// temporary, so it is spelled out instead of looking like a permanent change.
+func aggregateLockLabel() string {
+	if !aggregate.Locked() {
+		return "off"
+	}
+	if aggregate.Unlocked() {
+		return "on (unlocked for this session)"
+	}
+	return "on"
 }
 
 // settingsNotice explains what is lost when Levels Guard was never installed.
@@ -1897,6 +1930,15 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.ui.WatcherMode = nextWatcher(m.ui.WatcherMode)
 				if !m.ui.watcherOff() && m.ui.DetectCards {
 					post = hotplugCheckCmd()
+				}
+			case "aggregate_new":
+				return m, m.openNewAggregate()
+			case "aggregate_enabled":
+				m.ui.AggregateEnabled = !m.ui.AggregateEnabled
+			case "aggregate_lock":
+				if err := aggregate.SetLock(!aggregate.Locked()); err != nil {
+					m.toast, _ = m.toast.SetErr(err.Error())
+					return m, nil
 				}
 			case "foundation":
 				m.foundationLoading = true

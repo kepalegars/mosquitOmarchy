@@ -36,6 +36,10 @@ func TestSaveListLoadDelete(t *testing.T) {
 	if active, err := ActiveName(); err != nil || active != p.Name {
 		t.Fatalf("active = %q, %v", active, err)
 	}
+	// active.json sits in the same directory but is state, not a recipe.
+	if list, err := List(); err != nil || len(list) != 1 {
+		t.Fatalf("list with active.json = %+v, %v", list, err)
+	}
 	if err := Delete(p.Name); err == nil {
 		t.Fatal("active preset must not be deleted")
 	}

@@ -198,17 +198,20 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			nodes[n.Name] = true
 		}
 		for _, p := range m.aggregate.presets {
-			state := "offline"
+			badge := "offline"
 			if aggregatePresetOnline(p, nodes) {
-				state = "online"
+				badge = "● online"
 			}
 			if m.aggregate.info.Active == p.Name {
-				state = "active"
+				badge = "● active"
 			}
+			prefix := fmt.Sprintf("  %-28s %-12s ",
+				p.Name, fmt.Sprintf("%d out / %d in", len(p.Outputs), len(p.Inputs)))
 			row := tuikit.PickerItem{
-				Display: fmt.Sprintf("  %-28s %-9s %d out / %d in",
-					p.Name, state, len(p.Outputs), len(p.Inputs)),
-				Value: "aggregate:" + p.Name,
+				Display:   prefix + "[" + badge + "]",
+				Dim:       badge == "offline",
+				DimPrefix: len([]rune(prefix)),
+				Value:     "aggregate:" + p.Name,
 			}
 			if locked {
 				row.Disabled = true
@@ -239,12 +242,9 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 		}
 		items = append(items, it)
 	}
-	// Navigation rows end with the regular Back button; New sits right before
-	// it. There is no Close row on this screen.
-	return append(items,
-		tuikit.PickerItem{Display: "New aggregate (n)", Value: "new"},
-		tuikit.PickerItem{Display: "Back", Value: "back"},
-	)
+	// Creation moved to Settings → Aggregate devices; this list is only for
+	// saved recipes. There is no Close row on this screen.
+	return append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 }
 
 // aggregatePickLists splits the live graph into the two columns of the
@@ -1136,6 +1136,10 @@ func (m model) selectedAggregate() (string, bool) {
 }
 
 func (m *model) openNewAggregate() tea.Cmd {
+	if !m.ui.AggregateEnabled {
+		m.toast, _ = m.toast.SetWarn("Aggregate devices are disabled in Settings")
+		return nil
+	}
 	if !m.aggregate.info.Available {
 		m.toast, _ = m.toast.SetWarn("Aggregate devices need pw-cli and pw-dump")
 		return nil
@@ -1162,8 +1166,6 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.patchbay.loading = true
 		m.syncPicker()
 		return m, tea.Batch(loadAggregateCmd(), loadPatchbayCmd())
-	case "n":
-		return m, m.openNewAggregate()
 	case "s":
 		return m, m.promptPatchbaySave()
 	case "p":
@@ -1208,8 +1210,6 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.push(scrConfirm)
 			return m, nil
-		case "new":
-			return m, m.openNewAggregate()
 		}
 		if m.picker.SelectedValue() == "refresh" {
 			m.aggregate.loading = true
@@ -1222,12 +1222,12 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.aggregate.info.Active == name {
-				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Deactivate aggregate “%s”? The virtual output disappears.", name), "Cancel", "Deactivate")
+				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Deactivate aggregate “%s”? The virtual output disappears. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Deactivate")
 				m.confirmAct = func() tea.Cmd {
 					return aggregateSimpleCmd("deactivate", func() error { return aggregate.Deactivate(false) })
 				}
 			} else {
-				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Activate aggregate “%s”? A new output appears in the audio panel.", name), "Cancel", "Activate")
+				m.confirm = tuikit.NewConfirm(fmt.Sprintf("Activate aggregate “%s”? A new output appears in the audio panel. PipeWire restarts briefly — audio will cut.", name), "Cancel", "Activate")
 				m.confirmAct = func() tea.Cmd { return aggregateActivateCmd(name) }
 			}
 			m.push(scrConfirm)

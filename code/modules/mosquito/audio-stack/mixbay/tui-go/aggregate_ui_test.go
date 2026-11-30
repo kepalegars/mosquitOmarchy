@@ -33,6 +33,21 @@ func TestAggregateSaveReturnsToDeviceList(t *testing.T) {
 	}
 }
 
+func TestAggregateRowDisabledInSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := initialModel()
+	m.ui.AggregateEnabled = false
+	var row tuikit.PickerItem
+	for _, it := range m.deviceItems() {
+		if it.Value == "aggregate" {
+			row = it
+		}
+	}
+	if !row.Disabled || !strings.Contains(row.Suffix, "disabled in Settings") {
+		t.Fatalf("aggregate entry must be greyed when disabled: %+v", row)
+	}
+}
+
 func TestAggregateRowIsProminent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	row := deviceRow(t, "aggregate")
@@ -66,11 +81,11 @@ func TestAggregateRowsShowOnlineStateWithoutCircle(t *testing.T) {
 			t.Fatalf("aggregate rows still carry the old marker: %q", it.Display)
 		}
 	}
-	if !strings.Contains(both, "online") {
-		t.Fatalf("present recipe must read online: %q", both)
+	if !strings.Contains(both, "1 out / 1 in [● online]") {
+		t.Fatalf("online row must put in/out first and badge after: %q", both)
 	}
-	if !strings.Contains(gone, "offline") {
-		t.Fatalf("recipe with a missing member must read offline: %q", gone)
+	if !strings.Contains(gone, "1 out / 0 in [offline]") {
+		t.Fatalf("offline row must put in/out first and badge after: %q", gone)
 	}
 }
 
@@ -82,8 +97,8 @@ func TestAggregateLegendNamesTheNextLockAction(t *testing.T) {
 	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "A lock") || strings.Contains(hint, "A unlock") || strings.Contains(hint, "A re-lock") {
 		t.Fatalf("lock hint shown when aggregates are not fenced: %q", hint)
 	}
-	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "n new aggregate") {
-		t.Fatalf("new-aggregate legend missing: %q", hint)
+	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "n new") {
+		t.Fatalf("new-aggregate legend must live in Settings now: %q", hint)
 	}
 
 	m.aggregate.info.Locked = true
@@ -607,9 +622,11 @@ func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 	if len(items) < 2 {
 		t.Fatal("menu is missing its navigation rows")
 	}
-	newRow, backRow := items[len(items)-2], items[len(items)-1]
-	if newRow.Value != "new" || !strings.Contains(newRow.Display, "New aggregate (n)") {
-		t.Fatalf("New aggregate row must sit just before Back: %+v", newRow)
+	backRow := items[len(items)-1]
+	for _, it := range items {
+		if it.Value == "new" {
+			t.Fatalf("New aggregate must live in Settings, not the list: %+v", it)
+		}
 	}
 	if backRow.Value != "back" || backRow.Display != "Back" {
 		t.Fatalf("Back must be the last row, with no Close: %+v", backRow)

@@ -373,7 +373,7 @@ func (m model) legendLine(w int) string {
 				lock = " · A unlock"
 			}
 		}
-		hint = "n new aggregate · a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
+		hint = "a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
 	case scrAggregatePick:
 		split := "split off"
 		if m.aggregate.split {

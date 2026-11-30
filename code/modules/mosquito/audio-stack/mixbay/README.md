@@ -671,6 +671,7 @@ dans le graphe vivant.
 - **Card watcher** : `Always on` (par défaut), `Only when Mixbay is open`, ou
   `Off`. En `Off`, les deux options ci-dessus sont grisées et affichées
   `off` ; leurs valeurs sont conservées et reviennent à la réactivation.
+- **Aggregate devices** (nouvelle catégorie, juste après le watcher) : **New aggregate** (création), **Aggregate devices on/off** (défaut on : cache l'entrée sur l'accueil) et **Lock aggregate changes on/off** (le verrou partagé avec Live Mode). Voir la section Agrégats ci-dessous.
 - **Levels Guard** : si le plugin est installé mais que son panneau a disparu
   de la barre Omarchy (shell.json restauré, rechargement du shell, clone
   supprimé), le watcher envoie une notification `Levels Guard needs repair`
@@ -696,11 +697,17 @@ dans un drop-in `~/.config/pipewire/pipewire.conf.d/zz-mixbay-aggregate.conf`,
 puis redémarre le stack audio de façon contrôlée (voir plus bas) ; aucune
 horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
-- `Devices → Aggregate devices` : le menu liste les agrégats puis les liens
-  bruts dans deux sections alignées comme **Audio interface profiles**, avec
-  **New aggregate (n)** juste avant **Back** (la touche `n` fait la même chose).
-  `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
-  droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
+- `Devices → Aggregate devices` : le menu liste les recettes puis les liens
+  bruts dans deux sections alignées comme **Audio interface profiles**. Chaque
+  recette affiche `n out / m in [● online]` (ou `[● active]`) quand ses membres
+  sont dans le graphe, `[offline]` sinon — le badge est grisé comme sur
+  l'accueil. Plus de `New aggregate` ici ni de touche `n` : la création est dans
+  `Settings → Aggregate devices`.
+- `Settings → Aggregate devices` (après **Interface watcher**) : **New
+  aggregate**, **Aggregate devices on/off** (désactive l'entrée du menu
+  d'accueil, défaut on) et **Lock aggregate changes on/off** (le même verrou que
+  Live Mode ; un déverrouillage de session est signalé). **New aggregate** ouvre
+  **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
   ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
   lignes, groupées par carte, jamais entrelacées. L'arbre n'apparaît **que là
   où il relie** : il faut au moins une entrée et une sortie validées. Il est
@@ -740,8 +747,10 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   `systemctl --user restart pipewire pipewire-pulse wireplumber` et attend que
   le nœud `agg_<slug>` apparaisse (15 s max). C'est une coupure audio brève mais
   volontaire : c'est le seul moyen fiable de charger `combine-stream` dans le
-  vrai démon avec un resampling par membre. Un échec (config refusée, nœud
-  absent) restaure le fichier précédent et redémarre le stack ; jamais un
+  vrai démon avec un resampling par membre. La confirmation d'activation comme
+  de désactivation prévient explicitement du restart et de la coupure audio.
+  Un échec (config refusée, nœud absent) restaure le fichier précédent et
+  redémarre le stack ; jamais un
   agrégat à moitié chargé. Le sink `agg_<slug>` apparaît ensuite dans le panneau
   audio Omarchy comme une sortie normale, et le choix de cette sortie reste à
   l'utilisateur. La désactivation supprime d'abord le drop-in, redémarre, puis

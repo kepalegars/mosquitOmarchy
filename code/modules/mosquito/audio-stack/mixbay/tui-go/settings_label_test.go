@@ -57,6 +57,32 @@ func TestStickyNoticeGreyedWithDetection(t *testing.T) {
 	}
 }
 
+func TestAggregateSettingsSection(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	m := initialModel()
+	watcher, aggregateSection := -1, -1
+	for i, it := range m.settingsItems() {
+		if it.Heading && it.Display == "Interface watcher" {
+			watcher = i
+		}
+		if it.Heading && it.Display == "Aggregate devices" {
+			aggregateSection = i
+		}
+	}
+	if watcher < 0 || aggregateSection <= watcher {
+		t.Fatalf("Aggregate devices section must follow Interface watcher: %d, %d", watcher, aggregateSection)
+	}
+	if got := settingRow(t, "aggregate_enabled").Display; got != "Aggregate devices: on" {
+		t.Fatalf("aggregate switch reads %q", got)
+	}
+	for _, value := range []string{"aggregate_new", "aggregate_enabled", "aggregate_lock"} {
+		if row := settingRow(t, value); row.Value != value {
+			t.Fatalf("%s row is inert: %+v", value, row)
+		}
+	}
+}
+
 func TestDetectSettingName(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if got := settingRow(t, "detect_cards").Display; !strings.Contains(got, "interface") {
