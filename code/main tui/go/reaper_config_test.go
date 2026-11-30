@@ -12,7 +12,7 @@ import (
 
 // TestPOnReaperOpensConfigPrompt: P is the per-row REAPER config action, like P
 // on DaVinci. It must warn about replacing the config, name the backup, and
-// default to System fonts.
+// default to Roboto fonts.
 func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
@@ -31,14 +31,14 @@ func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 		}
 	}
 
-	// The default button is Yes = System fonts, not the Extra (Reapertips) one.
+	// The default button is Yes = Roboto fonts, not the Extra (Fira Sans) one.
 	_, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("Enter on the REAPER config confirm returned no answer")
 	}
 	res, ok := cmd().(tuikit.ConfirmResultMsg)
 	if !ok || res.Canceled || res.Extra || !res.Yes {
-		t.Fatalf("default REAPER font answer = %+v, want Yes (System fonts)", res)
+		t.Fatalf("default REAPER font answer = %+v, want Yes (Roboto fonts)", res)
 	}
 
 	m = flatSetup()

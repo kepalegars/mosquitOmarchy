@@ -1516,8 +1516,8 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			return m.startWorking("Restoring the REAPER config",
 				workingArgs("reaper-custom-config-revert", nil)...)
 		}
-		// REAPER config: the three buttons are Cancel / Reapertips fonts /
-		// System fonts (the default). Extra carries the Reapertips choice.
+		// REAPER config: the three buttons are Cancel / Fira Sans fonts /
+		// Roboto fonts (the default). Extra carries the Fira Sans choice.
 		if m.pendingAction == "reaper-custom-config" {
 			if msg.Canceled || (!msg.Yes && !msg.Extra) {
 				m.pendingAction = ""
@@ -4296,8 +4296,8 @@ func reaperConfigLines() []string {
 		"code/modules/Apps/reaper/backups/<date>-install/.",
 		"",
 		"FONTS",
-		" • System fonts: the font Omarchy currently uses (recommended, default).",
-		" • Reapertips fonts: install Fira Sans + Roboto and keep the theme's own.",
+		" • Roboto fonts: Roboto, installed automatically if missing (default).",
+		" • Fira Sans fonts: the Reapertips theme's own family, installed if missing.",
 	}
 }
 
@@ -4336,7 +4336,7 @@ func (m model) reaperConfirm(missingAddons, running bool) tuikit.Confirm {
 		rows = 3
 	}
 	return tuikit.NewConfirm(reaperConfigHead(missingAddons, false), m.pendingNo, m.pendingYes).
-		WithExtra("Reapertips fonts", "r").
+		WithExtra("Fira Sans fonts", "r").
 		FocusYes().
 		SetList("", reaperConfigLines(), rows)
 }
@@ -4346,7 +4346,7 @@ func (m model) confirmReaperConfig() (model, tea.Cmd) {
 	m.reaperAddonsMissing, m.reaperRunning, m.reaperRetryAsked = false, false, false
 	m.pendingMsg = reaperConfigPrompt(false, false)
 	m.pendingNo = "Cancel"
-	m.pendingYes = "System fonts"
+	m.pendingYes = "Roboto fonts"
 	m.push(scrConfirm)
 	m.confirm = m.reaperConfirm(false, false)
 	return m, tea.Batch(fetchReaperAddonsStatusCmd(), fetchReaperRunningCmd())
