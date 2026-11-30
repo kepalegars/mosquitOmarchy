@@ -227,6 +227,24 @@ if marker4 not in s:
         s = s[:loop] + inject + s[loop + len('    while :; do\n'):]
     else:
         sys.stderr.write("warn: could not skip the Wires settings table (upstream changed)\n")
+# Mixbay owns the card profiles and the realtime limits. Wires' install-time
+# steps would switch every USB interface to its raw pro-audio profile (breaking
+# HiFi/UCM defaults such as HiFi__Line5__sink or the SSL 12 pair split) and
+# write its own limits.d file. Keep both host settings under Mixbay/Omarchy.
+marker6 = "# mosquitomarchy: keep card profiles with Mixbay"
+if marker6 not in s:
+    needle6 = 'wires_pipewire_profile() {\n'
+    if needle6 in s:
+        s = s.replace(needle6, needle6 + '    ' + marker6 + '\n    return 0\n', 1)
+    else:
+        sys.stderr.write("warn: could not disable the Wires pro-audio step (upstream changed)\n")
+marker7 = "# mosquitomarchy: keep realtime limits with Mixbay"
+if marker7 not in s:
+    needle7 = 'wires_configure_audio_priority() {\n'
+    if needle7 in s:
+        s = s.replace(needle7, needle7 + '    ' + marker7 + '\n    return 0\n', 1)
+    else:
+        sys.stderr.write("warn: could not disable the Wires realtime-limits step (upstream changed)\n")
 open(p, "w", encoding="utf-8").write(s)
 PY
 
