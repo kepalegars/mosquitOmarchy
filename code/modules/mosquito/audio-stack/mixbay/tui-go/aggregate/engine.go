@@ -1,8 +1,8 @@
 package aggregate
 
 import (
-	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -17,11 +17,13 @@ var runCommand = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).Output()
 }
 
-// Available reports whether the two PipeWire CLI tools the engine needs exist.
+// Available reports whether the tools the engine needs exist. Activation writes
+// a PipeWire drop-in and restarts the user services, so systemctl is required too.
 func Available() bool {
 	_, cli := exec.LookPath("pw-cli")
 	_, dump := exec.LookPath("pw-dump")
-	return cli == nil && dump == nil
+	_, systemctl := exec.LookPath("systemctl")
+	return cli == nil && dump == nil && systemctl == nil
 }
 
 // Info is the one payload the TUI, the CLI, pipewire-settings and live mode
@@ -125,32 +127,25 @@ func graphRate() int {
 	return n
 }
 
-var objectID = regexp.MustCompile(`Object:\s*(\d+)`)
-
-func loadModule(args string) (int, error) {
-	out, err := runCommand("pw-cli", "load-module", "libpipewire-module-combine-stream", args)
+// snapshotLinks remembers the links combine-stream created, so Repair can put
+// back exactly those instead of guessing combine-stream's port names.
+func snapshotLinks(p Preset) []patchbay.Link {
+	g, err := patchbay.Snapshot()
 	if err != nil {
-		return 0, fmt.Errorf("pw-cli load-module: %w", err)
+		return nil
 	}
-	m := objectID.FindSubmatch(out)
-	if len(m) < 2 {
-		return 0, fmt.Errorf("pw-cli did not report a module id: %s", strings.TrimSpace(string(out)))
+	var links []patchbay.Link
+	for _, l := range g.Links {
+		if l.OutNode == p.SinkName() || l.InNode == p.SourceName() {
+			links = append(links, l)
+		}
 	}
-	id, err := strconv.Atoi(string(m[1]))
-	if err != nil {
-		return 0, err
-	}
-	return id, nil
+	return links
 }
 
-func unloadModule(id int) error {
-	_, err := runCommand("pw-cli", "unload-module", strconv.Itoa(id))
-	return err
-}
-
-// Activate loads the combine-stream modules for one preset. Everything is
-// unloaded again if any half of the load fails: a partial aggregate is worse
-// than none.
+// Activate writes the combine-stream drop-in and restarts PipeWire, then waits
+// for the virtual nodes. Any failure puts the previous config back: a partial
+// or invalid graph is worse than no aggregate.
 func Activate(p Preset, bypassLock bool) error {
 	if !bypassLock {
 		if err := EnsureWritable(); err != nil {
@@ -163,6 +158,11 @@ func Activate(p Preset, bypassLock bool) error {
 	if !p.Applies() {
 		return fmt.Errorf("interfaces changed — reload the preset before activating it")
 	}
+	// One aggregate at a time. Re-applying the same recipe is allowed and
+	// rewrites the drop-in, which is also how a stale file gets replaced.
+	if active, _ := ActiveName(); active != "" && active != p.Name {
+		return fmt.Errorf("an aggregate is already active: %s (deactivate it first)", active)
+	}
 	rate := p.Rate
 	if rate == 0 {
 		rate = graphRate()
@@ -170,106 +170,117 @@ func Activate(p Preset, bypassLock bool) error {
 	if rate == 0 {
 		rate = 48000
 	}
-	rt, _ := readRuntime()
-	if len(rt.Modules) > 0 {
-		return fmt.Errorf("an aggregate is already active: %s (deactivate it first)", rt.Name)
+	previous, hadPrevious := readDropin()
+	if err := writeAtomic(dropinPath(), dropinContent(p, rate)); err != nil {
+		return err
 	}
-	var loaded []int
-	rollback := func() {
-		for i := len(loaded) - 1; i >= 0; i-- {
-			_ = unloadModule(loaded[i])
-		}
-	}
-	if len(p.Outputs) > 0 {
-		display := p.DisplayName
-		if display == "" {
-			display = p.Name
-		}
-		id, err := loadModule(moduleArgs(p, p.SinkName(), display, "sink", p.Outputs, rate))
-		if err != nil {
-			rollback()
-			return err
-		}
-		loaded = append(loaded, id)
-	}
-	if len(p.Inputs) > 0 {
-		display := p.DisplayName
-		if display == "" {
-			display = p.Name
-		}
-		id, err := loadModule(moduleArgs(p, p.SourceName(), display+" (inputs)", "source", p.Inputs, rate))
-		if err != nil {
-			rollback()
-			return err
-		}
-		loaded = append(loaded, id)
-	}
-	rt = runtimeState{Name: p.Name, Modules: loaded}
-	_ = writeRuntime(rt)
-	if err := SetActive(p.Name); err != nil {
-		rollback()
+	fail := func(err error) error {
+		restoreDropin(previous, hadPrevious)
+		_ = restartPipeWire()
+		_ = ClearActive()
 		_ = clearRuntime()
 		return err
 	}
-	// Remember the links the module created. Repair uses this snapshot instead
-	// of guessing combine-stream's port names.
-	if g2, err := patchbay.Snapshot(); err == nil {
-		var links []patchbay.Link
-		for _, l := range g2.Links {
-			if l.OutNode == p.SinkName() || l.InNode == p.SourceName() {
-				links = append(links, l)
-			}
-		}
-		rt.Links = links
-		_ = writeRuntime(rt)
+	if err := SetActive(p.Name); err != nil {
+		return fail(err)
 	}
+	if err := restartPipeWire(); err != nil {
+		return fail(err)
+	}
+	if err := waitForNodes(p.nodeNames(), true); err != nil {
+		return fail(err)
+	}
+	rt := runtimeState{Name: p.Name, Links: snapshotLinks(p)}
+	if err := writeRuntime(rt); err != nil {
+		return err
+	}
+	toggleGuard(true)
 	return nil
 }
 
-// Deactivate unloads exactly what Activate loaded. Module IDs are per-boot and
-// therefore live in the runtime dir, never in the persistent preset.
+// Deactivate removes the drop-in and restarts PipeWire. The file is removed
+// before active.json so a crash can never leave a loaded aggregate that Mixbay
+// no longer knows about.
 func Deactivate(bypassLock bool) error {
 	if !bypassLock {
 		if err := EnsureWritable(); err != nil {
 			return err
 		}
 	}
-	rt, err := readRuntime()
-	if err != nil {
+	name, _ := ActiveName()
+	previous, had := readDropin()
+	if !had {
+		_ = ClearActive()
+		_ = clearRuntime()
+		toggleGuard(false)
+		return nil
+	}
+	if err := os.Remove(dropinPath()); err != nil {
 		return err
 	}
-	var errs []string
-	for i := len(rt.Modules) - 1; i >= 0; i-- {
-		if err := unloadModule(rt.Modules[i]); err != nil {
-			errs = append(errs, err.Error())
+	if err := restartPipeWire(); err != nil {
+		// Put the aggregate back rather than leave a half-removed graph.
+		_ = writeAtomic(dropinPath(), previous)
+		_ = restartPipeWire()
+		return err
+	}
+	if name != "" {
+		if p, err := Load(name); err == nil {
+			_ = waitForNodes(p.nodeNames(), false)
 		}
 	}
 	_ = clearRuntime()
 	if err := ClearActive(); err != nil {
-		errs = append(errs, err.Error())
+		return err
 	}
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
-	}
+	toggleGuard(false)
 	return nil
 }
 
-// Restore is what the user service calls at login. It never consults the live
-// lock: the lock protects interactive changes, not session startup.
+// Restore is what the user service calls at login. It does not consult the live
+// lock: the lock protects interactive changes, not session startup. The drop-in
+// is regenerated from the recipe, so a deleted or edited file heals itself.
 func Restore() error {
 	name, err := ActiveName()
-	if err != nil || name == "" {
+	if err != nil {
 		return err
+	}
+	if name == "" {
+		// No active recipe: a leftover drop-in would be a phantom aggregate.
+		if dropinExists() {
+			_ = os.Remove(dropinPath())
+			return restartPipeWire()
+		}
+		return nil
 	}
 	p, err := Load(name)
 	if err != nil {
 		return err
 	}
-	rt, _ := readRuntime()
-	if len(rt.Modules) > 0 {
-		return nil
+	rate := p.Rate
+	if rate == 0 {
+		rate = graphRate()
 	}
-	return Activate(p, true)
+	if rate == 0 {
+		rate = 48000
+	}
+	want := dropinContent(p, rate)
+	have, err := os.ReadFile(dropinPath())
+	if err != nil || string(have) != string(want) {
+		previous, hadPrevious := readDropin()
+		if err := writeAtomic(dropinPath(), want); err != nil {
+			return err
+		}
+		if err := restartPipeWire(); err != nil {
+			restoreDropin(previous, hadPrevious)
+			_ = restartPipeWire()
+			return err
+		}
+	}
+	if err := waitForNodes(p.nodeNames(), true); err != nil {
+		return err
+	}
+	return writeRuntime(runtimeState{Name: p.Name, Links: snapshotLinks(p)})
 }
 
 // Repair re-adds links that an external graph editor removed. It never
@@ -326,11 +337,6 @@ func Status() (Info, error) {
 	if err != nil {
 		return st, err
 	}
-	if len(rt.Modules) == 0 {
-		st.State = "degraded"
-		st.Reason = "no module loaded"
-		return st, nil
-	}
 	g, err := patchbay.Snapshot()
 	if err != nil {
 		st.State = "degraded"
@@ -365,6 +371,9 @@ func Status() (Info, error) {
 	if len(st.Missing) > 0 {
 		st.State = "degraded"
 		st.Reason = "virtual node missing"
+	} else if !dropinExists() {
+		st.State = "degraded"
+		st.Reason = "config drop-in missing"
 	} else if !st.LinksOK {
 		st.State = "degraded"
 		st.Reason = "a link was removed"

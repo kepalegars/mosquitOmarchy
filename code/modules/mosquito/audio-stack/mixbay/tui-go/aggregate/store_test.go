@@ -8,6 +8,7 @@ import (
 
 func useStore(t *testing.T) {
 	t.Helper()
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 }

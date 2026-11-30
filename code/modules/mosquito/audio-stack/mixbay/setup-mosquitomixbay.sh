@@ -341,7 +341,6 @@ cat > "$UNIT_DIR/mixbay-aggregate.service" <<'EOF'
 [Unit]
 Description=Mixbay aggregate devices (restore active recipe)
 After=pipewire.service wireplumber.service
-ConditionPathExists=%h/.config/mosquitomixbay/aggregate/active.json
 
 [Service]
 Type=oneshot

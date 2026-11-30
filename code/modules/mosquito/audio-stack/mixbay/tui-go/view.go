@@ -362,7 +362,18 @@ func (m model) legendLine(w int) string {
 	case scrSettings:
 		hint = "←/→/enter/l toggle · esc/h/q back"
 	case scrAggregate:
-		hint = "n new · a activate/deactivate · d delete · p repair · A lock · s save links · r refresh · esc/h/q back"
+		// A is only meaningful while Live Mode fences aggregates; the label
+		// says what pressing it will do, and it disappears when there is
+		// nothing to lock or unlock.
+		lock := ""
+		if m.aggregate.info.Locked {
+			if m.aggregate.info.Unlocked {
+				lock = " · A re-lock"
+			} else {
+				lock = " · A unlock"
+			}
+		}
+		hint = "n new aggregate · a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
 	case scrAggregatePick:
 		split := "split off"
 		if m.aggregate.split {

@@ -691,8 +691,10 @@ dans le graphe vivant.
 
 Un agrégat est une **recette locale** qui transforme plusieurs interfaces en une
 seule sortie virtuelle (et optionnellement une seule entrée) via
-`libpipewire-module-combine-stream`. Rien n'est écrit dans la config PipeWire,
-aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
+`libpipewire-module-combine-stream`. L'activation écrit uniquement ces modules
+dans un drop-in `~/.config/pipewire/pipewire.conf.d/zz-mixbay-aggregate.conf`,
+puis redémarre le stack audio de façon contrôlée (voir plus bas) ; aucune
+horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
 - `Devices → Aggregate devices` : le menu liste les agrégats puis les liens
   bruts dans deux sections alignées comme **Audio interface profiles**, avec
@@ -733,23 +735,35 @@ aucune horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   compris un sous-ensemble partiel, et `enter`/`l` demandent un nom sur une
   interface et retournent en arrière sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
   (`alc257 analog`, etc.) et **exclut toujours Superwhisper**.
-- `a` active/désactive la recette sélectionnée. L'activation charge le module
-  avec `pw-cli load-module` (pas de redémarrage du graphe) et crée un sink
-  `agg_<slug>` : il apparaît dans le panneau audio Omarchy comme une sortie
-  normale. Le choix de cette sortie reste à l'utilisateur.
+- `a` active/désactive la recette sélectionnée. L'activation (ré)écrit le
+  drop-in `zz-mixbay-aggregate.conf`, puis exécute
+  `systemctl --user restart pipewire pipewire-pulse wireplumber` et attend que
+  le nœud `agg_<slug>` apparaisse (15 s max). C'est une coupure audio brève mais
+  volontaire : c'est le seul moyen fiable de charger `combine-stream` dans le
+  vrai démon avec un resampling par membre. Un échec (config refusée, nœud
+  absent) restaure le fichier précédent et redémarre le stack ; jamais un
+  agrégat à moitié chargé. Le sink `agg_<slug>` apparaît ensuite dans le panneau
+  audio Omarchy comme une sortie normale, et le choix de cette sortie reste à
+  l'utilisateur. La désactivation supprime d'abord le drop-in, redémarre, puis
+  efface `active.json` ; un crash entre les deux est donc réparé au login.
 - Chaque membre a sa correction de dérive (`resample.quality`, défaut 4) sauf
   quand il partage un `clock.name` avec le maître (`resample.disable`). Le
   taux/quantum et le fait que le resampling soit actif sont affichés ; aucun
   bit-perfect n'est promis.
-- Un seul agrégat actif à la fois. Le fichier `active.json` est relu au login
-  par `mixbay-aggregate.service`. `mixbay-aggregate-guard.service` écoute
+- Un seul agrégat actif à la fois. Le drop-in est relu par PipeWire à chaque
+  login ; `mixbay-aggregate.service` régénère ensuite le fichier depuis
+  `active.json` (donc une recette modifiée ou un drop-in supprimé se répare) et
+  réenregistre les liens attendus. `mixbay-aggregate-guard.service` écoute
   `pw-mon` (événements, jamais de polling) et rejoue les liens qu'un éditeur de
-  graphe aurait supprimés — sans jamais en déconnecter.
-- `p` répare manuellement, `d` supprime une recette, `A` lève le verrou Live
-  Mode pour la session.
+  graphe aurait supprimés — sans jamais en déconnecter. L'activation démarre le
+  guard et la désactivation l'arrête, même pour un agrégat créé après le login.
+- `p` répare manuellement, `d` supprime une recette, `A` affiche l'action de
+  verrouillage disponible (`unlock` ou `re-lock`) et disparaît quand Live Mode
+  ne verrouille pas les agrégats.
 - `~/.config/mosquitomixbay/aggregate/` contient les recettes, `active.json` et
-  les fichiers de verrou ; les IDs de modules et les liens attendus vivent dans
-  `$XDG_RUNTIME_DIR/mixbay-aggregate.json`.
+  les fichiers de verrou ; le drop-in vit dans
+  `~/.config/pipewire/pipewire.conf.d/` et les liens attendus dans
+  `$XDG_RUNTIME_DIR/mixbay-aggregate.json` (plus aucun ID de module).
 
 ```bash
 mosquito-mixbay-actions aggregate-status-json

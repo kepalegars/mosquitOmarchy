@@ -44,8 +44,62 @@ func TestAggregateRowIsProminent(t *testing.T) {
 	}
 }
 
+func TestAggregateRowsShowOnlineStateWithoutCircle(t *testing.T) {
+	m := initialModel()
+	m.aggregate.info.Available = true
+	m.aggregate.presets = []aggregate.Preset{
+		{Name: "Both", Outputs: []aggregate.Member{{Node: "out_a"}}, Inputs: []aggregate.Member{{Node: "in_a"}}},
+		{Name: "Gone", Outputs: []aggregate.Member{{Node: "out_missing"}}},
+	}
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "out_a"}, {Name: "in_a"},
+	}}
+	var both, gone string
+	for _, it := range m.aggregateItems() {
+		switch it.Value {
+		case "aggregate:Both":
+			both = it.Display
+		case "aggregate:Gone":
+			gone = it.Display
+		}
+		if strings.Contains(it.Display, "○") || strings.Contains(it.Display, "saved") {
+			t.Fatalf("aggregate rows still carry the old marker: %q", it.Display)
+		}
+	}
+	if !strings.Contains(both, "online") {
+		t.Fatalf("present recipe must read online: %q", both)
+	}
+	if !strings.Contains(gone, "offline") {
+		t.Fatalf("recipe with a missing member must read offline: %q", gone)
+	}
+}
+
+func TestAggregateLegendNamesTheNextLockAction(t *testing.T) {
+	m := initialModel()
+	m.nav = []screen{scrDevices, scrAggregate}
+
+	m.aggregate.info.Locked = false
+	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "A lock") || strings.Contains(hint, "A unlock") || strings.Contains(hint, "A re-lock") {
+		t.Fatalf("lock hint shown when aggregates are not fenced: %q", hint)
+	}
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "n new aggregate") {
+		t.Fatalf("new-aggregate legend missing: %q", hint)
+	}
+
+	m.aggregate.info.Locked = true
+	m.aggregate.info.Unlocked = false
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "A unlock") {
+		t.Fatalf("locked aggregate must offer A unlock: %q", hint)
+	}
+	m.aggregate.info.Unlocked = true
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "A re-lock") {
+		t.Fatalf("session-unlocked aggregate must offer A re-lock: %q", hint)
+	}
+}
+
 func TestAggregateItemsGreyWhenLocked(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	if err := aggregate.SetLock(true); err != nil {

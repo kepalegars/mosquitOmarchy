@@ -229,9 +229,8 @@ func EnsureWritable() error {
 }
 
 type runtimeState struct {
-	Name    string          `json:"name"`
-	Modules []int           `json:"modules"`
-	Links   []patchbay.Link `json:"links,omitempty"`
+	Name  string          `json:"name"`
+	Links []patchbay.Link `json:"links,omitempty"`
 }
 
 func readRuntime() (runtimeState, error) {

@@ -146,6 +146,23 @@ func isSuperwhisper(n patchbay.Node) bool {
 	return false
 }
 
+// aggregatePresetOnline mirrors the audio foundation's online/offline column:
+// every member must still be in the live graph, otherwise activation cannot
+// bind that member.
+func aggregatePresetOnline(p aggregate.Preset, nodes map[string]bool) bool {
+	if len(p.Outputs)+len(p.Inputs) == 0 {
+		return false
+	}
+	for _, group := range [][]aggregate.Member{p.Outputs, p.Inputs} {
+		for _, mem := range group {
+			if !nodes[mem.Node] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (m model) aggregateItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	locked := m.aggregate.info.Locked && !m.aggregate.info.Unlocked
@@ -176,15 +193,21 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 		if len(m.aggregate.presets) == 0 {
 			items = append(items, tuikit.PickerItem{Display: "  no aggregate yet", Disabled: true})
 		}
+		nodes := make(map[string]bool, len(m.aggregate.graph.Nodes))
+		for _, n := range m.aggregate.graph.Nodes {
+			nodes[n.Name] = true
+		}
 		for _, p := range m.aggregate.presets {
-			mark := "○"
-			state := "saved"
+			state := "offline"
+			if aggregatePresetOnline(p, nodes) {
+				state = "online"
+			}
 			if m.aggregate.info.Active == p.Name {
-				mark, state = "●", "active"
+				state = "active"
 			}
 			row := tuikit.PickerItem{
-				Display: fmt.Sprintf("%s %-28s %-12s %d out / %d in",
-					mark, p.Name, state, len(p.Outputs), len(p.Inputs)),
+				Display: fmt.Sprintf("  %-28s %-9s %d out / %d in",
+					p.Name, state, len(p.Outputs), len(p.Inputs)),
 				Value: "aggregate:" + p.Name,
 			}
 			if locked {
@@ -202,10 +225,11 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			continue
 		}
 		if name, ok := strings.CutPrefix(it.Value, "apply:"); ok {
-			it.Display = fmt.Sprintf("○ %-28s %-12s", name, "apply")
+			state := "apply"
 			if it.Disabled {
-				it.Display = fmt.Sprintf("  %-28s %-12s", name, "unavailable")
+				state = "unavailable"
 			}
+			it.Display = fmt.Sprintf("  %-28s %-9s", name, state)
 		} else if it.Value == "" && it.Disabled {
 			// Status rows (No presets yet, Loading…, Error:…) belong to
 			// this section, not to the page: indent them like "no
