@@ -17,7 +17,8 @@
 #      WitchWand.exe sous TEAM R2R/R2R System) → on SAUTE l'installation ; sinon
 #      on lance « R2R System v1.5.2.exe » (présent dans tools/) avec
 #      le chemin Windows de l'exe Ableton ciblé, dans l'environnement Ableton,
-#   4) ouvre AVEC l'app installée le fichier $TARGET_FILE (configuré ci-dessous).
+#   4) ouvre AVEC l'app installée le fichier $TARGET_FILE (configuré ci-dessous),
+#   5) ouvre le .auz d'autorisation hors ligne (Documents ou $HOME) avec Live.
 #
 # Usage :
 #   ./patch-ableton-wires.sh                         # sélection édition → install + ouverture
@@ -273,6 +274,15 @@ find_app(){
   [[ -n "$best" ]] && printf '%s\n' "$best"
 }
 
+# Le .auz est généré par ableton.com à partir du hardware code copié plus haut.
+# Le plus récent est celui à ouvrir ; il atterrit en général dans Documents.
+find_latest_auz(){
+  {
+    find "$HOME/Documents" -maxdepth 3 -type f -iname '*.auz' -printf '%T@ %p\n' 2>/dev/null || true
+    find "$HOME" -maxdepth 1 -type f -iname '*.auz' -printf '%T@ %p\n' 2>/dev/null || true
+  } | sort -rn | head -1 | cut -d' ' -f2-
+}
+
 # ───────────── --check / --revert : état et DÉSINSTALLATION du patch ─────────────
 if [[ "$MODE" == check ]]; then
   _app="$(find_app || true)"
@@ -340,6 +350,8 @@ if (( LIST_ONLY )); then
   msg "Fichier à ouvrir : $TARGET_FILE"
   local_app="$(find_app || true)"
   msg "App installée (auto-dét.) : ${local_app:-introuvable}"
+  auz="$(find_latest_auz)"
+  msg "Autorisation .auz (auto-dét.) : ${auz:-introuvable}"
   exit 0
 fi
 
@@ -400,6 +412,24 @@ else
   else
     warn "Ouverture du fichier sautée."
   fi
+fi
+
+# ── 5) autorisation hors ligne : ouvrir le .auz avec l'Ableton patché ──
+AUZ_FILE="${AUZ_FILE:-$(find_latest_auz)}"
+if [[ -n "$AUZ_FILE" && -f "$AUZ_FILE" ]]; then
+  auz_win="Z:${AUZ_FILE//\//\\}"
+  msg "Ouverture de l'autorisation $(basename "$AUZ_FILE") avec Ableton Live"
+  set +e
+  WINEPREFIX="$WINEPREFIX" "$WINE_BIN" "$ABLETON_EXE" "$auz_win"
+  rc=$?
+  set -e
+  if [ "$rc" -eq 0 ]; then
+    ok "Autorisation ouverte avec Ableton Live."
+  else
+    warn "Ableton s'est terminé avec le code $rc."
+  fi
+else
+  warn "Aucun .auz dans Documents ou $HOME — ouvre-le manuellement avec Ableton."
 fi
 
 exit 0
