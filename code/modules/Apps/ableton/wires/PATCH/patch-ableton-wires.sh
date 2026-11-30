@@ -110,10 +110,17 @@ ASK(){
 
 # ───────────────────────── Environnement Ableton-Wine ─────────────────────────
 _wires_root="${MOSQUITOMARCHY_WIRES_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomarchy/runtime/wires}"
-# The TUI's "run-patch" action has no ABLETON_PREFIX; setup-ableton-wires.sh does.
-# Fall back to its Work prefix before the legacy Wine prefix.
-ABLETON_PREFIX="${ABLETON_PREFIX:-$_wires_root/root/Works/${WIRES_WORK:-Ableton-WL}/environment}"
-[[ -d $ABLETON_PREFIX ]] || ABLETON_PREFIX="$HOME/.wine-ableton"
+# The TUI's "run-patch" action passes no prefix at all, so find the installed
+# Work instead of assuming the WL one (most installs are X11).
+if [[ -z ${ABLETON_PREFIX:-} ]]; then
+  for cand in "$_wires_root/root/Works/${WIRES_WORK:-Ableton-X11}/environment" \
+              "$_wires_root/root/Works/Ableton-X11/environment" \
+              "$_wires_root/root/Works/Ableton-WL/environment" \
+              "$_wires_root"/root/Works/*/environment; do
+    if [[ -d $cand/drive_c/ProgramData/Ableton ]]; then ABLETON_PREFIX="$cand"; break; fi
+  done
+fi
+ABLETON_PREFIX="${ABLETON_PREFIX:-$HOME/.wine-ableton}"
 # The R2R patch always runs under X11/XWayland, never the Wires WL runtime:
 # winewayland draws its own decorations and the shibco patch expects winex11.
 WINE_BIN=""
@@ -161,6 +168,15 @@ if command -v "$PY_FOR_JSON" >/dev/null 2>&1; then
   if [[ -n "$UNLOCK_FILE" && -f "$UNLOCK_FILE" ]]; then
     HWID="$(read_hwid "$UNLOCK_FILE")"
   fi
+fi
+# A fresh prefix may have no Unlock.json yet. Ableton's offline authorization
+# instructions in Documents carry the same hardware code in plain text.
+if [[ ! "$HWID" =~ ^([0-9A-Fa-f]{4}-){5}[0-9A-Fa-f]{4}$ ]]; then
+  while IFS= read -r doc; do
+    hwid_doc_code="$(grep -Eio 'hardware code[[:space:]]*:[[:space:]]*([0-9a-f]{4}-){5}[0-9a-f]{4}' "$doc" \
+                     | grep -Eo '([0-9a-fA-F]{4}-){5}[0-9a-fA-F]{4}' | head -1 || true)"
+    if [[ -n "$hwid_doc_code" ]]; then HWID="$hwid_doc_code"; break; fi
+  done < <(find "$HOME/Documents" -maxdepth 2 -type f -iname '*authorizing*ableton*offline*.txt' -print 2>/dev/null || true)
 fi
 if [[ "$HWID" =~ ^([0-9A-Fa-f]{4}-){5}[0-9A-Fa-f]{4}$ ]]; then
   HWID="$(printf '%s' "$HWID" | tr 'a-f' 'A-F')"
