@@ -195,17 +195,22 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			nodes[n.Name] = true
 		}
 		for _, p := range m.aggregate.presets {
-			online := aggregatePresetOnline(p, nodes)
-			badge := "[offline]"
-			if online {
-				badge = "[● online]"
+			// Deactivated is its own state; an active recipe with a missing
+			// member reads offline, and only a fully connected one is online.
+			badge, offline := "[deactivated]", false
+			if m.aggregate.info.Active == p.Name {
+				if aggregatePresetOnline(p, nodes) {
+					badge = "[■ online]"
+				} else {
+					badge, offline = "[offline]", true
+				}
 			}
 			// Reuse the old status line's column widths: the badge sits where
 			// "active" used to, and the counts follow it.
 			prefix := fmt.Sprintf("  %-28s %-12s ", p.Name, badge)
 			row := tuikit.PickerItem{
 				Display:   prefix + fmt.Sprintf("%d out / %d in", len(p.Outputs), len(p.Inputs)),
-				Dim:       !online,
+				Dim:       offline,
 				DimPrefix: len([]rune(prefix)),
 				Value:     "aggregate:" + p.Name,
 			}
@@ -1141,10 +1146,6 @@ func (m model) selectedAggregate() (string, bool) {
 }
 
 func (m *model) openNewAggregate() tea.Cmd {
-	if !m.ui.AggregateEnabled {
-		m.toast, _ = m.toast.SetWarn("Aggregate devices are disabled in Settings")
-		return nil
-	}
 	if !m.aggregate.info.Available {
 		m.toast, _ = m.toast.SetWarn("Aggregate devices need pw-cli and pw-dump")
 		return nil
@@ -1171,6 +1172,8 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.patchbay.loading = true
 		m.syncPicker()
 		return m, tea.Batch(loadAggregateCmd(), loadPatchbayCmd())
+	case "n":
+		return m, m.openNewAggregate()
 	case "s":
 		return m, m.promptPatchbaySave()
 	case "p":
@@ -1202,7 +1205,7 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.push(scrConfirm)
 		return m, nil
-	case "a", "enter", "l":
+	case "a", "enter":
 		if k == "enter" {
 			// Enter opens the read-only page for that recipe; Enter there is
 			// the activation confirmation ("enter enter").
@@ -1347,7 +1350,8 @@ func (m *model) closeAggregateDetail() {
 }
 
 func (m model) aggregateDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	k := msg.String()
+	switch k {
 	case "esc", "backspace", "q", "h":
 		m.closeAggregateDetail()
 		m.pop()
@@ -1365,6 +1369,12 @@ func (m model) aggregateDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.aggregate.detail != nil {
+			// Enter/l activate only. Deactivation stays on `a` so a stray
+			// Enter on a loaded recipe cannot tear the graph down.
+			if k != "a" && m.aggregate.info.Active == m.aggregate.detail.name {
+				m.toast, _ = m.toast.SetWarn("Already active — press a to deactivate")
+				return m, nil
+			}
 			return m.confirmAggregateToggle(m.aggregate.detail.name)
 		}
 	}

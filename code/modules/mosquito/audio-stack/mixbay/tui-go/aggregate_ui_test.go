@@ -33,21 +33,6 @@ func TestAggregateSaveReturnsToDeviceList(t *testing.T) {
 	}
 }
 
-func TestAggregateRowDisabledInSettings(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	m := initialModel()
-	m.ui.AggregateEnabled = false
-	var row tuikit.PickerItem
-	for _, it := range m.deviceItems() {
-		if it.Value == "aggregate" {
-			row = it
-		}
-	}
-	if !row.Disabled || !strings.Contains(row.Suffix, "disabled in Settings") {
-		t.Fatalf("aggregate entry must be greyed when disabled: %+v", row)
-	}
-}
-
 func TestAggregateRowIsProminent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	row := deviceRow(t, "aggregate")
@@ -62,6 +47,7 @@ func TestAggregateRowIsProminent(t *testing.T) {
 func TestAggregateRowsShowOnlineStateWithoutCircle(t *testing.T) {
 	m := initialModel()
 	m.aggregate.info.Available = true
+	m.aggregate.info.Active = "Both"
 	m.aggregate.presets = []aggregate.Preset{
 		{Name: "Both", Outputs: []aggregate.Member{{Node: "out_a"}}, Inputs: []aggregate.Member{{Node: "in_a"}}},
 		{Name: "Gone", Outputs: []aggregate.Member{{Node: "out_missing"}}},
@@ -69,23 +55,29 @@ func TestAggregateRowsShowOnlineStateWithoutCircle(t *testing.T) {
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
 		{Name: "out_a"}, {Name: "in_a"},
 	}}
-	var both, gone string
+	var both string
 	for _, it := range m.aggregateItems() {
-		switch it.Value {
-		case "aggregate:Both":
+		if it.Value == "aggregate:Both" {
 			both = it.Display
-		case "aggregate:Gone":
-			gone = it.Display
 		}
 		if strings.Contains(it.Display, "○") || strings.Contains(it.Display, "saved") {
 			t.Fatalf("aggregate rows still carry the old marker: %q", it.Display)
 		}
 	}
-	if !strings.Contains(both, "[● online]   1 out / 1 in") {
-		t.Fatalf("online row must reuse the status column widths: %q", both)
+	if !strings.Contains(both, "[■ online]   1 out / 1 in") {
+		t.Fatalf("active and fully connected must read online with a square: %q", both)
 	}
-	if !strings.Contains(gone, "[offline]    1 out / 0 in") {
-		t.Fatalf("offline row must reuse the status column widths: %q", gone)
+	m.aggregate.info.Active = "Gone"
+	for _, it := range m.aggregateItems() {
+		if it.Value == "aggregate:Gone" && !strings.Contains(it.Display, "[offline]    1 out / 0 in") {
+			t.Fatalf("active with a missing member must read offline: %q", it.Display)
+		}
+	}
+	m.aggregate.info.Active = ""
+	for _, it := range m.aggregateItems() {
+		if it.Value == "aggregate:Both" && !strings.Contains(it.Display, "[deactivated]") {
+			t.Fatalf("inactive recipe must read deactivated: %q", it.Display)
+		}
 	}
 }
 
@@ -146,8 +138,8 @@ func TestAggregateLegendNamesTheNextLockAction(t *testing.T) {
 	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "A lock") || strings.Contains(hint, "L unlock") || strings.Contains(hint, "L re-lock") || strings.Contains(hint, "A unlock") || strings.Contains(hint, "A re-lock") {
 		t.Fatalf("lock hint shown when aggregates are not fenced: %q", hint)
 	}
-	if hint := stripANSI(m.legendLine(140)); strings.Contains(hint, "n new") {
-		t.Fatalf("new-aggregate legend must live in Settings now: %q", hint)
+	if hint := stripANSI(m.legendLine(140)); !strings.Contains(hint, "n new aggregate") {
+		t.Fatalf("new-aggregate shortcut legend missing: %q", hint)
 	}
 
 	m.aggregate.info.Locked = true

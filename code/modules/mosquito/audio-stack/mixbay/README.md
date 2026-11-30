@@ -671,7 +671,7 @@ dans le graphe vivant.
 - **Card watcher** : `Always on` (par défaut), `Only when Mixbay is open`, ou
   `Off`. En `Off`, les deux options ci-dessus sont grisées et affichées
   `off` ; leurs valeurs sont conservées et reviennent à la réactivation.
-- **Aggregate devices** (nouvelle catégorie, juste après le watcher) : **New aggregate** (création), **Aggregate devices on/off** (défaut on : cache l'entrée sur l'accueil) et **Lock aggregate changes on/off** (le verrou partagé avec Live Mode). Voir la section Agrégats ci-dessous.
+- **Aggregate devices** (catégorie juste après le watcher) : une seule option, **Aggregate output volume controls**, calquée sur celle des interfaces — agrégats sélectionnés dans Levels Guard uniquement, `free` par défaut, figée sans Levels Guard. La création reste sur `n` dans la liste des agrégats.
 - **Levels Guard** : si le plugin est installé mais que son panneau a disparu
   de la barre Omarchy (shell.json restauré, rechargement du shell, clone
   supprimé), le watcher envoie une notification `Levels Guard needs repair`
@@ -699,22 +699,23 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
 
 - `Devices → Aggregate devices` : le menu liste les recettes puis les liens
   bruts dans deux sections alignées comme **Audio interface profiles**. Chaque
-  recette affiche `[● online]  n out / m in` quand ses membres sont dans le
-  graphe, `[offline]  n out / m in` sinon — le badge occupe l'ancienne colonne
-  de `active` et le reste est grisé comme sur l'accueil. La ligne d'état
-  séparée (nom, `active`, Hz, resampling) a été supprimée. Plus de `New
-  aggregate` ici ni de touche `n` : la création est dans
-  `Settings → Aggregate devices`.
-  `enter` sur une recette ouvre une page en lecture seule, même grille que la
-  création mais limitée aux blocs de cette recette et à leurs liens ; un bloc
-  dont l'interface est déconnectée est grisé, ainsi que sa ligne. Un second
-  `enter` demande l'activation/la désactivation. `a`/`l` sur la liste gardent
-  l'action directe.
-- `Settings → Aggregate devices` (après **Interface watcher**) : **New
-  aggregate**, **Aggregate devices on/off** (désactive l'entrée du menu
-  d'accueil, défaut on) et **Lock aggregate changes on/off** (le même verrou que
-  Live Mode ; un déverrouillage de session est signalé). **New aggregate** ouvre
-  **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à droite**. Les deux côtés d'une même carte sont alignés avant tout, même si
+  recette affiche `[■ online]  n out / m in` quand elle est active et que tous
+  ses membres sont dans le graphe, `[offline]  n out / m in` quand elle est
+  active mais qu'un membre manque (ligne grisée), et `[deactivated]  n out / m
+  in` quand elle est désactivée. Le badge occupe l'ancienne colonne de `active`
+  et la ligne d'état séparée (nom, `active`, Hz, resampling) a été supprimée.
+  `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
+  droite**. `enter` sur une recette ouvre une page en lecture seule, même
+  grille que la création mais limitée aux blocs de cette recette et à leurs
+  liens ; un bloc dont l'interface est déconnectée est grisé, ainsi que sa
+  ligne. Un second `enter` (ou `l`) n'active que ; la désactivation reste sur
+  `a`. `l` n'est pas mappé sur `deactivate` dans le menu.
+- `Settings → Aggregate devices` (après **Interface watcher**) contient une
+  seule option, calquée sur **Audio interface output volume controls** :
+  **Aggregate output volume controls: free / hardware & UI exclusive**. Elle ne
+  concerne que les agrégats sélectionnés dans Levels Guard, nécessite Levels
+  Guard (sinon `free` figé avec `(always free without Levels Guard)`) et se
+  comporte comme son modèle quand Live Mode verrouille la sortie. Les deux côtés d'une même carte sont alignés avant tout, même si
   ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
   lignes, groupées par carte, jamais entrelacées. L'arbre n'apparaît **que là
   où il relie** : il faut au moins une entrée et une sortie validées. Il est

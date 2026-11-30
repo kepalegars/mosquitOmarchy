@@ -283,10 +283,10 @@ type uiPrefs struct {
 	// true is "free" (media keys and other surfaces may move the hardware
 	// volume); false is "hardware & UI exclusive" (Mixbay owns it).
 	AllowNativeVolume bool `json:"allow_native_volume"`
-	// AggregateEnabled hides the Aggregate devices entry on the home screen.
-	// Default on: the aggregate section owns creation now, so hiding the whole
-	// feature is an explicit choice, not a side effect of a missing key.
-	AggregateEnabled bool `json:"aggregate_enabled"`
+	// AllowAggregateVolume is the aggregate twin of AllowNativeVolume. Levels
+	// Guard uses it for the aggregates it was told to manage; without the guard
+	// aggregate volume is always free and the row only explains why.
+	AllowAggregateVolume bool `json:"allow_aggregate_volume"`
 	// LaunchAtStartup and LaunchInScratchpad default to true on a fresh
 	// install (the foundation/startup helper reads the same file).
 	LaunchAtStartup    bool `json:"launch_at_startup"`
@@ -382,7 +382,7 @@ func loadUIPrefs() uiPrefs {
 	p := uiPrefs{
 		Listed: listedConnected, LaunchAtStartup: true, LaunchInScratchpad: true,
 		HandleExternalWindows: true, DetectCards: true, NotifyCards: true,
-		NotifyDisconnected: true, AllowNativeVolume: true, AggregateEnabled: true, WatcherMode: watcherAlways,
+		NotifyDisconnected: true, AllowNativeVolume: true, AllowAggregateVolume: true, WatcherMode: watcherAlways,
 	}
 	data, err := os.ReadFile(uiPrefsFile())
 	if err != nil {
@@ -426,8 +426,8 @@ func loadUIPrefs() uiPrefs {
 	if _, ok := raw["allow_native_volume"]; !ok {
 		p.AllowNativeVolume = true
 	}
-	if _, ok := raw["aggregate_enabled"]; !ok {
-		p.AggregateEnabled = true
+	if _, ok := raw["allow_aggregate_volume"]; !ok {
+		p.AllowAggregateVolume = true
 	}
 	if p.WatcherMode != watcherAlways && p.WatcherMode != watcherOpen && p.WatcherMode != watcherOff {
 		p.WatcherMode = watcherAlways
@@ -631,10 +631,7 @@ func (m model) deviceItems() []tuikit.PickerItem {
 		items = append(items, tuikit.PickerItem{Display: "No interfaces connected", Disabled: true})
 	}
 	pb := tuikit.PickerItem{Display: "Aggregate devices", Value: "aggregate"}
-	if !m.ui.AggregateEnabled {
-		pb.Disabled = true
-		pb.Suffix = "  (disabled in Settings)"
-	} else if !aggregate.Available() {
+	if !aggregate.Available() {
 		pb.Disabled = true
 		pb.Suffix = "  (needs pw-cli, pw-dump and systemctl)"
 	}
@@ -737,10 +734,19 @@ func (m model) settingsItems() []tuikit.PickerItem {
 	notify := tuikit.PickerItem{Display: "Notify when an interface is connected: " + onOff(m.ui.notifies()), Value: "notify_cards"}
 	notifyGone := tuikit.PickerItem{Display: "Notify when an interface is disconnected: " + onOff(m.ui.notifiesDisconnected()), Value: "notify_disconnected"}
 	sticky := tuikit.PickerItem{Display: "Keep notifications on screen: " + onOff(m.ui.NotifySticky), Value: "notify_sticky"}
-	newAggregate := tuikit.PickerItem{Display: "New aggregate", Value: "aggregate_new"}
-	if !m.ui.AggregateEnabled {
-		newAggregate.Disabled = true
-		newAggregate.Suffix = "  (enable aggregates first)"
+	// The aggregate twin follows the volume row exactly: Levels Guard must be
+	// installed, and Live Mode's output lock can force the value.
+	aggregateNative := tuikit.PickerItem{
+		Display: "Aggregate output volume controls: " + volumeControlLabel(!lock && (!guard || m.ui.AllowAggregateVolume)),
+		Value:   "allow_aggregate_volume",
+	}
+	switch {
+	case lock:
+		aggregateNative.Disabled = true
+		aggregateNative.Suffix = "  (locked by Live Mode)"
+	case !guard:
+		aggregateNative.Disabled = true
+		aggregateNative.Suffix = "  (always free without Levels Guard)"
 	}
 	if m.ui.watcherOff() {
 		detect.Disabled = true
@@ -769,26 +775,12 @@ func (m model) settingsItems() []tuikit.PickerItem {
 		notify,
 		notifyGone,
 		sticky,
-		// Aggregate device controls live here, not on the device list: the
-		// list is recipes only, and creation is one more settings action.
+		// Only the Levels Guard volume control survives here. Creation is the
+		// `n` shortcut on the aggregate list; no extra toggles.
 		{Display: "Aggregate devices", Heading: true, Section: true},
-		newAggregate,
-		{Display: "Aggregate devices: " + onOff(m.ui.AggregateEnabled), Value: "aggregate_enabled"},
-		{Display: "Lock aggregate changes: " + aggregateLockLabel(), Value: "aggregate_lock"},
+		aggregateNative,
 		{Display: "Back", Value: "back"},
 	}...)
-}
-
-// aggregateLockLabel mirrors the fence Live Mode writes. A session unlock is
-// temporary, so it is spelled out instead of looking like a permanent change.
-func aggregateLockLabel() string {
-	if !aggregate.Locked() {
-		return "off"
-	}
-	if aggregate.Unlocked() {
-		return "on (unlocked for this session)"
-	}
-	return "on"
 }
 
 // settingsNotice explains what is lost when Levels Guard was never installed.
@@ -1944,15 +1936,16 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if !m.ui.watcherOff() && m.ui.DetectCards {
 					post = hotplugCheckCmd()
 				}
-			case "aggregate_new":
-				return m, m.openNewAggregate()
-			case "aggregate_enabled":
-				m.ui.AggregateEnabled = !m.ui.AggregateEnabled
-			case "aggregate_lock":
-				if err := aggregate.SetLock(!aggregate.Locked()); err != nil {
-					m.toast, _ = m.toast.SetErr(err.Error())
+			case "allow_aggregate_volume":
+				if liveVolumeLock() {
+					m.toast, _ = m.toast.SetWarn("Output volume is locked by Live Mode")
 					return m, nil
 				}
+				if !levelsGuardEnabled() {
+					m.toast, _ = m.toast.SetWarn("Volume controls are always free without Levels Guard")
+					return m, nil
+				}
+				m.ui.AllowAggregateVolume = !m.ui.AllowAggregateVolume
 			case "foundation":
 				m.foundationLoading = true
 				m.push(scrFoundation)

@@ -60,9 +60,13 @@ func TestStickyNoticeGreyedWithDetection(t *testing.T) {
 func TestAggregateSettingsSection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	old := levelsGuardEnabled
+	levelsGuardEnabled = func() bool { return true }
+	t.Cleanup(func() { levelsGuardEnabled = old })
 	m := initialModel()
+	items := m.settingsItems()
 	watcher, aggregateSection := -1, -1
-	for i, it := range m.settingsItems() {
+	for i, it := range items {
 		if it.Heading && it.Display == "Interface watcher" {
 			watcher = i
 		}
@@ -73,13 +77,19 @@ func TestAggregateSettingsSection(t *testing.T) {
 	if watcher < 0 || aggregateSection <= watcher {
 		t.Fatalf("Aggregate devices section must follow Interface watcher: %d, %d", watcher, aggregateSection)
 	}
-	if got := settingRow(t, "aggregate_enabled").Display; got != "Aggregate devices: on" {
-		t.Fatalf("aggregate switch reads %q", got)
+	section := items[aggregateSection+1:]
+	if len(section) != 2 || section[0].Value != "allow_aggregate_volume" || section[1].Value != "back" {
+		t.Fatalf("aggregate section must hold only the Levels Guard row: %+v", section)
 	}
-	for _, value := range []string{"aggregate_new", "aggregate_enabled", "aggregate_lock"} {
-		if row := settingRow(t, value); row.Value != value {
-			t.Fatalf("%s row is inert: %+v", value, row)
-		}
+	if got := section[0].Display; got != "Aggregate output volume controls: free" {
+		t.Fatalf("aggregate volume row reads %q", got)
+	}
+
+	levelsGuardEnabled = func() bool { return false }
+	without := settingRow(t, "allow_aggregate_volume")
+	if !without.Disabled || !strings.Contains(without.Suffix, "always free without Levels Guard") ||
+		!strings.Contains(without.Display, "free") {
+		t.Fatalf("row must mirror the interface one without the guard: %+v", without)
 	}
 }
 
