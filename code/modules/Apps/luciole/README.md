@@ -14,6 +14,7 @@ palette in sync with the active Omarchy theme.
 | "Open file location" | `~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` |
 | Open/Save dialogs | `org.freedesktop.impl.portal.FileChooser` in `~/.config/xdg-desktop-portal/hyprland-portals.conf` (Luciole first, other choosers kept) |
 | Omarchy keybinds | `SUPER+SHIFT+F`, `SUPER+ALT+SHIFT+F` in `~/.config/hypr/bindings.lua` (marked block) |
+| Drag-and-drop | `~/.config/hypr/hyprland.lua` (marked block): `no_initial_focus` for `dev.noctalia.luciole`, so Hyprland 0.56 does not refocus the source and cancel the drag |
 | Settings | `seed/settings.toml` → `~/.config/luciole/settings.toml`, deployed right after install |
 | Theme sync | `~/.config/luciole/colors.toml` generated from Omarchy's `colors.toml` + `~/.config/omarchy/hooks/theme-set.d/luciole-module.sh` |
 
@@ -43,5 +44,10 @@ code/modules/Apps/luciole/setup-luciole.sh --apply-theme  # hook entry point: pa
   de-duplicated, and an existing `settings.toml` is kept rather than overwritten
   (it is the user's live state).
 - `--remove` restores the previous FileManager1 provider, folder handler and
-  portal chooser list; it leaves `settings.toml` and the package in place.
+  portal chooser list, and drops the drag-and-drop window rule; it leaves
+  `settings.toml` and the package in place.
+- `no_initial_focus` is a workaround for Hyprland 0.56 refocusing the drag
+  source: the focus event cancels Wayland's data source and Luciole falls back
+  to a drag icon clamped to its own window. The trade-off is that Luciole does
+  not grab keyboard focus on its own — click it to focus.
 - Luciole updates via `yay -Syu luciole-git`.

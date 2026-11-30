@@ -36,6 +36,7 @@ printf 'o.bind("SUPER + SHIFT + F", "File manager", { launch = "flea --gui" })\n
   > "$TMP/home/.config/hypr/bindings.lua"
 printf '[preferred]\ndefault=hyprland;gtk\norg.freedesktop.impl.portal.FileChooser=strata;flea;gtk;\n' \
   > "$TMP/home/.config/xdg-desktop-portal/hyprland-portals.conf"
+printf -- '-- user config\nrequire("hypr.bindings")\n' > "$TMP/home/.config/hypr/hyprland.lua"
 cp /usr/share/omarchy/themes/catppuccin/colors.toml \
   "$TMP/home/.local/state/omarchy/current/theme/colors.toml"
 printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/strata --gapplication-service\n' \
@@ -52,6 +53,8 @@ run -y >/dev/null
 grep -q '^org.freedesktop.impl.portal.FileChooser=luciole;strata;flea;gtk;$' \
   "$TMP/home/.config/xdg-desktop-portal/hyprland-portals.conf"
 grep -q 'luciole-module: file-manager start' "$TMP/home/.config/hypr/bindings.lua"
+grep -q 'no_initial_focus = true' "$TMP/home/.config/hypr/hyprland.lua"
+grep -qF 'dev\\.noctalia\\.luciole' "$TMP/home/.config/hypr/hyprland.lua"
 [[ -f $TMP/home/.config/luciole/settings.toml ]]
 [[ -x $TMP/home/.config/omarchy/hooks/theme-set.d/luciole-module.sh ]]
 [[ -f $TMP/home/.local/share/dbus-1/services/org.freedesktop.FileManager1.service ]]
@@ -78,6 +81,8 @@ run --remove >/dev/null
 grep -q '^org.freedesktop.impl.portal.FileChooser=strata;flea;gtk;$' \
   "$TMP/home/.config/xdg-desktop-portal/hyprland-portals.conf"
 ! grep -q 'luciole-module' "$TMP/home/.config/hypr/bindings.lua"
+! grep -q 'luciole-module: drag-drops start' "$TMP/home/.config/hypr/hyprland.lua"
+grep -q 'require("hypr.bindings")' "$TMP/home/.config/hypr/hyprland.lua"
 [[ -f $TMP/home/.config/luciole/settings.toml ]]
 
 echo 'ok: luciole module wiring, settings, theme sync and undo are sound'

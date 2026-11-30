@@ -11,6 +11,8 @@
 #   - FileManager1        ("Open file location" from browsers/GTK apps)
 #   - file chooser        (portal Open/Save dialogs, luciole first, others kept)
 #   - Omarchy keybinds    (SUPER+SHIFT+F and SUPER+ALT+SHIFT+F)
+#   - Hyprland rule       (keeps the window focused so drags out of Luciole
+#                          are not cancelled by a focus change)
 #
 # It also deploys the bundled settings (seed/settings.toml, copied from the
 # author's live Luciole settings.toml) right after the install, and keeps
@@ -77,6 +79,7 @@ OMARCHY_COLORS="$REAL_HOME/.local/state/omarchy/current/theme/colors.toml"
 HOOK_DIR="$REAL_HOME/.config/omarchy/hooks/theme-set.d"
 HOOK_FILE="$HOOK_DIR/luciole-module.sh"
 BINDINGS="$REAL_HOME/.config/hypr/bindings.lua"
+HYPRLAND_CONF="$REAL_HOME/.config/hypr/hyprland.lua"
 
 folder_handler() { xdg-mime query default inode/directory 2>/dev/null || true; }
 pkg_has() { pacman -Q luciole-git >/dev/null 2>&1 || pacman -Q luciole >/dev/null 2>&1; }
@@ -103,6 +106,7 @@ status() {
     grep -q 'luciole-module: file-manager start' "$BINDINGS" \
       && echo "Omarchy keybinds: Luciole" || echo "Omarchy keybinds: not changed"
   fi
+  echo "drag-and-drop rule: $([[ -f $HYPRLAND_CONF ]] && grep -q 'luciole-module: drag-drops start' "$HYPRLAND_CONF" && echo installed || echo not installed)"
   echo "settings: $([[ -f $LUCIOLE_SETTINGS ]] && echo present || echo absent) (seed: $([[ -f $SEED_SETTINGS ]] && echo present || echo absent))"
   echo "theme sync: $([[ -x $HOOK_FILE ]] && echo "active (hook: $HOOK_FILE)" || echo "not active")"
   echo "palette: $([[ -f $LUCIOLE_COLORS ]] && echo "$LUCIOLE_COLORS" || echo absent)"
@@ -276,6 +280,43 @@ PY
   reload_hypr
 }
 
+# Hyprland 0.56 refocuses the source window as a drag starts. The focus event
+# cancels Wayland's wl_data_source, so Luciole falls back to its internal drag
+# whose icon is clamped to the window bounds and cannot reach another app.
+# Keeping Luciole from taking focus itself avoids that cancellation.
+install_drag_rule() {
+  [[ -f $HYPRLAND_CONF ]] || { warn "$HYPRLAND_CONF not found; drag rule left alone"; return 0; }
+  if grep -q 'luciole-module: drag-drops start' "$HYPRLAND_CONF"; then
+    ok "Luciole's drag-and-drop window rule is already installed"
+    return 0
+  fi
+  cat >>"$HYPRLAND_CONF" <<'EOF'
+
+-- >>> luciole-module: drag-drops start
+-- Hyprland 0.56 refocuses the drag source; the focus event cancels the Wayland
+-- data source and Luciole falls back to its window-bound local drag icon.
+o.window({ class = "^dev\\.noctalia\\.luciole$" }, { no_initial_focus = true })
+-- <<< luciole-module: drag-drops end
+EOF
+  ok "Luciole's drag-and-drop window rule installed ($HYPRLAND_CONF)"
+  reload_hypr
+}
+
+remove_drag_rule() {
+  [[ -f $HYPRLAND_CONF ]] || return 0
+  grep -q 'luciole-module: drag-drops start' "$HYPRLAND_CONF" || return 0
+  python3 - "$HYPRLAND_CONF" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'\n*--\s*luciole-module: drag-drops start.*?--\s*luciole-module: drag-drops end\n*',
+           '\n', s, flags=re.S)
+open(p, 'w').write(s)
+PY
+  ok "removed Luciole's drag-and-drop window rule"
+  reload_hypr
+}
+
 # Deploy the bundled settings right after install. An existing settings.toml is
 # the user's own live state, so it is kept instead of being overwritten.
 deploy_settings() {
@@ -422,6 +463,7 @@ remove_integrations() {
   portal_chooser remove
   ok "Luciole removed from the Open/Save chooser list"
   remove_keybinds
+  remove_drag_rule
   remove_theme_sync
   restart_portal
   ok "Luciole integrations removed"
@@ -456,6 +498,7 @@ install_filemanager1
 install_folder_handler
 install_portal
 install_keybinds
+install_drag_rule
 deploy_settings
 apply_omarchy_theme || warn "theme sync failed — Luciole keeps its previous palette"
 write_theme_hook
@@ -463,5 +506,6 @@ write_theme_hook
 echo ""
 info "Setup complete. Summary:"
 echo "  • Folders / Open file location / Open+Save dialogs / SUPER+SHIFT+F -> Luciole"
+echo "  • Drag-and-drop -> Hyprland rule keeps Luciole focused ($HYPRLAND_CONF)"
 echo "  • Settings -> $LUCIOLE_SETTINGS (seed: $SEED_SETTINGS)"
 echo "  • Theme -> follows Omarchy's active theme automatically (on switch too)"
