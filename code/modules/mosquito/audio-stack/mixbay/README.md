@@ -705,17 +705,26 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   in` quand elle est désactivée. Le badge occupe l'ancienne colonne de `active`
   et la ligne d'état séparée (nom, `active`, Hz, resampling) a été supprimée.
   `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
-  droite**. `enter` sur une recette ouvre une page en lecture seule, même
-  grille que la création mais limitée aux blocs de cette recette et à leurs
-  liens ; un bloc dont l'interface est déconnectée est grisé, ainsi que sa
-  ligne. Cette page ne modifie rien : `enter` n'agit que sur **Back** pour
-  sortir, et ni `enter` ni `a` n'y activent/désactivent. L'activation et la
-  désactivation restent dans la liste (`a`).
-  Les blocs portent des noms courts et stables (`1/2`, `3/4`, `Loopback`)
-  dérivés du nom de nœud, donc identiques en ligne et hors ligne. Le nœud Pro
-  brut d'une carte est masqué à la création dès que ses boucles split existent
+  droite**. Chaque carte est un **dossier** replié par défaut ; `enter` sur
+  l'en-tête le plie/déplie, `tab` coche toute la carte d'un côté, `tab` sur un
+  bloc ne coche que ce bloc. Les blocs sont les canaux eux-mêmes (`1`, `2`,
+  `3`, `4`) et `Loopback`, avec des noms courts et stables dérivés du nom de
+  nœud, donc identiques en ligne et hors ligne. `S` lie la paire stéréo du bloc
+  (`1↔2`, `3↔4`) : cocher un canal coche l'autre, et les blocs liés sont
+  préfixés `~`. `r` renomme le bloc (vide = nom automatique). Le nœud Pro brut
+  d'une carte est masqué à la création dès que ses boucles split existent
   (elles portent les mêmes canaux) ; une recette plus ancienne qui le contient
   encore l'affiche comme `Pro 1/2`.
+  La sélection, les dossiers ouverts et les liens sont enregistrés dans
+  `~/.config/mosquitomixbay/aggregate/draft.json` : ils survivent à un
+  redémarrage de Mixbay, et seuls `c` ou une création réussie les effacent. Les
+  noms manuels vivent dans `labels.json`, partagés par toutes les recettes.
+  `enter` sur une recette ouvre une page en lecture seule, même grille que la
+  création mais limitée aux blocs de cette recette et à leurs liens ; un bloc
+  dont l'interface est déconnectée est grisé, ainsi que sa ligne. Cette page ne
+  modifie rien : `enter` n'agit que sur **Back** pour sortir, et ni `enter` ni
+  `a` n'y activent/désactivent. L'activation et la désactivation restent dans
+  la liste (`a`).
 - `Settings → Aggregate devices` (après **Interface watcher**) contient une
   seule option, calquée sur **Audio interface output volume controls** :
   **Aggregate output volume controls: free / hardware & UI exclusive**. Elle ne
@@ -736,25 +745,24 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   Chaque glyphe porte une branche pour chaque trait qui l'atteint : une ligne
   de barre qui est aussi une branche est un `┬`/`┴` ou un `┼`, jamais un coin
   sans bras, et les jonctions se referment même quand les deux côtés ne
-  partagent aucune ligne. La largeur des colonnes est calculée en split on, donc elle ne bouge
-  pas au basculement ; le trait de sortie ne s'allonge que sur l'output sous le
-  curseur. En mode groupé, une direction est toujours un bloc entier ; le
-  sous-ensemble précis est mémorisé par côté et revient au re-split.
+  partagent aucune ligne. La largeur des colonnes est calculée sur les blocs,
+  donc elle ne bouge pas quand un dossier se plie ou se déplie ; le trait de
+  sortie ne s'allonge que sur l'output sous le curseur.
   Les cases deviennent des ronds `○`/`●` comme dans les autres TUI : côté
   input le rond est à droite du texte avec le curseur `◀` à sa droite, côté
   output le curseur `▶` est à gauche du rond ; un seul espace sépare chaque
   rond de son mot ; les titres de colonnes s'alignent sur le texte (`Inputs`
   contre la fin des libellés, `Outputs` sur leur première lettre), y compris
-  pour une ligne dont l'autre côté est vide.
+  pour une ligne dont l'autre côté est vide. L'en-tête d'un dossier porte
+  `▸`/`▾` et le compte `sélectionnés/total` de son côté.
   Les cartes ayant les deux côtés sont affichées avant les cartes unilatérales
   (HDMI après Quantum ES 4). Le curseur ne surligne que la cellule active,
-  jamais toute la ligne. `j/k` ou `↑/↓`
-  changent de ligne (la ligne `Back` est atteignable), `h` ou `←/→` basculent de
-  colonne, `tab` coche/décoche, `c` efface la sélection, `s` bascule le split (**off** par défaut : une
-  ligne par carte, cocher une direction sélectionne tous ses nœuds ; **on** :
-  tous les nœuds séparés). La sélection est traduite dans les deux sens, y
-  compris un sous-ensemble partiel, et `enter`/`l` demandent un nom sur une
-  interface et retournent en arrière sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
+  jamais toute la ligne. `j/k` ou `↑/↓` changent de ligne (la ligne `Back` est
+  atteignable), `h` ou `←/→` basculent de colonne, `enter` plie/déplie un
+  dossier (ou demande un nom sur un bloc), `tab` coche/décoche, `S` lie ou
+  délie la paire stéréo `1↔2`/`3↔4`, `r` renomme un bloc, `c` efface la
+  sélection et la vue, et `enter`/`l` demandent un nom ou retournent en arrière
+  sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
   (`alc257 analog`, etc.) et **exclut toujours Superwhisper**.
 - `a` active/désactive la recette sélectionnée. L'activation (ré)écrit le
   drop-in `zz-mixbay-aggregate.conf`, puis exécute

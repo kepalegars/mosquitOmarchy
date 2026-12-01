@@ -12,6 +12,16 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
+// openPicker expands every card folder, which is what most block-level tests
+// need. The picker itself starts collapsed.
+func openPicker(m model) model {
+	m.aggregate.open = map[string]bool{}
+	for _, g := range m.aggregateGroups() {
+		m.aggregate.open[g.key] = true
+	}
+	return m
+}
+
 func deviceRow(t *testing.T, value string) tuikit.PickerItem {
 	t.Helper()
 	m := initialModel()
@@ -229,7 +239,7 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 		{Name: "out_b", Class: "Audio/Sink", Description: "B analog", CardName: "Test Card"},
 		{Name: "in_a", Class: "Audio/Source", Description: "A microphone", CardName: "Test Card"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	m.syncAggregatePick()
 
 	key := func(s string) {
@@ -245,25 +255,29 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 		}
 		return entry.key
 	}
-	if got := active(); got != "in_a" {
-		t.Fatalf("initial active = %q (inputs are the left column)", got)
+	if got := active(); got != "folder:Test Card:in" {
+		t.Fatalf("initial active = %q (the folder header)", got)
 	}
 	key("h")
-	if m.aggregate.column != 1 || active() != "out_a" {
+	if m.aggregate.column != 1 || active() != "folder:Test Card:out" {
 		t.Fatalf("h must switch columns, got column=%d active=%s", m.aggregate.column, active())
 	}
 	key("left")
-	if m.aggregate.column != 0 || active() != "in_a" {
+	if m.aggregate.column != 0 || active() != "folder:Test Card:in" {
 		t.Fatalf("left arrow must switch columns too, got column=%d active=%s", m.aggregate.column, active())
 	}
-	// Move back to the outputs column before walking to its second row.
+	// Move back to the outputs column and down to the first block.
 	key("h")
 	key("j")
-	if m.aggregate.row != 1 || active() != "out_b" {
+	if m.aggregate.row != 1 || active() != "out_a" {
 		t.Fatalf("j must move down a row, got row=%d active=%s", m.aggregate.row, active())
 	}
+	key("j")
+	if m.aggregate.row != 2 || active() != "out_b" {
+		t.Fatalf("j must reach the second output, got row=%d active=%s", m.aggregate.row, active())
+	}
 	key("h")
-	if m.aggregate.row != 0 || active() != "in_a" {
+	if m.aggregate.row != 1 || active() != "in_a" {
 		t.Fatalf("switching to the shorter column must clamp the row, got row=%d active=%s", m.aggregate.row, active())
 	}
 	key("tab")
@@ -290,8 +304,9 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 		{Name: "out_a", Class: "Audio/Sink", Description: "A analog", CardName: "Test Card"},
 		{Name: "in_a", Class: "Audio/Source", Description: "A microphone", CardName: "Test Card"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	m.syncAggregatePick()
+	m.aggregate.row, m.aggregate.column = 1, 0 // the first block, below the header
 	view := m.aggregatePickView(100, 30)
 	if strings.Count(view, "◀") != 1 || !strings.Contains(view, "A microphone ○◀") {
 		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
@@ -336,16 +351,16 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 		{Name: "alc_out", Class: "Audio/Sink", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
 		{Name: "alc_in", Class: "Audio/Source", Nick: "ALC257 Analog", CardName: "HD-Audio Generic", Card: "1"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	rows := m.aggregatePickRows()
-	if len(rows) != 3 {
-		t.Fatalf("expected 1 ALC row + 2 Quantum rows, got %d", len(rows))
+	if len(rows) != 5 {
+		t.Fatalf("expected 2 card headers + 1 ALC row + 2 Quantum rows, got %d", len(rows))
 	}
-	if rows[1].cardRows != 2 || rows[2].cardRows != 2 {
+	if rows[3].cardRows != 2 || rows[4].cardRows != 2 {
 		t.Fatalf("the two Quantum rows must be one aligned block: %+v", rows)
 	}
-	if rows[1].right == nil || rows[2].right == nil || rows[1].left == nil || rows[2].left != nil {
-		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[1:])
+	if rows[3].right == nil || rows[4].right == nil || rows[3].left == nil || rows[4].left != nil {
+		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[3:])
 	}
 	// Nothing is selected: no tree at all.
 	if view := m.aggregatePickView(100, 20); strings.Contains(view, "────") || strings.Contains(view, "│") {
@@ -353,7 +368,7 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	}
 	// One input validated, cursor hovering an output: tentative tree.
 	m.aggregate.picked = map[string]bool{"q_in_1": true}
-	m.aggregate.column, m.aggregate.row = 1, 1
+	m.aggregate.column, m.aggregate.row = 1, 3
 	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "────") {
 		t.Fatalf("hovering the other side must propose a tree:\n%s", view)
 	}
@@ -365,50 +380,66 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	}
 }
 
-func TestAggregateSplitRoundTripKeepsWholeBlocksAndMemory(t *testing.T) {
+func TestAggregateFoldersStartClosedAndToggle(t *testing.T) {
 	m := initialModel()
+	m.w, m.h = 100, 30
+	m.nav = append(m.nav, scrAggregatePick)
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
 		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
 		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4", CardName: "EVO8", Card: "4"},
 		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
 	}}
-	m.aggregate.split = true
-	m.aggregate.picked = map[string]bool{
-		"evo8_main_output": true,
-		"evo8_output_3_4":  true,
-		"evo8_mic_1_2":     true,
+	if rows := m.aggregatePickRows(); len(rows) != 1 || !rows[0].folder {
+		t.Fatalf("a closed picker is one folder row per card, got %+v", rows)
 	}
-	m.toggleSplit() // grouped: whole blocks only
-	if !m.aggregate.picked["card:evo8:out"] || !m.aggregate.picked["card:evo8:in"] {
-		t.Fatalf("grouped mode must hold whole blocks: %+v", m.aggregate.picked)
+	m.aggregate.row, m.aggregate.column = 0, 0 // the folder header
+	m.toggleAggregateActive()                  // tab on a folder selects the side
+	if !m.aggregate.picked["evo8_mic_1_2#FL"] || !m.aggregate.picked["evo8_mic_1_2#FR"] {
+		t.Fatalf("tab on a folder must select its whole side: %+v", m.aggregate.picked)
 	}
-	m.toggleSplit() // split: full selection restored
-	if !m.aggregate.picked["evo8_main_output"] || !m.aggregate.picked["evo8_output_3_4"] {
-		t.Fatalf("split mode lost the full selection: %+v", m.aggregate.picked)
-	}
-	delete(m.aggregate.picked, "evo8_output_3_4")
-	m.toggleSplit() // grouped again: still a whole output block
-	if !m.aggregate.picked["card:evo8:out"] {
-		t.Fatalf("grouped mode must stay whole after a split deselection: %+v", m.aggregate.picked)
-	}
-	m.toggleSplit() // split: remembers the earlier partial subset
-	if !m.aggregate.picked["evo8_main_output"] || m.aggregate.picked["evo8_output_3_4"] {
-		t.Fatalf("partial subset was not remembered: %+v", m.aggregate.picked)
+	entry, _ := m.aggregateActiveEntry()
+	m.toggleFolder(entry)
+	if len(m.aggregatePickRows()) <= 1 {
+		t.Fatal("opening a folder must list its channel blocks")
 	}
 }
 
-func TestAggregatePickerColumnsDoNotMoveOnSplitToggle(t *testing.T) {
+func TestAggregateStereoLinkMovesThePair(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4", Position: []string{"FL", "FR"}},
+		{Name: "evo8_mic_3_4", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4", Position: []string{"FC", "LFE"}},
+	}}
+	m = openPicker(m)
+	one := pickEntry{key: "evo8_mic_1_2#FL", node: "evo8_mic_1_2", channels: []string{"FL"}, num: 1, cardKey: "evo8"}
+	m.aggregate.picked = map[string]bool{one.key: true}
+	m.toggleStereoLink(one)
+	if !m.aggregate.linked["evo8:1"] {
+		t.Fatalf("S must link the 1↔2 pair: %+v", m.aggregate.linked)
+	}
+	if !m.aggregate.picked["evo8_mic_1_2#FR"] {
+		t.Fatalf("enabling a link must align the pair: %+v", m.aggregate.picked)
+	}
+	m.aggregate.row = 1 // header, then block 1
+	m.aggregate.column = 0
+	m.toggleAggregateActive()
+	if m.aggregate.picked["evo8_mic_1_2#FL"] || m.aggregate.picked["evo8_mic_1_2#FR"] {
+		t.Fatalf("a linked toggle must move both channels: %+v", m.aggregate.picked)
+	}
+}
+
+func TestAggregatePickerColumnsDoNotMoveWhenFolding(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 26
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
-		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8 very long output label", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
 		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
 	}}
 	columns := func() string { return strings.Split(m.aggregatePickView(100, 26), "\n")[0] }
-	grouped := columns()
-	m.aggregate.split = true
-	if got := columns(); got != grouped {
-		t.Fatalf("split toggle must not move the columns:\ngrouped: %q\nsplit:   %q", grouped, got)
+	closed := columns()
+	m = openPicker(m)
+	if got := columns(); got != closed {
+		t.Fatalf("opening a folder must not move the columns:\nclosed: %q\nopen:   %q", closed, got)
 	}
 }
 
@@ -419,8 +450,9 @@ func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
 		{Name: "in", Class: "Audio/Source", Nick: "In", CardName: "Card", Card: "1"},
 		{Name: "out", Class: "Audio/Sink", Nick: "Out", CardName: "Card", Card: "1"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	m.aggregate.picked = map[string]bool{"in": true, "out": true}
+	m.aggregate.row, m.aggregate.column = 1, 0 // first block, below the folder header
 	view := m.aggregatePickView(100, 26)
 	if strings.Contains(view, " ───") {
 		t.Fatalf("a dash must not start with a gap next to a circle/hook:\n%s", view)
@@ -461,7 +493,7 @@ func TestAggregateTreeJoinsEveryArm(t *testing.T) {
 			m := initialModel()
 			m.w, m.h = 100, 26
 			m.aggregate.graph = patchbay.Graph{Nodes: nodes}
-			m.aggregate.split = true
+			m = openPicker(m)
 			m.aggregate.picked = picked
 			m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
 			view := stripANSI(m.aggregatePickView(100, 26))
@@ -487,9 +519,9 @@ func TestAggregateSuggestionPutsBarOnItsRow(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 26
 	m.aggregate.graph = patchbay.Graph{Nodes: nodes}
-	m.aggregate.split = true
+	m = openPicker(m)
 	m.aggregate.picked = picked
-	m.aggregate.column, m.aggregate.row = 0, 2 // hover the unchecked In 2
+	m.aggregate.column, m.aggregate.row = 0, 3 // header + In 0, In 1, so In 2 is row 3
 	view := stripANSI(m.aggregatePickView(100, 26))
 	if !strings.Contains(view, "──────┴───┘") {
 		t.Fatalf("the bar must sit on the hovered row:\n%s", view)
@@ -509,7 +541,7 @@ func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
 		{Name: "in2", Class: "Audio/Source", Nick: "In two", CardName: "Card", Card: "1"},
 		{Name: "out1", Class: "Audio/Sink", Nick: "Out one", CardName: "Card", Card: "1"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	m.aggregate.picked = map[string]bool{"in2": true, "out1": true}
 	m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
 	view := stripANSI(m.aggregatePickView(100, 26))
@@ -541,7 +573,7 @@ func TestAggregatePickerOutputLabelsAlignWithTitle(t *testing.T) {
 		{Name: "out", Class: "Audio/Sink", Nick: "Out one", CardName: "Card", Card: "1"},
 		{Name: "solo", Class: "Audio/Sink", Nick: "Solo out", CardName: "Solo", Card: "2"},
 	}}
-	m.aggregate.split = true
+	m = openPicker(m)
 	lines := strings.Split(stripANSI(m.aggregatePickView(100, 26)), "\n")
 	title := runeCol(lines[0], "Outputs")
 	for _, l := range lines[1:] {
@@ -603,40 +635,31 @@ func TestAggregateGroupingSeparatesHdmiFromAnalog(t *testing.T) {
 	}
 }
 
-func TestAggregateSplitToggleRemembersSelection(t *testing.T) {
+func TestAggregateChannelBlocksMergeIntoOneMember(t *testing.T) {
 	m := initialModel()
 	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
 		{Name: "alsa_output.usb-Audient_EVO8-00.pro-output-0", Class: "Audio/Sink", Nick: "EVO8", CardName: "EVO8"},
-		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8"},
-		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4"},
-		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8"},
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", Position: []string{"FL", "FR"}},
+		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4", Position: []string{"FL", "FR"}},
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", Position: []string{"FL", "FR"}},
 	}}
 	groups := m.aggregateGroups()
 	if len(groups) != 1 || groups[0].key != "evo8" || groups[0].label != "EVO 8" {
 		t.Fatalf("EVO raw and split nodes must be one card named EVO 8, got %+v", groups)
 	}
-	m.aggregate.picked = map[string]bool{"card:evo8:out": true}
-	m.toggleSplit()
-	if !m.aggregate.split || m.aggregate.picked["card:evo8:out"] {
-		t.Fatalf("split on must expand the grouped selection: %+v", m.aggregate.picked)
-	}
-	if !m.aggregate.picked["evo8_main_output"] || !m.aggregate.picked["evo8_output_3_4"] {
-		t.Fatalf("both outputs must be selected after expanding: %+v", m.aggregate.picked)
-	}
-	// A partial split selection must survive a round trip through grouped mode.
-	delete(m.aggregate.picked, "evo8_output_3_4")
-	delete(m.aggregate.picked, "alsa_output.usb-Audient_EVO8-00.pro-output-0")
-	m.toggleSplit()
-	if m.aggregate.split || !m.aggregate.picked["card:evo8:out"] {
-		t.Fatalf("split off must collapse the selection: %+v", m.aggregate.picked)
-	}
-	m.toggleSplit()
-	if !m.aggregate.split || !m.aggregate.picked["evo8_main_output"] || m.aggregate.picked["evo8_output_3_4"] {
-		t.Fatalf("partial selection was not remembered: %+v", m.aggregate.picked)
+	m = openPicker(m)
+	m.aggregate.picked = map[string]bool{
+		"evo8_main_output#FL": true,
+		"evo8_main_output#FR": true,
+		"evo8_mic_1_2#FL":     true,
 	}
 	outputs, inputs := m.aggregateSelection()
-	if len(outputs) != 1 || outputs[0] != "evo8_main_output" || len(inputs) != 0 {
-		t.Fatalf("remembered selection = %v / %v", outputs, inputs)
+	if len(outputs) != 1 || outputs[0].Node != "evo8_main_output" ||
+		strings.Join(outputs[0].Channels, ",") != "FL,FR" {
+		t.Fatalf("both channels must merge into one stereo member: %+v", outputs)
+	}
+	if len(inputs) != 1 || inputs[0].Node != "evo8_mic_1_2" || len(inputs[0].Channels) != 1 {
+		t.Fatalf("a single channel must stay mono: %+v", inputs)
 	}
 }
 
@@ -707,6 +730,45 @@ func TestAggregateLinksEmptyStateIsIndented(t *testing.T) {
 	t.Fatal("no link empty-state row")
 }
 
+func TestAggregatePickerLoadsDraftOnOpen(t *testing.T) {
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	if err := aggregate.SaveDraft(aggregate.Draft{
+		Picked: map[string]bool{"evo8_main_output#FL": true},
+		Open:   map[string]bool{"evo8": true},
+		Linked: map[string]bool{"evo8:1": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := initialModel()
+	m.aggregate.info.Available = true
+	m.openNewAggregate()
+	if !m.aggregate.picked["evo8_main_output#FL"] ||
+		!m.aggregate.open["evo8"] || !m.aggregate.linked["evo8:1"] {
+		t.Fatalf("draft not restored: %+v %+v %+v",
+			m.aggregate.picked, m.aggregate.open, m.aggregate.linked)
+	}
+	m.resetAggregateDraft()
+	if len(m.aggregate.picked)+len(m.aggregate.open)+len(m.aggregate.linked) != 0 {
+		t.Fatalf("reset must clear the view: %+v", m.aggregate)
+	}
+	if d := aggregate.LoadDraft(); len(d.Picked)+len(d.Open)+len(d.Linked) != 0 {
+		t.Fatalf("reset must clear the file: %+v", d)
+	}
+}
+
+func TestAggregateManualBlockLabelWins(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", Position: []string{"FL", "FR"}},
+	}}
+	m.aggregate.labels = map[string]string{"evo8_main_output#FL": "Main L"}
+	for _, e := range m.pickCards()[0].outputs {
+		if e.key == "evo8_main_output#FL" && e.label != "Main L" {
+			t.Fatalf("manual label = %q", e.label)
+		}
+	}
+}
+
 func blockLabelsOf(t *testing.T, m model, side int) []string {
 	t.Helper()
 	var got []string
@@ -735,11 +797,11 @@ func TestAggregateBlocksGetShortNames(t *testing.T) {
 		{Name: "evo8_mic_3_4", Class: "Audio/Source", Nick: "EVO 8 Mic 3+4", CardName: "EVO8", Card: "4"},
 		{Name: "evo8_loopback_capture", Class: "Audio/Source", Nick: "EVO 8 Loopback In", CardName: "EVO8", Card: "4"},
 	}}
-	m.aggregate.split = true
-	if got := blockLabelsOf(t, m, 0); strings.Join(got, "|") != "1/2|3/4|Loopback" {
+	m = openPicker(m)
+	if got := blockLabelsOf(t, m, 0); strings.Join(got, "|") != "1|2|3|4|Loopback" {
 		t.Fatalf("input blocks = %q", got)
 	}
-	if got := blockLabelsOf(t, m, 1); strings.Join(got, "|") != "1/2|3/4|Loopback" {
+	if got := blockLabelsOf(t, m, 1); strings.Join(got, "|") != "1|2|3|4|Loopback" {
 		t.Fatalf("output blocks = %q", got)
 	}
 	// The raw Pro node duplicates the split's 1/2 path: it must not be

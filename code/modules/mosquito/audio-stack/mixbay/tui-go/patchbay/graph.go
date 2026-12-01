@@ -19,7 +19,10 @@ type Node struct {
 	Description string
 	Class       string
 	Channels    int
-	Hardware    bool
+	// Position is the node's channel map ("FL", "FR", "FC", …). Split loops
+	// expose it without audio.channels, so the picker can still list channels.
+	Position []string
+	Hardware bool
 	// The selector fields let an aggregate re-find a card after a node rename.
 	ClockName string
 	Profile   string
@@ -180,6 +183,37 @@ func rawInt(m map[string]any, key string) int {
 	return 0
 }
 
+// rawStrings reads an array property such as audio.position. PipeWire's dump
+// can hand it to us as a JSON array or as a JSON-encoded string of that array.
+func rawStrings(m map[string]any, key string) []string {
+	v, ok := m[key]
+	if !ok {
+		return nil
+	}
+	switch x := v.(type) {
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			if s, ok := e.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return append([]string(nil), x...)
+	case string:
+		s := strings.TrimSpace(x)
+		if strings.HasPrefix(s, "[") {
+			var arr []string
+			if json.Unmarshal([]byte(s), &arr) == nil {
+				return arr
+			}
+		}
+		return strings.Fields(s)
+	}
+	return nil
+}
+
 // Parse decodes pw-dump's JSON. Exported for tests and for callers that already
 // have a snapshot.
 func Parse(data []byte) (Graph, error) {
@@ -203,6 +237,7 @@ func Parse(data []byte) (Graph, error) {
 			Description:        rawString(o.Info.Props, "node.description"),
 			Class:              rawString(o.Info.Props, "media.class"),
 			Channels:           rawInt(o.Info.Props, "audio.channels"),
+			Position:           rawStrings(o.Info.Props, "audio.position"),
 			Hardware:           rawString(o.Info.Props, "api.alsa.card") != "" || rawString(o.Info.Props, "device.class") == "sound",
 			ClockName:          rawString(o.Info.Props, "clock.name"),
 			Profile:            rawString(o.Info.Props, "device.profile.name"),

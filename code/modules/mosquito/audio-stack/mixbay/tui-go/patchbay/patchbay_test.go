@@ -191,3 +191,15 @@ func TestListEmpty(t *testing.T) {
 		t.Fatal("malformed preset must fail loudly")
 	}
 }
+
+// pw-dump sometimes stringifies audio.position; it must become real channels,
+// not one string per bracket and comma.
+func TestRawStringsParsesStringifiedPosition(t *testing.T) {
+	got := rawStrings(map[string]any{"audio.position": `["FC", "LFE"]`}, "audio.position")
+	if strings.Join(got, ",") != "FC,LFE" {
+		t.Fatalf("position = %#v", got)
+	}
+	if got := rawStrings(map[string]any{"audio.position": []any{"FL", "FR"}}, "audio.position"); strings.Join(got, ",") != "FL,FR" {
+		t.Fatalf("array position = %#v", got)
+	}
+}

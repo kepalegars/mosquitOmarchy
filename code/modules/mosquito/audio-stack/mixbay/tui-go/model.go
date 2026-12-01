@@ -1460,6 +1460,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "save":
 				// The name prompt and the picker are both done: land on the
 				// list so the new recipe can be activated right away.
+				m.resetAggregateDraft()
 				if m.top() == scrAggregatePick {
 					m.pop()
 				}

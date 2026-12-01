@@ -85,6 +85,14 @@ func validName(name string) error {
 	return nil
 }
 
+// Selection is one block chosen in the picker. Channels are node-local
+// positions ("FL", "FC", "AUX0", …); empty means the whole node (a legacy
+// stereo member or a block that is not channel-split, such as Loopback).
+type Selection struct {
+	Node     string
+	Channels []string
+}
+
 // Validate rejects an impossible or dangerous recipe before it reaches
 // PipeWire. Self-monitor members would feed an aggregate into itself.
 func (p Preset) Validate() error {
@@ -95,6 +103,8 @@ func (p Preset) Validate() error {
 		return fmt.Errorf("no members")
 	}
 	seen := map[string]bool{}
+	whole := map[string]bool{} // nodes selected as a whole
+	chans := map[string]bool{} // node|channel already used
 	for _, group := range [][]Member{p.Outputs, p.Inputs} {
 		for _, m := range group {
 			if m.Node == "" {
@@ -106,19 +116,61 @@ func (p Preset) Validate() error {
 			if isSuperwhisper(m.Node) {
 				return fmt.Errorf("superwhisper endpoints cannot be aggregate members")
 			}
-			key := strings.ToLower(m.Node)
+			node := strings.ToLower(m.Node)
+			key := node + "|" + strings.Join(m.Channels, ",")
 			if seen[key] {
 				return fmt.Errorf("member listed twice: %s", m.Node)
 			}
 			seen[key] = true
+			if len(m.Channels) == 0 {
+				if whole[node] || len(chans) > 0 && anyChannel(chans, node) {
+					return fmt.Errorf("node selected twice: %s", m.Node)
+				}
+				whole[node] = true
+				continue
+			}
+			if whole[node] {
+				return fmt.Errorf("node selected twice: %s", m.Node)
+			}
+			for _, c := range m.Channels {
+				ck := node + "|" + strings.ToLower(c)
+				if chans[ck] {
+					return fmt.Errorf("channel listed twice: %s %s", m.Node, c)
+				}
+				chans[ck] = true
+			}
 		}
 	}
 	return nil
 }
 
-// MakePreset builds a preset from the current graph and the chosen node names.
+func anyChannel(set map[string]bool, node string) bool {
+	prefix := node + "|"
+	for k := range set {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// MakePreset builds a preset from the current graph and whole-node selections.
 // Drift is on for every member; input aggregation uses the same rule.
 func MakePreset(name, display string, g patchbay.Graph, outputNodes, inputNodes []string) (Preset, error) {
+	outs := make([]Selection, 0, len(outputNodes))
+	for _, n := range outputNodes {
+		outs = append(outs, Selection{Node: n})
+	}
+	ins := make([]Selection, 0, len(inputNodes))
+	for _, n := range inputNodes {
+		ins = append(ins, Selection{Node: n})
+	}
+	return MakePresetBlocks(name, display, g, outs, ins)
+}
+
+// MakePresetBlocks builds a preset from channel-aware selections. A selection
+// with Channels ["FL"] becomes a mono member; ["FL","FR"] a stereo one.
+func MakePresetBlocks(name, display string, g patchbay.Graph, outputs, inputs []Selection) (Preset, error) {
 	p := Preset{SchemaVersion: 1, Name: name, DisplayName: display}
 	if p.DisplayName == "" {
 		p.DisplayName = name
@@ -126,17 +178,17 @@ func MakePreset(name, display string, g patchbay.Graph, outputNodes, inputNodes 
 	if err := validName(name); err != nil {
 		return p, err
 	}
-	for _, n := range outputNodes {
-		m, ok := memberFor(g, n, "Audio/Sink")
+	for _, s := range outputs {
+		m, ok := memberFor(g, s, "Audio/Sink")
 		if !ok {
-			return p, fmt.Errorf("output %q is not in the PipeWire graph", n)
+			return p, fmt.Errorf("output %q is not in the PipeWire graph", s.Node)
 		}
 		p.Outputs = append(p.Outputs, m)
 	}
-	for _, n := range inputNodes {
-		m, ok := memberFor(g, n, "Audio/Source")
+	for _, s := range inputs {
+		m, ok := memberFor(g, s, "Audio/Source")
 		if !ok {
-			return p, fmt.Errorf("input %q is not in the PipeWire graph", n)
+			return p, fmt.Errorf("input %q is not in the PipeWire graph", s.Node)
 		}
 		p.Inputs = append(p.Inputs, m)
 	}
@@ -151,9 +203,9 @@ func isSuperwhisper(s string) bool {
 	return strings.Contains(strings.ToLower(s), "superwhisper")
 }
 
-func memberFor(g patchbay.Graph, node, wantClass string) (Member, bool) {
+func memberFor(g patchbay.Graph, sel Selection, wantClass string) (Member, bool) {
 	for _, n := range g.Nodes {
-		if n.Name != node {
+		if n.Name != sel.Node {
 			continue
 		}
 		if isSuperwhisper(n.Name) || isSuperwhisper(n.Description) || isSuperwhisper(n.Nick) {
@@ -162,9 +214,13 @@ func memberFor(g patchbay.Graph, node, wantClass string) (Member, bool) {
 		if wantClass != "" && n.Class != wantClass {
 			return Member{}, false
 		}
-		ch := make([]string, 0, n.Channels)
-		for i := 0; i < n.Channels && i < 2; i++ {
-			ch = append(ch, channelName(i, n.Channels))
+		ch := append([]string(nil), sel.Channels...)
+		if len(ch) == 0 {
+			// Whole block: keep the old behaviour (up to FL/FR) so a recipe
+			// without channel choices is unchanged.
+			for i := 0; i < n.Channels && i < 2; i++ {
+				ch = append(ch, channelName(i, n.Channels))
+			}
 		}
 		return Member{
 			Node:     n.Name,
@@ -186,6 +242,8 @@ func fingerprint(outputs, inputs []Member) []string {
 	var out []string
 	for _, group := range [][]Member{outputs, inputs} {
 		for _, m := range group {
+			// Channel identity is UI-level; the guard only needs the member
+			// set, and the old length form keeps existing recipes applicable.
 			out = append(out, strings.Join([]string{m.Node, m.Class, fmt.Sprint(len(m.Channels))}, "|"))
 		}
 	}

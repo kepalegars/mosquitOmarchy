@@ -92,9 +92,13 @@ func List() ([]Preset, error) {
 	}
 	var out []Preset
 	for _, e := range entries {
-		// active.json is state, not a recipe: it has no members and must not
-		// surface as "error: active: no members" in the list.
-		if e.IsDir() || filepath.Ext(e.Name()) != ".json" || e.Name() == "active.json" {
+		// active.json, draft.json and labels.json are state, not recipes:
+		// they have no members and must not surface as "error: … no members".
+		switch e.Name() {
+		case "active.json", "draft.json", "labels.json":
+			continue
+		}
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
 		p, err := Load(stringsTrimSuffix(e.Name(), ".json"))

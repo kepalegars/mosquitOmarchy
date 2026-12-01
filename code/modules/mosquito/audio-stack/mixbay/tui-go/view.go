@@ -379,11 +379,7 @@ func (m model) legendLine(w int) string {
 		}
 		hint = "n new aggregate · a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
 	case scrAggregatePick:
-		split := "split off"
-		if m.aggregate.split {
-			split = "split on"
-		}
-		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc/h/q back"
+		hint = "j/k row · h/←/→ column · enter fold · tab toggle · S 1↔2 link · r rename · c clear · enter/l name or Back · esc/h/q back"
 	case scrAggregateDetail:
 		hint = "j/k row · esc/h/q back"
 	case scrFoundation:

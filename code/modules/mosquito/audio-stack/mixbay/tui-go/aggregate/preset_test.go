@@ -58,6 +58,35 @@ func TestMakePresetKeepsSelectorKeys(t *testing.T) {
 	}
 }
 
+func TestMakePresetBlocksKeepsChosenChannels(t *testing.T) {
+	p, err := MakePresetBlocks("Studio pair", "Studio", testGraph(),
+		[]Selection{{Node: "alsa_output.usb-Audient_EVO8-00.pro-output-0", Channels: []string{"FL"}}},
+		[]Selection{{Node: "alsa_input.usb-Audient_EVO8-00.pro-input-0", Channels: []string{"FL", "FR"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Outputs[0].Channels, ","); got != "FL" {
+		t.Fatalf("mono output channels = %q", got)
+	}
+	if got := positions(p.Outputs[0]); got != "[ FL ]" {
+		t.Fatalf("mono stream positions = %q", got)
+	}
+	if got := positions(p.Inputs[0]); got != "[ FL FR ]" {
+		t.Fatalf("stereo stream positions = %q", got)
+	}
+	// A whole node and one of its channels cannot both be selected.
+	if err := (Preset{Name: "ok", Outputs: []Member{
+		{Node: "card"},
+		{Node: "card", Channels: []string{"FL"}},
+	}}).Validate(); err == nil {
+		t.Fatal("whole node plus one channel must be refused")
+	}
+	// The fingerprint keeps the old length form so old recipes stay applicable.
+	if fp := strings.Join(p.Fingerprint, ","); !strings.Contains(fp, "pro-output-0|Audio/Sink|1") {
+		t.Fatalf("fingerprint changed format: %q", fp)
+	}
+}
+
 func TestModuleArgsCarriesDriftAndSelector(t *testing.T) {
 	p := Preset{Name: "Studio pair", DisplayName: "Studio"}
 	out := moduleArgs(p, p.SinkName(), "Studio", "sink", []Member{
