@@ -58,7 +58,7 @@ func TestShortPathNeverEmitsEscapes(t *testing.T) {
 
 func TestSanitizeDisplayKeepsLegitPaths(t *testing.T) {
 	for _, p := range []string{
-		"/home/mosquito/Music/Audio Plugins",
+		"/home/mosquito/.vst3/FabFilter",
 		"/run/media/mosquito/Crucial X9/plugins from windows",
 		"~/.wine-vst",
 		"",

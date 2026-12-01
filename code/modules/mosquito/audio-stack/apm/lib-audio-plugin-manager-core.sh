@@ -61,43 +61,43 @@ FILE_PICKER_MODE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager/fi
 PREFS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager/prefs"
 FIXES_STATE="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager/fixes.json"
 
-# ── Paths (same conventions as setup-audio-stack.sh) ────────────────────────
-# This is a bare fallback only, for anything that sources the core without
-# ever calling load_prefs() (there is no such caller today, but this keeps
-# every var non-empty regardless). Every real entry point (the actions
-# script, main()) calls load_prefs() early, which re-derives all of this
-# from the persisted PLUGINS_ROOT preference via apply_plugins_root() below
-# -- AUDIOSTACK_VST_ROOT still wins over everything, same as before, for
-# test-fixture isolation. Default root resolution must agree with
-# setup-yabridge.sh's resolve_vst_root / link-vst-shared.sh: the shared
-# root is the folder the wine prefixes' "Common Files/VST3|CLAP" symlinks
-# point at (~/Music/Audio Plugins on this machine), NOT the legacy ~/VST —
-# otherwise an installer writes through the prefix link into the real
-# shared folder while this manager scans a path that doesn't exist and
-# the whole install/uninstall/visibility chain breaks silently.
+# ── Paths ───────────────────────────────────────────────────────────────────
+# There is no configurable "plugins root" any more. Plugins live where every
+# Linux host already looks, so a DAW needs no folder setup at all:
+#
+#   Windows VST2/VST3/CLAP  -> the default wine prefix's standard install dirs
+#                              (yabridge auto-detects that prefix from the file
+#                              path and runs the plugin there)
+#   native VST2/VST3/CLAP   -> ~/.vst, ~/.vst3, ~/.clap
+#   native LV2              -> ~/.lv2
+#   system packages         -> /usr/lib/{vst,vst3,clap,lv2}, /usr/local/lib/...
+#
+# yabridgectl turns the Windows files into Linux wrappers under
+# ~/.vst{,3}/yabridge and ~/.clap/yabridge — the same standard scan roots.
+#
+# AUDIOSTACK_VST_ROOT is a TEST-ONLY fixture: it recreates the old
+# vst/vst3/clap layout under a scratch directory and points the native scans
+# there too, so the test suite never touches the real prefix or ~/.vst3.
+APM_WINE_PREFIX="${APM_WINE_PREFIX:-$HOME/.wine-vst}"
 if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-  VST_ROOT="$AUDIOSTACK_VST_ROOT"
-elif find "$HOME/VST" -mindepth 2 \( -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' \) 2>/dev/null -print -quit | grep -q .; then
-  # Legacy root that still holds REAL plugins: keep using it. An empty ~/VST
-  # (just the vst/vst3/clap skeleton) is never the default any more; falling
-  # back to it would recreate the folder this module is supposed to leave gone.
-  VST_ROOT="$HOME/VST"
+  VST_VST2="$AUDIOSTACK_VST_ROOT/vst"
+  VST_VST3="$AUDIOSTACK_VST_ROOT/vst3"
+  VST_CLAP="$AUDIOSTACK_VST_ROOT/clap"
 else
-  VST_ROOT="$HOME/Music/Audio Plugins"
+  VST_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
+  VST_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
+  VST_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
 fi
-VST_VST2="$VST_ROOT/vst"
-VST_VST3="$VST_ROOT/vst3"
-VST_CLAP="$VST_ROOT/clap"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_SLUG="vst-standalone"
 
-# The machine-scoped state log lives in the mosquitOmarchy module folder
-# (where link-vst-shared.sh sits), NOT in the deployed copy under ~/.local/bin.
-# VST_STATE_DIR overrides it for tests / exotic layouts.
+# The machine-scoped state log lives in the mosquitOmarchy module folder, NOT in
+# the deployed copy under ~/.local/bin. VST_STATE_DIR overrides it for tests /
+# exotic layouts.
 if [[ -n "${VST_STATE_DIR:-}" ]]; then
   STATE_DIR="$VST_STATE_DIR"
-elif [[ -f "$SCRIPT_DIR/link-vst-shared.sh" ]]; then
+elif [[ -f "$SCRIPT_DIR/setup-audio-plugin-manager.sh" ]]; then
   STATE_DIR="$SCRIPT_DIR"
 else
   STATE_DIR="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm"
@@ -105,13 +105,7 @@ fi
 STATE_FILE="$STATE_DIR/audio-plugin-manager-state.json"
 MACHINE_ID="$(cat /etc/machine-id 2>/dev/null || hostname)"
 
-# Vendor data the manager learned about from a real install (one relative path
-# per line: "ProgramData/Arturia") and the registry roots that go with it
-# ("Arturia|HKLM\Software\Arturia"). link-vst-shared.sh reads both, so a new
-# vendor's support tree reaches every prefix without a hardcoded table entry.
 APM_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager"
-APM_VENDOR_DATA_FILE="$APM_CONFIG_DIR/vendor-data"
-APM_VENDOR_REGISTRY_FILE="$APM_CONFIG_DIR/vendor-registry"
 
 # ── Colors / messages ───────────────────────────────────────────────────────
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
@@ -760,9 +754,9 @@ standalone_icon_for() {
   for cand in \
       "$exe_dir/PlugIn.ico" "$exe_dir/Plugin.ico" "$exe_dir"/*.ico \
       "$(dirname "$exe_dir")/PlugIn.ico" "$(dirname "$exe_dir")"/*.ico \
-      "$VST_ROOT/vst3/$vendor/PlugIn.ico" "$VST_ROOT/vst3/$vendor/Plugin.ico" \
-      "$VST_ROOT/vst2/$vendor/PlugIn.ico" "$VST_ROOT/vst/$vendor/PlugIn.ico" \
-      "$VST_ROOT/clap/$vendor/PlugIn.ico" "$VST_ROOT/vst3/$vendor"/*.ico; do
+      "$VST_VST3/$vendor/PlugIn.ico" "$VST_VST3/$vendor/Plugin.ico" \
+      "$VST_VST2/$vendor/PlugIn.ico" \
+      "$VST_CLAP/$vendor/PlugIn.ico" "$VST_VST3/$vendor"/*.ico; do
     [[ -f $cand ]] || continue
     src="$cand"; break
   done
@@ -906,31 +900,21 @@ scan_plugins() {
   # is read off the real extension, one level in from the ".hidden" suffix.
   find "$VST_VST2" "$VST_VST3" "$VST_CLAP" \
     -type f \( \
-    -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' -o -iname '*.so' \
-    -o -iname '*.dll.hidden' -o -iname '*.vst3.hidden' -o -iname '*.clap.hidden' -o -iname '*.so.hidden' \
+    -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' \
+    -o -iname '*.dll.hidden' -o -iname '*.vst3.hidden' -o -iname '*.clap.hidden' \
     \) 2>/dev/null | while IFS= read -r f; do
     # Runtime dependency DLLs are never plugin candidates.
     is_runtime_dep_dll "$f" && continue
     base="${f%.hidden}"
     ext="${base##*.}"; ext="${ext,,}"
-    # The .so inside a VST3 bundle is not a separate VST2 plug-in; without
-    # this, every native VST3 also showed up a second time as "vst/so".
-    if [[ $ext == so ]]; then
-      case "${f,,}" in
-        *".vst3/"*|*".clap/"*|*".lv2/"*|*"/contents/"*) continue ;;
-      esac
-    fi
     case "$ext" in
       dll)   printf '%s\tvst2\n' "$f" ;;
-      # Native Linux .clap/.vst3 now live in these same folders: an ELF
-      # .clap is a native plug-in, not a Windows bundle to bridge, and a
-      # native VST3 is a directory, never a loose file here.
+      # A Windows VST3/CLAP is a PE bundle. An ELF file under these folders is
+      # a native plug-in a stray archive dropped here; it is not a Wine plugin.
       vst3|clap)
         file -b "$base" 2>/dev/null | grep -q '^ELF ' && continue
         printf '%s\t%s\n' "$f" "$ext" ;;
-      so)    printf '%s\tso\n' "$f" ;;
-    esac
-  done
+    esac  done
   return 0
 }
 
@@ -969,11 +953,34 @@ wine_program_folder_dead() {
   return 0
 }
 
-# yabridge chainloader present next to a plugin file?
-# The vendor/product label for a plugin file (relative to the VST root).
+# plugin_rel <file> — the path shown to the user, relative to the format
+# folder it lives in ("vst3/FabFilter/Pro-Q 4.vst3"). Windows plugins live in
+# the wine prefix's standard VST dirs, native ones in ~/.vst{,3}/.clap/.lv2;
+# anything else (a system package) is returned unchanged.
+plugin_rel() {
+  local f="$1" d
+  for d in "vst:$VST_VST2" "vst3:$VST_VST3" "clap:$VST_CLAP" \
+           "vst:$HOME/.vst" "vst3:$HOME/.vst3" "clap:$HOME/.clap" "lv2:$HOME/.lv2"; do
+    case "$f" in
+      "${d#*:}"/*) printf '%s/%s\n' "${d%%:*}" "${f#"${d#*:}"/}"; return 0 ;;
+    esac
+  done
+  printf '%s\n' "$f"
+}
+
+# A Windows plugin: a file the manager installs into (and bridges out of) the
+# wine prefix's VST dirs.
+plugin_is_managed() {
+  case "$1" in
+    "$VST_VST2"/*|"$VST_VST3"/*|"$VST_CLAP"/*) return 0 ;;
+  esac
+  return 1
+}
+
+# The vendor/product label for a plugin file.
 plugin_label() {
-  local f="$1" rel
-  rel="${f#$VST_ROOT/}"
+  local rel
+  rel="$(plugin_rel "$1")"
   printf '%s\n' "${rel%/*}"
 }
 
@@ -997,25 +1004,24 @@ plugin_key() {
   # key matches the state entry recorded when it was installed, whether or
   # not it's currently hidden.
   f="${f%.hidden}"
+  # Native (and system) plugins key by their bundle name: "native/ANINA".
+  # The test is whether the file sits in the wine prefix's VST dirs, not the
+  # path shape, so a system plugin such as /usr/lib/lv2/lsp-plugins.lv2 never
+  # embeds a machine-specific absolute path.
+  if ! plugin_is_managed "$f"; then
+    base="$(basename "$f")"; base="${base%.*}"
+    printf 'native/%s\n' "$base"
+    return 0
+  fi
   # Prefer the top-level structure: vendor + filename without the extension.
-  rel="${f#$VST_ROOT/}"
+  rel="$(plugin_rel "$f")"
   # A BUNDLE keys as the bundle directory, not by what is inside it.
-  #
-  # "…/vst3/Serum2.vst3/PlugIn.x86_64-win/Serum2.vst3" used to key as
-  # "Serum2.vst3/PlugIn.x86_64-win/Serum2", which names a path that is an
-  # implementation detail of the bundle: it changes with the yabridge layout,
-  # so the same plugin got a different key on a different machine and could
-  # never match its own log entry. Every open offered it as an orphan again.
-  # Only for bridged bundles inside VST_ROOT: a native ~/.vst3/MyPlug.vst3
-  # also matches "*.vst3/*" through its parent folder and used to key as an
-  # empty "native/" shared by every VST3/CLAP on the machine.
-  case "$f" in
-    "$VST_ROOT"/*)
-      case "$rel" in
-        *.vst3/*) rel="${rel%%.vst3/*}.vst3" ;;
-        *.clap/*)  rel="${rel%%.clap/*}.clap" ;;
-      esac
-      ;;
+  # "…/vst3/Serum2.vst3/Contents/x86_64-win/Serum2.vst3" used to key by the
+  # implementation detail inside the bundle, which changes with the yabridge
+  # layout and never matched its own log entry.
+  case "$rel" in
+    *.vst3/*) rel="${rel%%.vst3/*}.vst3" ;;
+    *.clap/*)  rel="${rel%%.clap/*}.clap" ;;
   esac
   # Drop the leading format folder (vst/ vst3/ clap/) so "vst3/Vendor/Plugin.vst3"
   # keys consistently as "Vendor/Plugin" whether it lives in vst3 or clap.
@@ -1023,63 +1029,10 @@ plugin_key() {
   case "$rel" in
     vst/*|vst3/*|clap/*) rel="${rel#*/}" ;;
   esac
-  # NOT under the shared folder at all — a system-wide native plugin such as
-  # /usr/lib/lv2/lsp-plugins.lv2. The old rel was the whole ABSOLUTE path, so
-  # the key embedded "/usr/lib/lv2/…" and only matched on the machine the log
-  # was written on. Key it by its bundle name, which identifies the plugin.
-  #
-  # The test is the PREFIX STRIP above, not "is it an absolute path": a plugin
-  # in the shared folder has an absolute path too, and keying those as native
-  # moved every one of them out of its vendor folder.
-  case "$f" in
-    "$VST_ROOT"/*) ;;
-    *) printf 'native/%s\n' "$base"; return 0 ;;
-  esac
   case "$rel" in
     */*) printf '%s\n' "${rel%/*}/$base" ;;
     *)   printf '%s\n' "$base" ;;
   esac
-}
-
-# ── Install ─────────────────────────────────────────────────────────────────
-# Point a wine prefix's standard install locations at the shared ~/VST folders
-# (the same table as link-vst-shared.sh) so an installer that writes to
-# "Program Files/Common Files/VST3" (or CLAP / Steinberg/VSTPlugins) lands
-# directly inside the tracked folders and is detected after the run. This must
-# happen BEFORE the installer launches — the shared linking in post_install is
-# too late for the new-file detection. Idempotent.
-link_prefix_to_vst() {
-  local prefix="$1" pair rel target link
-  [[ -d "$prefix/drive_c" ]] || return 0
-  local -a pairs=(
-    "Program Files/Common Files/VST3:$VST_VST3"
-    "Program Files (x86)/Common Files/VST3:$VST_VST3"
-    "Program Files/Common Files/CLAP:$VST_CLAP"
-    "Program Files (x86)/Common Files/CLAP:$VST_CLAP"
-    "Program Files/Steinberg/VSTPlugins:$VST_VST2"
-    "Program Files (x86)/Steinberg/VSTPlugins:$VST_VST2"
-    "Program Files/VSTPlugins:$VST_VST2"
-    "Program Files (x86)/VSTPlugins:$VST_VST2"
-  )
-  for pair in "${pairs[@]}"; do
-    rel="${pair%%:*}"; target="${pair#*:}"
-    link="$prefix/drive_c/$rel"
-    if [[ -L $link ]] && [[ "$(readlink -f "$link")" == "$(readlink -f "$target")" ]]; then
-      continue
-    fi
-    if [[ -d $link && ! -L $link ]]; then
-      # A real folder from a previous (unlinked) install or from wine itself —
-      # move its content into the shared folder instead of losing it, then link.
-      warn "found a real '$rel' folder in $prefix — moving its content into $(basename "$target") and linking it to the shared folder"
-      mkdir -p "$target"
-      find "$link" -mindepth 1 -maxdepth 1 -exec mv -t "$target" -- {} + 2>/dev/null || true
-      rm -rf "$link"
-    fi
-    mkdir -p "$(dirname "$link")"
-    rm -f "$link"
-    ln -s "$target" "$link"
-    ok "linked $prefix → $rel → shared $(basename "$target")"
-  done
 }
 
 # ─── Detection helpers (mtime-independent) ────────────────────────────────
@@ -1147,8 +1100,9 @@ recommended_prefix_for_plugins() {
 # the prefix into the plugin's vendor folder by PREFIX-relative path. That put
 # them at <vendor>/drive_c/ProgramData/... — a path no plugin reads — and it
 # did it for every vendor in the prefix, so Plugin Alliance received Arturia's
-# Presets. Vendor support data is link-vst-shared.sh's job (it links the real
-# path into every prefix); this only removes what the old mirror left behind.
+# Presets. Vendor support data stays in the prefix that owns it — the plugin is
+# bridged from there, so it resolves its own paths; this only removes what the
+# old cross-prefix mirror left behind.
 #
 # The signature is exact on purpose: a drive_c tree holding nothing but
 # symlinks into a wine prefix. Anything else may be a real bundle.
@@ -1166,7 +1120,7 @@ apm_clean_stray_suite_links() {
       ((links)) || continue
       ((foreign)) && continue
       [[ -z $(find "$d" -type f -print -quit 2>/dev/null) ]] || continue
-      rm -rf -- "$d" && { ok "stray support link removed: ${d#"$VST_ROOT"/}"; n=$((n + 1)); }
+      rm -rf -- "$d" && { ok "stray support link removed: $(plugin_rel "$d")"; n=$((n + 1)); }
     done < <(find "$root" -mindepth 2 -maxdepth 2 -type d -name drive_c -print0 2>/dev/null)
   done
   return 0
@@ -1180,7 +1134,7 @@ apm_clean_shared_leftovers() {
   for root in "$VST_VST2" "$VST_VST3" "$VST_CLAP"; do
     [[ -d $root ]] || continue
     while IFS= read -r -d '' f; do
-      rm -f -- "$f" && ok "Windows folder metadata removed: ${f#"$VST_ROOT"/}"
+      rm -f -- "$f" && ok "Windows folder metadata removed: $(plugin_rel "$f")"
     done < <(find "$root" -mindepth 2 -maxdepth 2 -type f \
       \( -iname 'desktop.ini' -o -iname 'PlugIn.ico' \) -print0 2>/dev/null)
   done
@@ -1193,7 +1147,7 @@ apm_clean_shared_leftovers() {
 # it so nothing keeps pointing at a folder the user does not want. A legacy root
 # that still holds real plugins is left alone.
 apm_clean_empty_legacy_vst_root() {
-  local root="$HOME/VST"
+  local root="${1:-$HOME/VST}"
   [[ -d $root ]] || return 0
   if find "$root" -mindepth 1 \( -type f -o -type l \) -print -quit 2>/dev/null | grep -q .; then
     return 0
@@ -1332,171 +1286,6 @@ list_prefix_plugin_files() {
       done < <(find "$base" -mindepth 1 -maxdepth 1 -type l -print0 2>/dev/null)
     done
   } | sort -u
-}
-
-# The top-level directories a Windows installer can create for vendor data.
-# Snapshotting them before/after an install is what lets a NEW vendor be
-# recognised without naming it here: "ProgramData/<Vendor>" is the pattern.
-apm_vendor_roots_snapshot() {
-  local prefix="$1" base
-  [[ -d $prefix/drive_c ]] || return 0
-  for base in "ProgramData" "Program Files" "Program Files (x86)"; do
-    [[ -d "$prefix/drive_c/$base" ]] || continue
-    find "$prefix/drive_c/$base" -mindepth 1 -maxdepth 1 \
-      -printf "$base/%f\n" 2>/dev/null
-  done | sort -u
-}
-
-apm_vendor_root_ignored() {
-  case "$1" in
-    ProgramData/Microsoft|ProgramData/Temp|ProgramData/Packages) return 0 ;;
-    ProgramData/Package\ Cache) return 0 ;;
-    "Program Files/Common Files"|"Program Files (x86)/Common Files") return 0 ;;
-    "Program Files/Windows NT"|"Program Files (x86)/Windows NT") return 0 ;;
-    "Program Files/Windows Media Player"|"Program Files (x86)/Windows Media Player") return 0 ;;
-  esac
-  return 1
-}
-
-# The top-level vendor roots that are already redirects to another drive. A
-# user who pre-created C:\ProgramData\<Vendor> -> external before running the
-# installer must still get it shared: that link is the whole point, and waiting
-# for it to be "new" would miss it.
-apm_vendor_symlink_roots() {
-  local prefix="$1" base
-  [[ -d $prefix/drive_c ]] || return 0
-  for base in "ProgramData" "Program Files" "Program Files (x86)"; do
-    [[ -d "$prefix/drive_c/$base" ]] || continue
-    find "$prefix/drive_c/$base" -mindepth 1 -maxdepth 1 -type l \
-      -printf "$base/%f\n" 2>/dev/null
-  done | sort -u
-}
-
-# Installers write .lnk / .desktop shortcuts into the Wine user's Desktop
-# (which Wine maps to ~/ here) and into the Start Menu (all-users ProgramData
-# and per-user AppData — "Uninstall X.lnk", "Manual.lnk", the standalone app).
-# The manager owns its own menu entries and does not need a second, unmanaged
-# launcher per plugin. Snapshot before/after so only files THIS install created
-# are removed.
-apm_shortcuts_snapshot() {
-  local prefix="$1" d
-  {
-    for d in "$prefix"/drive_c/users/*/Desktop "$HOME/Desktop"; do
-      [[ -d $d ]] || continue
-      find -L "$d" -maxdepth 1 -type f \
-        \( -iname '*.lnk' -o -iname '*.desktop' -o -iname '*.url' \) -printf '%p\n' 2>/dev/null
-    done
-    # Start Menu shortcuts sit in vendor subfolders (Programs/<Vendor>/), hence
-    # the recursive find (no maxdepth).
-    for d in "$prefix"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/'Start Menu' \
-             "$prefix"/drive_c/ProgramData/Microsoft/Windows/'Start Menu'; do
-      [[ -d $d ]] || continue
-      find -L "$d" -type f \
-        \( -iname '*.lnk' -o -iname '*.desktop' -o -iname '*.url' \) -printf '%p\n' 2>/dev/null
-    done
-    # ONE sort for the whole output: comm in the removal needs a globally
-    # sorted list, and two per-loop sorts made it see pre-existing files as
-    # new (and delete them).
-  } | sort -u
-}
-
-# $1 = prefix, $2/$3 = before/after snapshots (strings, not temp files —
-# nothing to clean up on the error paths that way).
-apm_remove_new_shortcuts() {
-  local prefix="$1" before="$2" after="$3" f d
-  while IFS= read -r f; do
-    [[ -n $f ]] || continue
-    if rm -f -- "$f"; then
-      ok "installer shortcut removed: $(basename "$f")"
-    else
-      warn "could not remove installer shortcut: $f"
-    fi
-  done < <(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") 2>/dev/null)
-  # A vendor Start Menu folder emptied by the removal is litter, not a menu.
-  # Real directories only (no -L: a symlinked/shared folder is never touched),
-  # and -mindepth 2 so the standard Start Menu/Programs skeleton survives even
-  # when a sweep empties it.
-  for d in "$prefix"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/'Start Menu' \
-           "$prefix"/drive_c/ProgramData/Microsoft/Windows/'Start Menu'; do
-    [[ -d $d ]] || continue
-    find "$d" -mindepth 2 -type d -empty -delete 2>/dev/null || true
-  done
-}
-
-apm_vendor_data_known() {
-  local rel="$1"
-  [[ -f $APM_VENDOR_DATA_FILE ]] || return 1
-  grep -Fqx -- "$rel" "$APM_VENDOR_DATA_FILE"
-}
-
-apm_record_vendor_data() {
-  local rel="$1"
-  apm_vendor_data_known "$rel" && return 0
-  mkdir -p "$(dirname "$APM_VENDOR_DATA_FILE")" 2>/dev/null || true
-  printf '%s\n' "$rel" >> "$APM_VENDOR_DATA_FILE"
-  ok "vendor data recorded for sharing: $rel"
-}
-
-apm_vendor_registry_known() {
-  local entry="$1"
-  [[ -f $APM_VENDOR_REGISTRY_FILE ]] || return 1
-  grep -Fqx -- "$entry" "$APM_VENDOR_REGISTRY_FILE"
-}
-
-apm_record_vendor_registry() {
-  local label="$1" key="$2" entry
-  entry="$label|$key"
-  apm_vendor_registry_known "$entry" && return 0
-  mkdir -p "$(dirname "$APM_VENDOR_REGISTRY_FILE")" 2>/dev/null || true
-  printf '%s\n' "$entry" >> "$APM_VENDOR_REGISTRY_FILE"
-}
-
-# apm_registry_has_root <prefix> <HKLM|HKCU> <Software\Vendor> — does the
-# prefix already carry any section under that root?
-apm_registry_has_root() {
-  local prefix="$1" hive="$2" path="$3" file want
-  file="$prefix/system.reg"
-  [[ $hive == HKCU ]] && file="$prefix/user.reg"
-  [[ -f $file ]] || return 1
-  want="[${path//\\/\\\\}"
-  grep -Fqi -- "$want" "$file"
-}
-
-# apm_record_vendor_state <prefix> <before-file> <after-file>
-#
-# The new top-level vendor directories from an install become shared data;
-# each vendor name is also checked for a matching registry root, because that
-# is where vendors like Arturia store the path their plugin actually reads.
-apm_record_vendor_state() {
-  local prefix="$1" before="$2" after="$3" rel name
-  local -a names=()
-  while IFS= read -r rel; do
-    [[ -n $rel ]] || continue
-    apm_vendor_root_ignored "$rel" && continue
-    [[ -d "$prefix/drive_c/$rel" ]] || continue
-    apm_record_vendor_data "$rel"
-    name="${rel##*/}"
-    names+=("$name")
-  done < <(comm -13 "$before" "$after" 2>/dev/null)
-  # A vendor root that was pre-created as a symlink to another drive is
-  # already a record worth sharing, even though it is not new this run.
-  while IFS= read -r rel; do
-    [[ -n $rel ]] || continue
-    apm_vendor_root_ignored "$rel" && continue
-    [[ -d "$prefix/drive_c/$rel" ]] || continue
-    apm_record_vendor_data "$rel"
-    name="${rel##*/}"
-    names+=("$name")
-  done < <(apm_vendor_symlink_roots "$prefix")
-  ((${#names[@]})) || return 0
-  local key path hive
-  for name in "${names[@]}"; do
-    for hive in HKLM HKCU; do
-      path="Software\\$name"
-      apm_registry_has_root "$prefix" "$hive" "$path" || continue
-      apm_record_vendor_registry "$name" "$hive\\$path"
-    done
-  done
 }
 
 # ── Redundant wine drive letters ────────────────────────────────────────────
@@ -2529,7 +2318,6 @@ install_plugin() {
   # new-file check below would report it as a failure, and the plugins arrive
   # later from inside the app with nobody watching the folder for them.
   if is_manager_installer "$file"; then
-    link_prefix_to_vst "$wine_prefix"
     # What the prefix holds BEFORE the installer runs, so what it brings can be
     # told from what was already there. Recorded here because this is the only
     # point where "before" is still true.
@@ -2553,21 +2341,15 @@ install_plugin() {
   # removes the letter the installer media is on and lets Wine recreate it.
   # The cleanup is a manual action (TUI), never part of an install.
 
-  # The prefix must point at the shared folders BEFORE the installer runs,
-  # otherwise the new files land inside the prefix and detection misses them.
-  link_prefix_to_vst "$wine_prefix"
-
-  # mtime-INDEPENDENT detection: snapshot the FILE LISTS (shared folders + the
+  # mtime-INDEPENDENT detection: snapshot the FILE LISTS (standard VST dirs + the
   # whole prefix) before the installer runs, then diff the sets after. Using
   # `find -newer <stamp>` missed installers that write files with an OLD mtime
   # (archive timestamps) — exactly the Serum 2 "No new VST file detected" case.
-  local before after before_pfx after_pfx before_state="" vendor_before vendor_after shortcuts_before shortcuts_after
+  local before after before_pfx after_pfx before_state="" shortcuts_before shortcuts_after
   before="$(mktemp)"; after="$(mktemp)"
   before_pfx="$(mktemp)"; after_pfx="$(mktemp)"
-  vendor_before="$(mktemp)"; vendor_after="$(mktemp)"
   list_shared_plugin_files > "$before" 2>/dev/null || true
   list_prefix_plugin_files "$wine_prefix" > "$before_pfx" 2>/dev/null || true
-  apm_vendor_roots_snapshot "$wine_prefix" > "$vendor_before" 2>/dev/null || true
   shortcuts_before="$(apm_shortcuts_snapshot "$wine_prefix" 2>/dev/null || true)"
 
   # ── PRE-INSTALLATION PATCH (automatic, no prompt) ─────────────────────
@@ -2617,22 +2399,18 @@ install_plugin() {
       else
         warn "it also failed with $(basename "$other") — this prefix is held by a third build."
         [[ -n $before_state && $before_state != /dev/null ]] && rm -f "$before_state"
-  rm -f "$before" "$after" "$before_pfx" "$after_pfx" "$vendor_before" "$vendor_after"
+  rm -f "$before" "$after" "$before_pfx" "$after_pfx"
         return 1
       fi
     else
       [[ -n $before_state && $before_state != /dev/null ]] && rm -f "$before_state"
-  rm -f "$before" "$after" "$before_pfx" "$after_pfx" "$vendor_before" "$vendor_after"
+  rm -f "$before" "$after" "$before_pfx" "$after_pfx"
       return 1
     fi
   fi
 
   list_shared_plugin_files > "$after" 2>/dev/null || true
   list_prefix_plugin_files "$wine_prefix" > "$after_pfx" 2>/dev/null || true
-  apm_vendor_roots_snapshot "$wine_prefix" > "$vendor_after" 2>/dev/null || true
-  # Learn the vendor's support tree BEFORE post_install runs the linker, so a
-  # new ProgramData/<Vendor> reaches every prefix on this very install.
-  apm_record_vendor_state "$wine_prefix" "$vendor_before" "$vendor_after"
   shortcuts_after="$(apm_shortcuts_snapshot "$wine_prefix" 2>/dev/null || true)"
   apm_remove_new_shortcuts "$wine_prefix" "$shortcuts_before" "$shortcuts_after"
 
@@ -2752,7 +2530,7 @@ install_plugin() {
   fi
 
   [[ -n $before_state && $before_state != /dev/null ]] && rm -f "$before_state"
-  rm -f "$before" "$after" "$before_pfx" "$after_pfx" "$vendor_before" "$vendor_after"
+  rm -f "$before" "$after" "$before_pfx" "$after_pfx"
 
 
   # What the installer rewrote, as opposed to created.
@@ -2839,7 +2617,7 @@ install_plugin() {
     # here painted "✓ success" over a wine window the user had just
     # cancelled. Exit 1 with the same explanation; the state file stays
     # untouched (nothing was installed).
-    warn "No new VST file detected in $VST_ROOT — the install likely did not complete (or was cancelled)."
+    warn "No new VST file detected in $VST_VST2, $VST_VST3 or $VST_CLAP — the install likely did not complete (or was cancelled)."
     register_standalones_from_prefix "$wine_prefix"
     return 1
   fi
@@ -3433,16 +3211,7 @@ post_install() {
   if [[ $defer_sync != defer-sync && $defer_sync != 1 ]]; then
     apm_yabridge_sync
   fi
-  local linker="$SCRIPT_DIR/link-vst-shared.sh"
-  if [[ ! -x $linker ]]; then
-    # Deployed copy: resolve the module folder from the repo path convention.
-    linker="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/link-vst-shared.sh"
-  fi
-  if [[ $defer_sync == defer-sync || $defer_sync == 1 ]]; then
-    # Nothing to link until the batch is over; the batch's final call does it.
-    return 0
-  fi
-  if [[ -x $linker ]]; then AUDIOSTACK_VST_ROOT="$VST_ROOT" bash "$linker" >/dev/null 2>&1 && ok "VST prefixes linked"; fi
+  return 0
 }
 
 # A Windows plugin installer drops its Start-Menu shortcuts in the prefix, and
@@ -3467,12 +3236,12 @@ wine_source_of() {
   # decide whether a plugin belongs to a wine program folder or is a
   # standalone drop).
   #
-  # -L matters: the wine prefixes' "Program Files/Common Files/VST3|CLAP"
-  # and "Steinberg/VSTPlugins" paths are SYMLINKS into the shared program
-  # root (~/Music/Audio Plugins/...). A plain `find -type f` does not follow
-  # directory symlinks by default, so every plugin installed through the
-  # linked folders (the normal path for an install) appeared UNOWNED and
-  # would not group under its installer folder in the TUI's uninstall tree
+  # -L matters: a wine prefix's "Program Files/Common Files/VST3|CLAP" and
+  # "Steinberg/VSTPlugins" paths can be symlinks (the Wires runtime points them
+  # at the plugin prefix's folders). A plain `find -type f` does not follow
+  # directory symlinks by default, so every plugin installed through a linked
+  # folder appeared UNOWNED and would not group under its installer folder in
+  # the TUI's uninstall tree.
   # (the user's "no way to open the crispy audio folder, plugins outside").
   local base="${1##*/}" lower="${1##*/}"
   lower="${lower,,}"
@@ -3492,10 +3261,10 @@ wine_source_of() {
 }
 
 # A plugin found under a prefix's VST folder is NOT owned by that prefix when
-# the path is a link into the shared store — every prefix has that link, so the
-# first one in the scan order won (`.wine`, the gaming prefix) and got recorded
-# as the owner. Resolve the hit and keep the real prefix only when the file
-# really lives under that prefix's drive_c.
+# the path is a link into another prefix's folder (the Wires runtime links to
+# the plugin prefix) — the first one in the scan order won (`.wine`, the gaming
+# prefix) and got recorded as the owner. Resolve the hit and keep the real
+# prefix only when the file really lives under that prefix's drive_c.
 wine_owner_prefix_of(){
   local src="$1" prefix real
   [[ -n $src ]] || return 1
@@ -3746,7 +3515,7 @@ uninstall_plugin() {
 # path. Used by the uninstall companion-files cleanup.
 quarantine_vst_file() {
   local abs="$1" qdir="$2" rel
-  rel="${abs#$VST_ROOT/}"
+  rel="$(plugin_rel "$abs")"
   if [[ -e $abs ]]; then
     mkdir -p "$qdir/VST/$(dirname "$rel")"
     if cp -a "$abs" "$qdir/VST/$rel" 2>/dev/null; then
@@ -3836,7 +3605,7 @@ uninstall_target() {
   vendor="$(basename "$target")"
   while IFS=$'\t' read -r f type; do
     [[ -n $f ]] || continue
-    rel="${f#$VST_ROOT/}"
+    rel="$(plugin_rel "$f")"
     orphan=no
     for i in "${had_source[@]}"; do
       [[ $i == "$f" ]] || continue
@@ -3898,8 +3667,8 @@ uninstall_target() {
   done
   if [[ $kind == vst2 ]]; then state_remove "$(basename "${target%.*}")"; fi
   if [[ $kind == vst3 ]]; then
-    local k3="${target#$VST_ROOT/}"; k3="${k3%.*}"
-    state_remove "${target#$VST_ROOT/}" 2>/dev/null || true
+    local k3; k3="$(plugin_rel "$target")"; k3="${k3%.*}"
+    state_remove "$(plugin_rel "$target")" 2>/dev/null || true
     state_remove "$(dirname "$k3")/$(basename "$k3")" 2>/dev/null || true
   fi
 
@@ -3925,18 +3694,15 @@ uninstall_target() {
 }
 
 # Hide/show a VST plugin without uninstalling it: rename the file under the
-# shared root's vst/vst3/clap folders with a trailing ".hidden" suffix so it no
-# longer matches any of the extensions yabridge/a DAW scans for -- same mechanism
+# prefix's vst/vst3/clap install folders with a trailing ".hidden" suffix so it
+# no longer matches any of the extensions yabridge/a DAW scans for -- same mechanism
 # as toggle_native_plugin_enabled() below, applied to the wine side. A
 # yabridgectl sync (post_install(), the same helper install/uninstall
 # already call) runs afterward so the change actually takes effect instead
 # of only being true on next unrelated sync.
 toggle_vst_plugin_hidden() {
   local entry="$1" new
-  case "$entry" in
-    "$VST_ROOT"/*) ;;
-    *) err "not a plugin under $VST_ROOT: $entry"; return 1 ;;
-  esac
+  plugin_is_managed "$entry" || { err "not a Windows plugin in the wine prefix: $entry"; return 1; }
   [[ -e $entry ]] || { err "not found: $entry"; return 1; }
   if [[ $entry == *.hidden ]]; then
     new="${entry%.hidden}"
@@ -4203,7 +3969,7 @@ status_report() {
   yabridge_ensure || true
   plist=$(scan_plugins)
   if [[ -z $plist ]]; then
-    warn "No plugin found in $VST_ROOT/{vst,vst3,clap}"
+    warn "No plugin found in the wine prefix's VST2/VST3/CLAP folders or ~/.vst"
     if state_compatible && jq -e '.plugins | length > 0' "$STATE_FILE" >/dev/null 2>&1; then
       msg "State log ($STATE_FILE) still lists:"
       printf '  %s\n' "$(state_list_keys)"
@@ -4262,7 +4028,7 @@ grp="${key%/*}"; [[ $key == "$grp" ]] && grp="${label#vst/}"; grp="${grp#vst3/}"
   readme=$'📖  Readme\treadme'
   local prompt="Installed plugins (grouped) — Readme is last:"
   if ((${#rows[@]} == 0)); then
-    prompt="No plugin found in $VST_ROOT/{vst,vst3,clap} — the Readme below explains where DAWs must point:"
+    prompt="No plugin found in the wine prefix's VST2/VST3/CLAP folders or ~/.vst — the Readme below explains where DAWs must point:"
   fi
   while :; do
     pick=$(ui_select --plain "$prompt" "${rows[@]}" "$readme") || return 0
@@ -4295,17 +4061,23 @@ grp="${key%/*}"; [[ $key == "$grp" ]] && grp="${label#vst/}"; grp="${grp#vst3/}"
 # resolved target path contains "/.wine" is a yabridge bridge stub, not a
 # native plugin, and is excluded here (it already appears in the VST list
 # above).
-# Bare fallback only (same caveat as VST_ROOT above) -- every real entry
-# point overrides these via apply_plugins_root() (PLUGINS_ROOT/lv2, /clap
-# and /vst3) once load_prefs() runs. Native VST3/CLAP share the same
-# folders as the bridged ones; scan_native_plugins() and scan_plugins()
-# separate them by file type, not by directory.
+# Native plugins live in the XDG plugin folders every host already scans. The
+# system paths are read-only here: pacman owns them.
 NATIVE_LV2_DIRS_USER=("$HOME/.lv2")
 NATIVE_LV2_DIRS_SYSTEM=("/usr/lib/lv2" "/usr/local/lib/lv2")
-NATIVE_CLAP_DIRS_USER=("$VST_ROOT/clap")
+NATIVE_CLAP_DIRS_USER=("$HOME/.clap")
 NATIVE_CLAP_DIRS_SYSTEM=("/usr/lib/clap" "/usr/local/lib/clap")
-NATIVE_VST3_DIRS_USER=("$VST_ROOT/vst3")
+NATIVE_VST3_DIRS_USER=("$HOME/.vst3")
 NATIVE_VST3_DIRS_SYSTEM=("/usr/lib/vst3" "/usr/local/lib/vst3")
+NATIVE_VST2_DIRS_USER=("$HOME/.vst")
+NATIVE_VST2_DIRS_SYSTEM=("/usr/lib/vst" "/usr/local/lib/vst")
+if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
+  # Test fixture: one scratch root with the old per-format layout.
+  NATIVE_LV2_DIRS_USER=("$AUDIOSTACK_VST_ROOT/lv2")
+  NATIVE_CLAP_DIRS_USER=("$VST_CLAP")
+  NATIVE_VST3_DIRS_USER=("$VST_VST3")
+  NATIVE_VST2_DIRS_USER=("$VST_VST2")
+fi
 
 # An LV2 bundle folder is only counted as a plugin (not a spec/extension
 # bundle like atom.lv2, core.lv2, … which ship with the lv2 package itself
@@ -4381,6 +4153,12 @@ scan_native_plugins() {
         # objects are native CLAP plug-ins.
         file -b "$entry" 2>/dev/null | grep -q '^ELF ' || continue
       fi
+      if [[ $fmt == so ]]; then
+        # ~/.vst/yabridge holds one .so per bridged Windows VST2 -- never a
+        # plugin of its own, and not loadable without its .dll.
+        case "$entry" in "$HOME/.vst/yabridge"/*) continue ;; esac
+        file -b "$entry" 2>/dev/null | grep -q '^ELF ' || continue
+      fi
       printf '%s\t%s\t%s\t%s\n' "$entry" "$fmt" "$loc" "$enabled"
     done
   }
@@ -4391,6 +4169,10 @@ scan_native_plugins() {
   for dir in "${NATIVE_CLAP_DIRS_SYSTEM[@]}"; do _scan_one "$dir" clap system "*.clap"; done
   for dir in "${NATIVE_VST3_DIRS_USER[@]}"; do _scan_one "$dir" vst3 user "*.vst3"; done
   for dir in "${NATIVE_VST3_DIRS_SYSTEM[@]}"; do _scan_one "$dir" vst3 system "*.vst3"; done
+  # Native Linux VST2 .so files. yabridge's own chainloaders under
+  # ~/.vst/yabridge are the Linux side of a Windows VST2 handled above.
+  for dir in "${NATIVE_VST2_DIRS_USER[@]}"; do _scan_one "$dir" so user "*.so"; done
+  for dir in "${NATIVE_VST2_DIRS_SYSTEM[@]}"; do _scan_one "$dir" so system "*.so"; done
   return 0
 }
 
@@ -4398,7 +4180,7 @@ native_plugin_label() {
   local entry="$1" base
   base="$(basename "$entry")"
   base="${base%.disabled}"
-  base="${base%.lv2}"; base="${base%.clap}"; base="${base%.vst3}"
+  base="${base%.lv2}"; base="${base%.clap}"; base="${base%.vst3}"; base="${base%.so}"
   printf '%s\n' "$base"
 }
 
@@ -4592,7 +4374,7 @@ install_native_plugin_from_file() {
         # not plugins and must not be registered as such.
         [[ -f $entry ]] || continue
         grep -aqE 'VSTPluginMain|GetPluginFactory' "$entry" 2>/dev/null || continue
-        dest_dir="$VST_VST2"; kind=VST2
+        dest_dir="${NATIVE_VST2_DIRS_USER[0]:-$HOME/.vst}"; kind=VST2
         ;;
       *) continue ;;
     esac
@@ -4669,7 +4451,7 @@ install_native_plugin_from_file() {
           || warn "could not copy presets: $res"
       done
       if [[ -n $vst2_dest ]]; then
-        local link="$VST_VST2/${label}_Presets"
+        local link="${NATIVE_VST2_DIRS_USER[0]:-$HOME/.vst}/${label}_Presets"
         [[ -e $link || -L $link ]] || ln -s "$preset_home" "$link" 2>/dev/null || true
       fi
     fi
@@ -4690,7 +4472,8 @@ install_native_plugin_from_file() {
 # came from pacman and go back through pacman.
 uninstall_native_plugin() {
   local entry="$1" d owned=1
-  for d in "${NATIVE_LV2_DIRS_USER[@]}" "${NATIVE_CLAP_DIRS_USER[@]}" "${NATIVE_VST3_DIRS_USER[@]}"; do
+  for d in "${NATIVE_LV2_DIRS_USER[@]}" "${NATIVE_CLAP_DIRS_USER[@]}" \
+           "${NATIVE_VST3_DIRS_USER[@]}" "${NATIVE_VST2_DIRS_USER[@]}"; do
     [[ $entry == "$d"/* ]] && { owned=0; break; }
   done
   if (( owned != 0 )); then
@@ -4712,7 +4495,7 @@ uninstall_native_plugin() {
 toggle_native_plugin_enabled() {
   local entry="$1" new
   case "$entry" in
-    "$HOME"/.lv2/*|"$HOME"/.clap/*|"$HOME"/.vst3/*) ;;
+    "$HOME"/.lv2/*|"$HOME"/.clap/*|"$HOME"/.vst3/*|"$HOME"/.vst/*) ;;
     *) err "not a user-installed plugin (installed via pacman -- use your package manager): $entry"; return 1 ;;
   esac
   [[ -e $entry ]] || { err "not found: $entry"; return 1; }
@@ -4826,19 +4609,27 @@ apm_fix_native_daw_paths(){
   local ini="$HOME/.config/REAPER/reaper.ini"
   [[ -f $ini ]] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$ini" "$VST_ROOT" "$HOME" >/dev/null 2>&1 <<'PY' || true
+  python3 - "$ini" "$HOME" >/dev/null 2>&1 <<'PY' || true
 import os
 import re
 import shutil
 import sys
 
-ini, root, home = sys.argv[1], os.path.abspath(sys.argv[2].rstrip("/")), sys.argv[3]
-windows_roots = {os.path.normpath(os.path.join(root, d)) for d in ("vst", "vst3", "clap")}
+ini, home = sys.argv[1], sys.argv[2]
+# The legacy "~/Music/Audio Plugins" store this manager used to own. Its
+# folders (and any wine prefix's drive_c path) hold Windows binaries a native
+# REAPER cannot load, so they must never be in a scan path.
+legacy = os.path.join(home, "Music", "Audio Plugins")
 defaults = {
-    "vstpath": [os.path.join(home, ".vst"), os.path.join(home, ".vst3")],
-    "vst3path": [os.path.join(home, ".vst3")],
-    "clappath": [os.path.join(home, ".clap")],
-    "lv2path_linux": [os.path.join(home, ".lv2")],
+    "vstpath": [os.path.join(home, ".vst"), os.path.join(home, ".vst3"),
+                 "/usr/lib/vst", "/usr/lib/vst3",
+                 "/usr/local/lib/vst", "/usr/local/lib/vst3"],
+    "vst3path": [os.path.join(home, ".vst3"),
+                  "/usr/lib/vst3", "/usr/local/lib/vst3"],
+    "clap_path_linux-x86_64": [os.path.join(home, ".clap"),
+                                "/usr/lib/clap", "/usr/local/lib/clap"],
+    "lv2path_linux": [os.path.join(home, ".lv2"),
+                       "/usr/lib/lv2", "/usr/local/lib/lv2"],
 }
 
 
@@ -4848,8 +4639,10 @@ def norm(p):
 
 
 def is_windows_root(p):
-    # A wine prefix's Common Files path is just as unloadable as the shared one.
-    return p in windows_roots or "/drive_c/" in p
+    # The whole legacy store (vst/vst3/clap/lv2/... ) is obsolete, and a wine
+    # prefix's Common Files path is just as unloadable by a native host.
+    legacy_n = os.path.normpath(legacy)
+    return p == legacy_n or p.startswith(legacy_n + os.sep) or "/drive_c/" in p
 
 
 src = ini + ".mosquito.bak"
@@ -5142,7 +4935,6 @@ load_prefs() {
   # setup).Configured in Settings; applies to future installs and to a
   # freshly written yabridge toml (see apply_plugin_handler).
   PLUGIN_WIN_HANDLER="hyprland"  # hyprland | classic
-  PLUGINS_ROOT=""
   DOWNLOADS_DIR="$HOME/Downloads"   # default plugin installation file directory
   # Explicit "use this prefix for installs / for launching" choice, empty when
   # the automatic rule (a prefix that owns plugins, else ~/.wine-vst) decides.
@@ -5159,37 +4951,10 @@ load_prefs() {
     DEFAULT_PREFIX=""
     save_prefs
   fi
-  if [[ -z $PLUGINS_ROOT ]]; then
-    # First run under this version: an existing install already has real
-    # plugin files under the legacy default ($HOME/VST) -- keep using it
-    # rather than silently switching underneath it (would orphan
-    # yabridgectl's plugin_dirs and the state log's file tracking without
-    # an explicit migration); a genuinely fresh install starts directly at
-    # the new unified default. Either way this is saved once so it's a
-    # stable decision from here on -- the only thing that changes it again
-    # is an explicit migrate_plugins_root() call (Settings -> Plugins
-    # folder).
-    if [[ -d "$HOME/VST" ]] && find "$HOME/VST" -mindepth 1 -type f -print -quit 2>/dev/null | grep -q .; then
-      PLUGINS_ROOT="$HOME/VST"
-    else
-      PLUGINS_ROOT="$HOME/Music/Audio Plugins"
-      init_plugins_root
-    fi
-    save_prefs
-  elif [[ "$PLUGINS_ROOT" == "$HOME/VST" || "$PLUGINS_ROOT" == "$HOME/Music/Plugins" ]] \
-      && ! find "$PLUGINS_ROOT" -mindepth 1 -type f -print -quit 2>/dev/null | grep -q .; then
-    # A legacy root that never accumulated any real plugin files (only the
-    # empty per-format subfolders, like a half-initialized setup): point the
-    # manager at the new default instead of leaving it aiming at an empty
-    # legacy path -- non-destructive, nothing to move.
-    PLUGINS_ROOT="$HOME/Music/Audio Plugins"
-    init_plugins_root
-    save_prefs
-  fi
-  apply_plugins_root
-  # An empty legacy ~/VST is only clutter now; drop it every launch so a
-  # half-initialized old root cannot linger. A root with real plugins stays.
+  # Drop the empty skeleton the old store/root layout left behind (vst/, vst3/,
+  # clap/ with no plugin files). A folder that still holds real plugins stays.
   apm_clean_empty_legacy_vst_root
+  apm_clean_empty_legacy_vst_root "$HOME/Music/Audio Plugins"
   # NOTE: deliberately NO apply_plugin_handler here. Loading prefs (every
   # status/list/launch invocation) must never touch ~/.config/hypr/hyprland.lua
   # — doing so rewrote the Omarchy config and triggered a hyprctl reload on
@@ -5198,27 +4963,6 @@ load_prefs() {
   # user actually flips the Plugin window handler setting (set_plugin_handler)
   # or when a per-plugin fix is applied/removed (fix_apply/fix_remove ->
   # fix_write_block).
-}
-
-# Fresh root layout for the plugins folder: one Music-level folder holding
-# one lowercase per-format subfolder, all created up-front so the manager
-# (and any DAW pointed at it) has a complete structure from day one.
-init_plugins_root() {
-  mkdir -p "$PLUGINS_ROOT"/{vst,vst3,clap,lv2}
-  set_plugins_root_icon "$PLUGINS_ROOT"
-}
-
-# Best-effort custom folder icon (reuses the app's own deployed icon) for a
-# freshly created PLUGINS_ROOT, via GVFS metadata (gio) -- respected by
-# Nautilus/GTK file managers and pickers; a no-op where gio or the icon
-# file isn't available (e.g. superfile, the terminal FM this module's own
-# setup defaults to, has no concept of folder icons at all -- this is
-# purely for anyone who also browses the folder graphically).
-set_plugins_root_icon() {
-  local dir="$1" icon="$HOME/.local/share/icons/hicolor/256x256/apps/mosquito-audio-plugin-manager.png"
-  command -v gio >/dev/null 2>&1 || return 0
-  [[ -f $icon ]] || return 0
-  gio set "$dir" metadata::custom-icon "file://$icon" >/dev/null 2>&1 || true
 }
 
 # sanitize_path_pref strips terminal escape sequences and control bytes from
@@ -5240,14 +4984,12 @@ sanitize_path_pref() {
 
 save_prefs() {
   mkdir -p "$(dirname "$PREFS_FILE")"
-  PLUGINS_ROOT="$(sanitize_path_pref "$PLUGINS_ROOT")"
   DOWNLOADS_DIR="$(sanitize_path_pref "$DOWNLOADS_DIR")"
   DEFAULT_PREFIX="$(sanitize_path_pref "$DEFAULT_PREFIX")"
   cat > "$PREFS_FILE" <<EOF
 HIDE_VST2="$HIDE_VST2"
 HIDE_32BIT="$HIDE_32BIT"
 PLUGIN_SORT_MODE="$PLUGIN_SORT_MODE"
-PLUGINS_ROOT="$PLUGINS_ROOT"
 DOWNLOADS_DIR="$DOWNLOADS_DIR"
 PLUGIN_WIN_HANDLER="$PLUGIN_WIN_HANDLER"
 DEFAULT_PREFIX="$DEFAULT_PREFIX"
@@ -5411,7 +5153,6 @@ fixes_catalog() {
 wine_gui_input|Wine plugin GUI input (Hyprland/XWayland)|plugin|Plugin editor windows float, unblurred and receive XWayland input even when the plugin asks not to (fixes inert / non-clickable GUIs such as CrispyTuner in Bitwig or REAPER). Applied per plugin, matched on the window title because these editors usually have an empty class. The rule is written per plugin you tick it on, so it belongs to ANY plugin — CrispyTuner is the case it was found on, not the only one it helps.|Plugin windows||yes|any
 wine_tooltip|Ableton/Wine hover tooltips|plugin|Keeps the hover tooltips Wine plugins (e.g. CrispyTuner) create inside Ableton floating, unblurred, animation-free and never focused, so hovering them stops stealing input from the plugin. Applied once, independently of the chosen plugin.|CrispyTuner specific|CrispyTuner|yes|any
 msvc_runtime|Install the Microsoft C++ runtime in the DAW prefixes|plugin|Some plugins need a Microsoft DLL that Wine only stubs. smart:gate is the case: its only import that smartEQ4 does not have is MSVCP140_ATOMIC_WAIT.dll, and Wine ships a stub for that name in every runtime, so the plugin fails to map its image and the host reports error 299 (STATUS_PARTIAL_COPY) for both its VST2 and its VST3, which is how a scan crash with a perfectly intact plugin looks. The prefixes are detected rather than assumed: the one Ableton is installed in, and the one the plugins were installed in. Recorded per plugin; the effect is per prefix.|Plugin data||yes|any
-prefix_data|Link the plugin data into every wine prefix|plugin|A Windows plugin is not prefix-independent. The Kilohearts kHs*.vst3 are 240 KB stubs that call LoadLibrary for HeartCore, a single 74 MB DLL the installer drops under ProgramData/Kilohearts, and the iZotope bundles point their Cores and Presets back at Program Files/iZotope. Those paths live INSIDE the prefix, so a DAW running under a prefix that lacks them reports Could not load HeartCore or missing impulse response files while the plugin files themselves are perfectly fine in the shared store. This links the vendor data from the prefix that owns it into the others, and sets an incomplete copy aside instead of keeping it, because a partial install leaves a populated folder missing exactly the load-bearing file. Recorded per plugin like the GUI-input fix: the effect is machine-wide, the record says which plugin was verified.|Plugin data||yes|any
 cursor_no_warp|Stop the cursor recentering|global|Hyprland 0.56.2 has no per-window warp rule: this is a GLOBAL cursor option (cursor:no_warps + cursor:persistent_warps). Affects the whole desktop, not just Wine — only enable after confirming the recentering is Hyprland focus-warp and not Wine's own pointer handling.|Cursor||no|any
 FIXCAT
 }
@@ -5513,10 +5254,10 @@ plugin_health_json() {
   base="$(basename "$name")"
   local low; low="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
 
-  # ── payload: does the shared folder hold something loadable? ──
-  # Matched against the real shared roots (VST_VST3 and friends), not a guessed
+  # ── payload: does the plugin prefix hold something loadable? ──
+  # Matched against the real install roots (VST_VST3 and friends), not a guessed
   # PLUGIN_ROOT: with the wrong variable every plugin came back "no payload",
-  # including Serum2, whose .vst3 is sitting in the shared folder.
+  # including Serum2, whose .vst3 is sitting in the plugin prefix.
   local found=0 kind="" stem hit
   # compare on a normalised stem so "smartEQ4" also matches "smarteq"
   stem="$(printf '%s' "$base" | tr -cd '[:alnum:]' | tr '[:upper:]' '[:lower:]')"
@@ -6018,21 +5759,12 @@ fix_render_rules() {
       printf '%s\n' '-- GLOBAL: stop Hyprland warping/recentering the cursor on focus changes.'
       printf '%s\n' 'hl.config({ cursor = { no_warps = true, persistent_warps = true } })'
       ;;
-    prefix_data)
-      # Not a window rule: this one acts on the filesystem, inside fix_apply.
-      # Rendering nothing is what keeps hyprland.lua free of an empty block.
-      ;;
     msvc_runtime)
-      # Likewise: a prefix-side install, no window rule.
+      # Not a window rule: a prefix-side install, applied inside fix_apply.
       ;;
   esac
 }
 
-# fix_link_prefix_data -- link the vendor support data into every wine prefix
-# that runs a DAW, from the prefix that owns it.
-#
-# Runs the shared linker, which is the same code the audio-stack setup uses, so
-# an install-time repair and a setup-time repair cannot drift apart.
 # apm_daw_prefixes -- the wine prefixes that actually run a DAW, one per line.
 #
 # Detected by content, not by name. Hardcoding ~/.wine-ableton and ~/.wine-vst
@@ -6187,24 +5919,9 @@ fix_install_msvc_runtime() {
     fi
   done
   ((${#installed[@]})) && ok "Microsoft C++ runtime installed in: ${installed[*]}"
-  # Whatever landed is now a real DLL, so the dependency linker owns it from
-  # here and does not need to be told about it again.
+  # Whatever landed is now a real DLL, so nothing has to install it again.
   command -v true >/dev/null 2>&1
   return 0
-}
-
-fix_link_prefix_data() {
-  local script
-  script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/link-vst-shared.sh"
-  if [[ ! -x $script ]]; then
-    warn "plugin data linker missing: $script"
-    return 0
-  fi
-  if ! "$script" -y >/dev/null 2>&1; then
-    warn "plugin data could not be linked into every prefix"
-    return 0
-  fi
-  ok "plugin data linked into every wine prefix"
 }
 
 # Strips this fix's block from hyprland.lua, then rewrites it from the current
@@ -6214,7 +5931,7 @@ fix_write_block() {
   local -a plugins=("$@")
   # A filesystem fix has no window rule to write, and an empty block in
   # hyprland.lua would be noise the next reader has to explain.
-  [[ $fix == prefix_data || $fix == msvc_runtime ]] && return 0
+  [[ $fix == msvc_runtime ]] && return 0
   local lua="$HOME/.config/hypr/hyprland.lua"
   [[ -f $lua ]] || { warn "hyprland.lua not found — fix rules not written"; return 0; }
   local _before; _before="$(mktemp)"
@@ -6304,7 +6021,6 @@ fix_apply() {
       done < <(fix_applied_plugins "$fix")
     fi
     case "$fix" in
-      prefix_data) fix_link_prefix_data ;;
       msvc_runtime) fix_install_msvc_runtime ;;
     esac
     fix_set_applied_list "$fix" "${list[@]}"
@@ -6441,123 +6157,11 @@ via the TUI (Main menu → Settings).
 ## Current configuration
 
 - **Default plugin installation file directory**: \`${DOWNLOADS_DIR:-$HOME/Downloads}\`
-- **Plugins folder**: \`${PLUGINS_ROOT:-$HOME/Music/Plugins}\`
+- **Windows plugins**: the wine prefix's standard VST2/VST3/CLAP folders (bridged by yabridge into \`~/.vst\`, \`~/.vst3\`, \`~/.clap\`)
+- **Native plugins**: \`~/.vst\`, \`~/.vst3\`, \`~/.clap\`, \`~/.lv2\`
 - **File picker**: ${fp_label}
 
 EOF
-}
-
-# Derives every plugin-storage path from PLUGINS_ROOT -- called at the end
-# of load_prefs() so every real entry point (the actions script, main())
-# picks this up automatically. One folder per format: Windows, bridged and
-# native plug-ins all share vst/vst3/clap under that root. scan_plugins()
-# and scan_native_plugins() tell the two worlds apart by file type (PE vs
-# ELF, bundle dir vs bridged symlink), not by folder name, so a DAW only
-# ever needs one path per format.
-apply_plugins_root() {
-  VST_ROOT="${AUDIOSTACK_VST_ROOT:-$PLUGINS_ROOT}"
-  VST_VST2="$VST_ROOT/vst"
-  VST_VST3="$VST_ROOT/vst3"
-  VST_CLAP="$VST_ROOT/clap"
-  # LV2 has no Windows counterpart here, so its standard XDG folder stays
-  # scanned alongside the managed root as well.
-  NATIVE_LV2_DIRS_USER=("$HOME/.lv2")
-  [[ "$VST_ROOT/lv2" != "$HOME/.lv2" ]] && NATIVE_LV2_DIRS_USER+=("$VST_ROOT/lv2")
-  NATIVE_CLAP_DIRS_USER=("$VST_ROOT/clap")
-  NATIVE_VST3_DIRS_USER=("$VST_ROOT/vst3")
-}
-
-# Rewrites the state log's recorded plugin file paths after a
-# migrate_plugins_root() move, so prefix-tracking/reconcile-missing keep
-# matching reality instead of pointing at the now-vacated old root.
-# Standalone-executable paths are untouched -- those live under the wine
-# PREFIX itself (Program Files/...), which migrate_plugins_root() never
-# moves, only PLUGINS_ROOT does.
-state_rewrite_root() {
-  local old="$1" new="$2" tmp
-  state_compatible || return 0
-  tmp=$(mktemp)
-  jq --arg old "$old" --arg new "$new" \
-    '.plugins |= with_entries(.value.files |= map(if startswith($old + "/") then ($new + ltrimstr($old)) else . end))' \
-    "$STATE_FILE" > "$tmp" && mv "$tmp" "$STATE_FILE"
-}
-
-# Moves every plugin file from the CURRENT PLUGINS_ROOT to a new one,
-# re-registers yabridgectl's watched directories (it independently tracks
-# which folders to scan — plugin_dirs — separately from where the files
-# physically live), re-links every wine prefix + re-syncs yabridge via the
-# existing post_install(), and rewrites the state log so prefix
-# tracking/reconcile-missing survive the move. Non-destructive: `mv -n`
-# never overwrites an existing file at the destination.
-migrate_plugins_root() {
-  local new_root="${1:?new plugins folder required}" old_root="$VST_ROOT"
-  new_root="${new_root%/}"
-  if [[ $new_root == "$old_root" ]]; then
-    ok "already using $new_root"
-    return 0
-  fi
-
-  local old_vst2="$VST_VST2" old_vst3="$VST_VST3" old_clap="$VST_CLAP"
-  local old_lv2="${NATIVE_LV2_DIRS_USER[0]}"
-  local new_vst2="$new_root/vst" new_vst3="$new_root/vst3" new_clap="$new_root/clap"
-  local new_lv2="$new_root/lv2"
-
-  msg "Moving plugins: $old_root → $new_root"
-  mkdir -p "$new_root"
-  set_plugins_root_icon "$new_root"
-
-  local pair src dst
-  for pair in "$old_vst2:$new_vst2" "$old_vst3:$new_vst3" "$old_clap:$new_clap" \
-              "$old_lv2:$new_lv2"; do
-    src="${pair%%:*}"; dst="${pair#*:}"
-    [[ -d $src ]] || continue
-    mkdir -p "$dst"
-    find "$src" -mindepth 1 -maxdepth 1 -exec mv -n -t "$dst" -- {} + 2>/dev/null || true
-  done
-
-  if command -v yabridgectl >/dev/null; then
-    local d
-    for d in "$old_vst2" "$old_vst3" "$old_clap"; do
-      yabridgectl list 2>/dev/null | grep -qx "$d" && { yabridgectl rm "$d" >/dev/null 2>&1 || true; }
-    done
-    for d in "$new_vst2" "$new_vst3" "$new_clap"; do
-      yabridgectl list 2>/dev/null | grep -qx "$d" || { yabridgectl add "$d" >/dev/null 2>&1 || true; }
-    done
-  fi
-
-  state_rewrite_root "$old_root" "$new_root"
-
-  PLUGINS_ROOT="$new_root"
-  save_prefs
-  apply_plugins_root
-  post_install
-
-  # setup-audio-stack.sh's optional autosync systemd unit (a SEPARATE
-  # module) hardcodes the watched folders at the time it was enabled --
-  # only touched here if the user actually has it, same managed-heredoc
-  # shape that module itself uses.
-  local autosync_unit="$HOME/.config/systemd/user/yabridge-autosync.path"
-  if [[ -f $autosync_unit ]]; then
-    cat > "$autosync_unit" <<EOF
-[Unit]
-Description=Watch the VST folders for yabridgectl
-
-[Path]
-PathModified=$new_vst2
-PathModified=$new_vst3
-PathModified=$new_clap
-
-[Install]
-WantedBy=default.target
-EOF
-    if command -v systemctl >/dev/null 2>&1; then
-      systemctl --user daemon-reload >/dev/null 2>&1 || true
-      systemctl --user restart yabridge-autosync.path >/dev/null 2>&1 || true
-    fi
-    ok "autosync watch updated to the new folders"
-  fi
-
-  ok "Plugins folder is now $new_root"
 }
 
 current_file_picker() {
@@ -6914,11 +6518,11 @@ _apm_cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mosquito-audio-plugin-manager"
 # The file EXTENSIONS are not in the key: every path is, and a rename changes
 # the path, so the extension is already covered.
 plugin_scan_fingerprint() {
-  # An ARRAY, not a space-joined string: the plugins root is
-  # "~/Music/Audio Plugins/…", so a single unquoted expansion word-splits it into
-  # "/home/me/Music/Audio" and "Plugins/vst3", find is handed two paths that
-  # exist in neither, and the fingerprint silently becomes a constant — a cache
-  # that never invalidates, which is the worst possible failure for a cache.
+  # An ARRAY, not a space-joined string: a plugin path containing spaces
+  # ("~/Music/Audio Plugins/…" or any vendor folder) would otherwise word-split,
+  # handing find paths that exist in neither place — the fingerprint silently
+  # becomes a constant, a cache that never invalidates, the worst possible
+  # failure for a cache.
   local -a roots=("$VST_VST2" "$VST_VST3" "$VST_CLAP")
   local d
   for d in "${NATIVE_LV2_DIRS_USER[@]}" "${NATIVE_LV2_DIRS_SYSTEM[@]}" \

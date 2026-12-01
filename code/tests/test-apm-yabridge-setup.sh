@@ -72,15 +72,18 @@ installer_uses_isskin "$TMP/plain.exe" && { echo "fail: false ISSKIN match" >&2;
 needs_isskin_runtime "$TMP/plain.exe" && { echo "fail: plain installer flagged" >&2; exit 1; }
 needs_isskin_runtime "$TMP/Setup smartEQ4 v1.0.1.exe" || { echo "fail: sonible installer not detected" >&2; exit 1; }
 
-# The default root is the shared Music folder, never the empty legacy ~/VST.
+# With no override the Windows plugin folders are the wine prefix's standard
+# install dirs; there is no custom store.
 (
   export HOME="$TMP/home-default"
   mkdir -p "$HOME"
-  unset AUDIOSTACK_VST_ROOT
+  unset AUDIOSTACK_VST_ROOT APM_WINE_PREFIX
   # shellcheck source=/dev/null
   source "$ROOT/code/modules/mosquito/audio-stack/apm/lib-audio-plugin-manager-core.sh"
-  [[ $VST_ROOT == "$HOME/Music/Audio Plugins" ]] || {
-    echo "fail: default VST root is $VST_ROOT, not the shared Music folder" >&2; exit 1; }
+  [[ $VST_VST3 == "$HOME/.wine-vst/drive_c/Program Files/Common Files/VST3" ]] || {
+    echo "fail: default VST3 dir is $VST_VST3, not the wine prefix's standard folder" >&2; exit 1; }
+  [[ ${NATIVE_VST3_DIRS_USER[0]} == "$HOME/.vst3" ]] || {
+    echo "fail: native VST3 dir is not ~/.vst3" >&2; exit 1; }
 )
 
 # An empty ~/VST skeleton is removed; a legacy root holding a real plugin stays.
@@ -92,18 +95,19 @@ mkdir -p "$HOME/VST/vst/Keep"
 apm_clean_empty_legacy_vst_root
 [[ -d "$HOME/VST" ]] || { echo "fail: legacy ~/VST with a plugin removed" >&2; exit 1; }
 
-# A native DAW must not scan the shared WINDOWS plugin folders: a Windows PE
+# A native DAW only scans the standard Linux plugin folders: a Windows PE
 # .vst3 cannot be loaded by native REAPER, and its cached failure shadows the
-# yabridge chainloader of the same basename. Old wizard versions wrote those
-# paths; the repair removes them, keeps the native folders, and drops the
-# failure-only cache lines so the chainloaders are retried.
+# yabridge chainloader of the same basename. Older wizard versions wrote the
+# custom store and wine drive_c paths; the repair drops them, keeps (and adds)
+# the standard folders, and drops failure-only cache lines so chainloaders are
+# retried.
 mkdir -p "$HOME/.config/REAPER"
 reaper_ini="$HOME/.config/REAPER/reaper.ini"
 cat > "$reaper_ini" <<EOF
 [reaper]
-vstpath=~/.vst;~/.vst3;$AUDIOSTACK_VST_ROOT/vst/;$AUDIOSTACK_VST_ROOT/vst3/;$AUDIOSTACK_VST_ROOT/vst3-native/
-lv2path_linux=/usr/lib/lv2;~/.lv2;$AUDIOSTACK_VST_ROOT/lv2/;$AUDIOSTACK_VST_ROOT/clap/;$AUDIOSTACK_VST_ROOT/clap-native/
-clappath=~/.clap;$AUDIOSTACK_VST_ROOT/clap/
+vstpath=~/.vst;~/.vst3;$HOME/Music/Audio Plugins/vst3/;$HOME/.wine-vst/drive_c/Program Files/Common Files/VST3/
+lv2path_linux=/usr/lib/lv2;~/.lv2;$HOME/Music/Audio Plugins/lv2/
+clap_path_linux-x86_64=/usr/lib/clap;~/.clap;$HOME/Music/Audio Plugins/clap/
 EOF
 cat > "$HOME/.config/REAPER/reaper-vstplugins64.ini" <<'EOF'
 [vstcache]
@@ -113,23 +117,33 @@ EOF
 apm_fix_native_daw_paths
 vst_line="$(sed -n 's/^vstpath=//p' "$reaper_ini")"
 lv2_line="$(sed -n 's/^lv2path_linux=//p' "$reaper_ini")"
-clap_line="$(sed -n 's/^clappath=//p' "$reaper_ini")"
+clap_line="$(sed -n 's/^clap_path_linux-x86_64=//p' "$reaper_ini")"
 case ";$vst_line;" in
-  *";$AUDIOSTACK_VST_ROOT/vst;"*|*";$AUDIOSTACK_VST_ROOT/vst3;"*)
-    echo "fail: Windows VST folder kept in REAPER vstpath" >&2; exit 1 ;;
+  *";$HOME/Music/Audio Plugins/"*|*"/drive_c/"*)
+    echo "fail: Windows plugin folder kept in REAPER vstpath" >&2; exit 1 ;;
 esac
-case ";$vst_line;" in
-  *";$AUDIOSTACK_VST_ROOT/vst3-native;"*|*";$HOME/.vst;"*) ;;
-  *) echo "fail: native/chainloader VST folders lost from REAPER vstpath" >&2; exit 1 ;;
-esac
+for d in "$HOME/.vst" "$HOME/.vst3" /usr/lib/vst /usr/lib/vst3 /usr/local/lib/vst /usr/local/lib/vst3; do
+  case ";$vst_line;" in
+    *";$d;"*) ;;
+    *) echo "fail: $d missing from REAPER vstpath ($vst_line)" >&2; exit 1 ;;
+  esac
+done
 case ";$lv2_line;$clap_line;" in
-  *";$AUDIOSTACK_VST_ROOT/clap;"*)
-    echo "fail: Windows CLAP folder kept in REAPER paths" >&2; exit 1 ;;
+  *";$HOME/Music/Audio Plugins/"*)
+    echo "fail: custom store kept in REAPER paths" >&2; exit 1 ;;
 esac
-case ";$lv2_line;" in
-  *";$AUDIOSTACK_VST_ROOT/lv2;"*|*";$AUDIOSTACK_VST_ROOT/clap-native;"*) ;;
-  *) echo "fail: native LV2/CLAP folders lost from REAPER lv2path" >&2; exit 1 ;;
-esac
+for d in "$HOME/.lv2" /usr/lib/lv2 /usr/local/lib/lv2; do
+  case ";$lv2_line;" in
+    *";$d;"*) ;;
+    *) echo "fail: $d missing from REAPER lv2path ($lv2_line)" >&2; exit 1 ;;
+  esac
+done
+for d in "$HOME/.clap" /usr/lib/clap /usr/local/lib/clap; do
+  case ";$clap_line;" in
+    *";$d;"*) ;;
+    *) echo "fail: $d missing from REAPER clap path ($clap_line)" >&2; exit 1 ;;
+  esac
+done
 grep -q '^kHs_Gain\.vst3=[0-9A-F]*$' "$HOME/.config/REAPER/reaper-vstplugins64.ini" && {
   echo "fail: failed-scan cache line kept (chainloader stays shadowed)" >&2; exit 1; }
 grep -q '^Analog_Lab_V\.vst3=.*,' "$HOME/.config/REAPER/reaper-vstplugins64.ini" || {
@@ -209,4 +223,4 @@ printf 'VST_PREFIX="/home/u/.wine-vst"\n' > "$TMP/w-full"
 wrapper_pins_prefix "$TMP/w-full" || {
   echo "fail: wrapper with a real prefix not recognised as pinned" >&2; exit 1; }
 
-echo 'ok: yabridgectl points at the scanned folders; stray suite links are cleaned; ISSKIN and VST-root rules hold'
+echo 'ok: yabridgectl points at the scanned folders; stray suite links are cleaned; ISSKIN and standard-path rules hold'

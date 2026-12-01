@@ -145,9 +145,6 @@ deploy_one() {
 }
 deploy_one "lib-audio-plugin-manager-core.sh"
 deploy_one "mosquito-audio-plugin-manager-actions"
-# The core/actions call the linker next to themselves first, so a stale copy in
-# ~/.local/bin silently overrides the repo version. Deploy it like the rest.
-deploy_one "link-vst-shared.sh"
 install -m 0755 "$SCRIPT_DIR/../../../../lib/wine-installer-bg.sh" "$BIN_DIR/mosquito-wine-installer-bg" \
   && ok "mosquito-wine-installer-bg deployed: $BIN_DIR/mosquito-wine-installer-bg" \
   || warn "wine-installer-bg helper not found — the blank Wine Setup window will stay visible"
@@ -335,13 +332,12 @@ ok "menu: manager lives in Setup ▸ mosquito (no apps .desktop)"
 # -----------------------------------------------------------------------------
 bootstrap_dir_readme() {
   local dir="$HOME/.config/audio-plugin-manager"
-  local dl="$HOME/Downloads" pr="$HOME/Music/Plugins" fp="Default"
+  local dl="$HOME/Downloads" fp="Default"
   if [[ -f "$dir/prefs" ]]; then
     local k v
     while IFS='=' read -r k v; do
       case "$k" in
         DOWNLOADS_DIR) dl="${v//\"/}" ;;
-        PLUGINS_ROOT)  pr="${v//\"/}" ;;
       esac
     done < "$dir/prefs"
   fi
@@ -356,7 +352,8 @@ via the TUI (Main menu → Settings).
 ## Current configuration
 
 - **Default plugin installation file directory**: \`${dl}\`
-- **Plugins folder**: \`${pr}\`
+- **Windows plugins**: the wine prefix's standard VST2/VST3/CLAP folders (bridged by yabridge into \`~/.vst\`, \`~/.vst3\`, \`~/.clap\`)
+- **Native plugins**: \`~/.vst\`, \`~/.vst3\`, \`~/.clap\`, \`~/.lv2\`
 - **File picker**: ${fp}
 
 EOF

@@ -7,7 +7,7 @@ Two things live here:
 
 1. the **mosquito Audio Plugin Manager** — Windows VSTs *and* native Linux plugins, install /
    uninstall / fixes / standalone launch;
-2. the **wine/yabridge stack** it sits on — packages, shared plugin folders, per-vendor
+2. the **wine/yabridge stack** it sits on — packages, standard plugin folders, per-vendor
    precautions.
 
 **Bitwig and REAPER are not installed here.** They have their own folders and installers
@@ -17,7 +17,7 @@ Two things live here:
 
 - [Before reporting a failed install](#before-reporting-a-failed-install)
 - [The stack — setup-yabridge.sh](#the-stack--setup-audio-stacksh)
-- [Shared folders, vendor data, and the registry](#shared-folders-vendor-data-and-the-registry--link-vst-sharedsh)
+- [Plugin folders and vendor data](#plugin-folders-and-vendor-data)
 - [The manager](#the-manager)
 - [Prefixes, and which one a DAW must use](#prefixes-and-which-one-a-daw-must-use)
 - [The two universes](#the-two-universes)
@@ -44,10 +44,10 @@ Every step is detected and idempotent.
 
 1. **Packages** — `[multilib]`, wine-staging, yabridge, yabridgectl, meson + ninja (the
    runtime is built from master), realtime-privileges, winetricks, the `realtime` group
-2. **Plugin folders** — the shared root (default `~/Music/Audio Plugins`, legacy `~/VST`
-   reused if it holds real plugins), yabridgectl registration, `yabridge-autosync` units, the
-   native search paths (`VST_PATH`, `VST3_PATH`, `CLAP_PATH`, `LV2_PATH` in
-   `~/.config/environment.d`), and wine-prefix → shared-folder linking
+2. **Plugin folders** — the wine prefix's standard install folders, yabridgectl
+   registration, `yabridge-autosync` units, and the native search paths (`VST_PATH`,
+   `VST3_PATH`, `CLAP_PATH`, `LV2_PATH` in `~/.config/environment.d`). Nothing is linked or
+   relocated: every host already scans these paths.
 3. **Per-vendor precautions** — applies only what concerns installed plugins
 4. **Audio Plugin Manager** — installs the manager itself
 5. **Wine menu cleanup** — drops the `Uninstall` / `Manual` launcher entries Windows plugin
@@ -87,128 +87,47 @@ code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --wine-menu   # step 5 o
 
 Re-run `--tweaks` after every new plugin.
 
-## Shared folders, vendor data, and the registry — `link-vst-shared.sh`
+## Plugin folders and vendor data
 
-A Windows plugin is **not self-contained**, and linking its files is only the first of three
-things that have to cross a prefix boundary. This is why "install once, use in every DAW" needs
-more than symlinks, and why most of the problems reported against this stack were not really
-about wine.
+There is no custom plugin store. A Windows plugin is installed into the wine prefix made for
+it (`~/.wine-vst`), in the folders a Windows installer uses by default:
 
-### 1. Plugin entry points
-
-The real files stay in the shared root (`~/Music/Audio Plugins/{vst,vst3,clap}`) and each
-prefix's Windows plugin folders become symlinks into it:
-
-| In the prefix | Points at |
+| Format | Path inside the prefix |
 |---|---|
-| `Program Files/Common Files/VST3`, `Program Files (x86)/Common Files/VST3` | the shared `vst3/` |
-| `Program Files/Common Files/CLAP`, `Program Files (x86)/Common Files/CLAP` | the shared `clap/` |
-| `Program Files/Steinberg/VSTPlugins`, `Program Files (x86)/Steinberg/VSTPlugins` | the shared `vst/` |
+| VST3 | `Program Files/Common Files/VST3` |
+| CLAP | `Program Files/Common Files/CLAP` |
+| VST2 | `Program Files/Steinberg/VSTPlugins` |
 
-### 2. Vendor **data**, which lives inside the prefix
+32-bit installers target `Program Files (x86)`; those folders are symlinks to the same three
+canonical folders, so both layouts hold the same files. `yabridgectl` registers the canonical
+folders and writes Linux chainloaders under `~/.vst3/yabridge`, `~/.clap/yabridge` and
+`~/.vst/yabridge`. Native Linux plugins (VST2/VST3/CLAP/LV2) live directly in `~/.vst`,
+`~/.vst3`, `~/.clap` and `~/.lv2`. Every host scans those standard paths, so no DAW needs a
+plugin-folder setting and no symlink farm is involved.
 
-Several vendors ship a thin loader next to the real code, and the real code lives at a path
-compiled into the binary. A plugin loaded in a prefix that lacks it fails in a way that reads
-like a broken install:
+### A plugin runs in the prefix it was installed in
 
-- **Kilohearts** — every `kHs*.vst3` is a ~240 KB stub that imports only four Windows DLLs and
-  calls `LoadLibrary` for `HeartCore`, a single 74 MB DLL the installer drops under
-  `ProgramData/Kilohearts`.
-- **iZotope** — the bundles in the shared store symlink their `Cores/` and `Presets/` back to
-  `Program Files/iZotope`. Pro-R and RX read impulse responses from there and report them
-  missing when the path is absent or empty.
-- **Sonible** — smartEQ, smart:comp and smart:chain run their analysis against per-product
-  neural models under `Common Files/sonible`: ~400 MB of `.nn` files. Without them the plugin
-  loads and then analyses nothing.
-- **Arturia** — the plugin and its resources live together under
-  `ProgramData/Arturia/<Product>`, and the path is read back from
-  `HKLM\Software\Arturia`. Both the tree and that registry root are shared.
+A Windows plugin is **not self-contained**. Several vendors ship a thin loader next to the real
+code, and the real code lives at a path compiled into the binary, or in a registry key:
 
-These are linked into every prefix that runs a DAW. The table is not closed: after an install,
-the top-level folders a vendor created under `ProgramData` / `Program Files` are recorded in
-`~/.config/audio-plugin-manager/vendor-data`, and a registry root matching the vendor name in
-`~/.config/audio-plugin-manager/vendor-registry`. The next linker run shares that new vendor
-too, so a library pack that installs into `ProgramData/<Vendor>` does not need a code change.
+- **Kilohearts** — every `kHs*.vst3` is a ~240 KB stub that calls `LoadLibrary` for
+  `HeartCore`, a 74 MB DLL the installer drops under `ProgramData/Kilohearts`.
+- **iZotope** — the bundles read `Cores/` and `Presets/` from `Program Files/iZotope` and
+  report them missing when the path is absent.
+- **Sonible** — the analyser reads per-product neural models under `Common Files/sonible`.
+- **Arturia** — resources live under `ProgramData/Arturia/<Product>`, with the path stored in
+  `HKLM\Software\Arturia`.
 
-An installer that writes **only** to a drive letter outside the prefix (nothing under
-`ProgramData/<Vendor>`, no symlink) leaves no trace inside the prefix for the manager to learn
-from. Use the vendor's default `ProgramData\<Vendor>` path, or pre-create
-`drive_c/ProgramData/<Vendor>` as a symlink to the external folder, so the install still has a
-stable `C:` path that every prefix can share. A drive-letter path such as `D:\...` is not
-portable: the same disk is `D:` in one prefix and `E:` in another. When a vendor registry key
-that APM shares references a letter (Arturia stores `commoninstalldir=K:\…`), the linker adds
-that letter to the other prefixes pointing at the same mountpoint, and refuses the import if the
-letter already points elsewhere. That is how an external-library install keeps working in
-Ableton as well as REAPER.
+yabridge starts the plugin from the bundle's real path inside `~/.wine-vst`, so it runs in the
+prefix where the installer wrote those files and registry keys. That is why there is nothing to
+mirror: a plugin runs where it was installed. Installing it in a different prefix is a
+different install.
 
-### 3. A plugin's own **dependency DLL**
-
-A plugin folder may hold more than plugins. Sonible ships `sonible_onnxruntime_v1-15-1.dll`
-beside its VST3s, and `smartEQ4.vst3` / `smartgate.vst3` carry it in their **PE import table** —
-a load-time dependency, not an optional one.
-
-This matters because of *where the plugin ends up*. In the shared store the DLL is a sibling of
-the plugin, which is where a Windows loader looks first. yabridge does not run the plugin from
-there: it puts the Windows file inside the bundle at `Contents/x86_64-win/` and loads **that**.
-The sibling is now two levels up and out of reach, so the dependency stops resolving and the
-plugin never initialises. The vendor's own layout shows the answer — the Sonible plugins that
-work are proper bundles and carry the DLL in `Contents/x86_64-win/`, next to the plugin.
-
-So every `.dll` in a plugin's install folder that is not itself a plugin is linked next to the
-file yabridge actually loads. Plugins with no such dependency are untouched: iZotope and
-FabFilter import only Wine builtins, which is exactly why they never showed the symptom.
-
-### 4. Vendor **registry** state
-
-iZotope does not look for its data on the filesystem at all. Its plugins read:
-
-```
-HKLM\Software\iZotope\<PRODUCT>\CorePath = "C:\Program Files\iZotope\<product>\Cores\iZ<product>Core.dll"
-```
-
-With that value absent the plugin reports an empty core path and says *"One of the files this
-plug-in needs cannot be found, please reinstall or contact technical support"* — about a file
-it never tried to open. **A symlink cannot fix this**; only the registry entry carries the
-answer. The installer writes the key into whichever prefix it is pointed at, which is why these
-plugins can work under one DAW and fail under another, and why reinstalling changes nothing.
-
-So vendor registry state is shared too, from the prefix that has it to the prefixes that do
-not, and a prefix that already has it keeps its own.
-
-### Deciding whose copy wins
-
-"Has files in it" is the wrong test, and it is wrong in the direction that *keeps* the broken
-copy. A partial install leaves a populated folder behind:
-
-- `~/.wine` carried a 33 MB `ProgramData/Kilohearts` with the installer, the cache and the log —
-  and no `HeartCore`, because that run was interrupted or aimed at the wrong prefix.
-- `~/.wine-ableton` carried `Program Files/iZotope` holding only `VocalSynth 2`, none of the
-  `Cores` the bundles point at.
-
-So the requirement is derived from what the plugins actually dereference — the required iZotope
-product names are read back out of the shared store's own symlinks — and a copy that does not
-satisfy it is set aside rather than kept. **A prefix with a genuinely complete copy keeps it**:
-this links the support tree, it does not decide which install of a DAW is authoritative.
-
-Each prefix is serviced with the wine build its DAW already runs under. Handing a prefix to a
-different build makes wine rewrite every builtin DLL, which is the churn all of this exists to
-avoid.
-
-```bash
-code/modules/mosquito/audio-stack/apm/link-vst-shared.sh                    # all detected prefixes
-code/modules/mosquito/audio-stack/apm/link-vst-shared.sh --prefix ~/.wine   # one prefix
-code/modules/mosquito/audio-stack/apm/link-vst-shared.sh -y
-```
-
-Idempotent: a second run performs zero writes. It refuses to touch a prefix whose wineserver is
-running, because a registry import into a live prefix is overwritten when wineserver exits.
-
-> **A check that starts what it is checking.** "Is this prefix busy?" must not be
-> `wineserver -p` — that flag *starts* a server. Asking it of three prefixes started stock
-> wine-staging servers on prefixes belonging to the patched runtime, after which every client
-> against them failed with `wine client error: version mismatch`: the server on the socket was a
-> different build from the client. The check reads `/proc` and looks at each wineserver's own
-> `WINEPREFIX`.
+A plugin folder may also carry non-plugin dependency DLLs (Sonible ships
+`sonible_onnxruntime_v1-15-1.dll` beside its VST3s). yabridge's `sync` puts a Windows plugin
+inside `Contents/x86_64-win/` and loads it there; the manager links such a sibling DLL next to
+the file yabridge loads so the PE import table resolves. Plugins that import only Wine builtins
+are untouched.
 
 ## The manager
 
@@ -259,7 +178,7 @@ limitation. A Windows plugin bundle is not self-contained: its loader hands its 
 DLL to `LoadLibrary` by name, at a path compiled into the binary. Run the host under a prefix
 that lacks those and the plugin reports its own data missing — *"Could not load HeartCore"*,
 *"missing impulse response files"* — while the plugin files themselves are perfectly fine in the
-shared store. Only the registry entry or the prefix-internal path carries the answer.
+prefix's standard folder. Only the registry entry or the prefix-internal path carries the answer.
 
 ### A DAW that runs under the wrong prefix will abort
 
@@ -280,8 +199,8 @@ back. `~/.wine` stays the gaming prefix, which is what it was created for.
 
 > **Do not merge the prefixes into one.** Serum 2's DirectComposition editor needs the patched
 > build; DXVK and winetricks need stock. One prefix means one Wine build, so you would trade a
-> REAPER abort for either a Serum 2 crash or broken games. Sharing the *data* across prefixes
-> gives you install-once-use-everywhere without that trade.
+> REAPER abort for either a Serum 2 crash or broken games. Windows plugins live in `~/.wine-vst`,
+> which keeps that build dedicated to them.
 
 ### Which runtime a DAW needs
 
@@ -304,13 +223,14 @@ fixed set of folders at startup, so install/uninstall/enable-disable only ever m
 bundle where hosts look, or renaming it out of the way. Never a package operation, and no sudo
 anywhere in the flow.
 
-Scan and install roots are the standard **user** paths `~/.lv2`, `~/.clap`, `~/.vst3` — this
-tool never installs into `/usr`. System paths are shown read-only in the list, pointing you at
-`pacman` rather than acting on them.
+Scan and install roots are the standard **user** paths `~/.vst`, `~/.vst3`, `~/.clap`,
+`~/.lv2` — this tool never installs into `/usr`. System paths are shown read-only in the list,
+pointing you at `pacman` rather than acting on them.
 
-`~/.vst3` is *also* yabridge's own target for bridged Windows VST3s, so every entry there is
-`readlink`'d first: anything resolving into a `.wine*` prefix is a bridge stub and is excluded —
-it already appears in the Windows list.
+yabridge's Linux wrappers for Windows plugins live in the `yabridge/` subfolder of those same
+roots (`~/.vst3/yabridge`, `~/.clap/yabridge`, `~/.vst/yabridge`). They are not separate
+plugins: each one already appears as its Windows original, so the native scan ignores them and
+the `~/.vst/yabridge` chainloaders are skipped by the VST2 scan.
 
 An LV2 folder only counts as a plugin if its `manifest.ttl` actually declares an `lv2:Plugin`
 or a subclass, which is what excludes the spec bundles that ship with the `lv2` package itself
@@ -318,28 +238,29 @@ or a subclass, which is what excludes the spec bundles that ship with the `lv2` 
 
 ## Where DAWs must look
 
-The first-launch wizard configures what it can; this is the complete picture.
+Nothing per-DAW is required: the wizard only repairs old configs and confirms the standard
+folders.
 
-| DAW | What to add |
+| DAW | Configuration |
 |---|---|
-| **REAPER** | `vstpath=~/.vst`, a `vst3path` covering `~/.vst3`, `clappath=~/.clap` in `~/.config/REAPER/reaper.ini`. The wizard adds these. |
-| **Ableton Live (Linux)** | nothing per-DAW — it reads the shared wine `Common Files` symlinks that `link-vst-shared.sh` provides |
-| **Bitwig Studio** | Preferences ▸ Plug-ins ▸ *Folders for VST Plug-ins*: `~/.vst`, `~/.vst3`, `~/.clap`, plus the CLAP folder for `~/.clap`. **Cannot be automated** — do this once. |
+| **REAPER** | `vstpath=~/.vst;~/.vst3;/usr/lib/vst;/usr/lib/vst3;/usr/local/lib/vst;/usr/local/lib/vst3`, plus the standard CLAP and LV2 paths. The wizard writes/repairs these in `~/.config/REAPER/reaper.ini`. |
+| **Ableton Live (Linux)** | nothing — native Live scans `~/.vst3` recursively and finds the yabridge wrappers there. VST2 is not supported by that build. |
+| **Bitwig Studio** | nothing to change on a fresh install; if you ever ticked a custom folder, point it at `~/.vst`, `~/.vst3`, `~/.clap` instead. |
 
-The `~/.vst`, `~/.vst3` and `~/.clap` paths are the **yabridge chainloader stubs** that
-`yabridgectl` writes, not the raw `.dll` bundles in the shared root. A native Linux host must
-scan the stubs.
+Those paths hold both native plugins and the **yabridge chainloaders** `yabridgectl` writes, so
+a native Linux host loads Windows plugins through them with no extra setup.
 
 ## First launch
 
 On a machine with no preferences yet, a short wizard runs first:
 
-1. **Plugins folder** — the default shared root is used right away; choosing *No* opens the file
-   manager so you can pick an existing one. Stored in Settings, changeable later.
-2. **yabridge** — the fixed runtime is built (meson/ninja installed if absent), the chosen
-   folders are registered with `yabridgectl`, and the chainloaders are synced into `~/.vst*`.
-   A failure is named with its log path instead of leaving the first install silently unbridged.
-3. **DAW paths** — updates the config of every already-installed DAW, per the table above.
+1. **Confirmation** — explains that plugins live in the standard system folders and offers
+   *Configure* (prepare yabridge and repair already-installed DAW configs) or *Skip*.
+2. **yabridge** — the fixed runtime is built (meson/ninja installed if absent), the prefix's
+   plugin folders are registered with `yabridgectl`, and the chainloaders are synced into
+   `~/.vst*` and `~/.clap`. A failure is named with its log path instead of leaving the first
+   install silently unbridged.
+3. **DAW paths** — repairs configs that still point at the old custom store or wine folders.
    Whatever cannot be done externally is named on screen rather than failing quietly.
 
 ## The plugin list
@@ -426,8 +347,8 @@ launches but reports it missing.
 
 While a manager is open, a new `.exe`/`.msi` appearing under the downloads folder is moved
 out of its reach and run through the same install path as *Install a plugin from file*, so the
-plugin files land in the shared folders and are registered. Installers already present when
-the manager opened are left alone; the close sweep still catches anything installed directly.
+plugin files land in the standard plugin folders and are registered. Installers already present
+when the manager opened are left alone; the close sweep still catches anything installed directly.
 
 ## Plugin fixes
 
@@ -458,7 +379,6 @@ apply, and re-applying restores the product's own capitalisation.
 | Fix | Default | Scope | What it does |
 |---|---|---|---|
 | Wine plugin GUI input | **on** | per plugin | Forces the editor window to float, stay unblurred and take XWayland input even when the plugin asks not to. Matched on the window **title** — these editors report an empty class, so a class rule is generic and hitless. |
-| Link the plugin data into every wine prefix | **on** | per plugin | Runs the linker above: entry points, vendor data, dependency DLLs and vendor registry state, from the prefix that owns each into the prefixes that lack it. Recorded per plugin like the GUI-input fix — the effect is machine-wide, the record says which plugin was verified. |
 | Install the Microsoft C++ runtime in the DAW prefixes | **on** | per plugin | Some plugins need a Microsoft DLL that Wine only stubs — smart:gate's only import that smartEQ4 does not have is `MSVCP140_ATOMIC_WAIT.dll`. Prefixes are detected, never assumed. |
 | Ableton/Wine hover tooltips | on | once | Keeps the tooltip windows floating, unblurred, animation-free and unfocused, so hovering stops stealing input. Applied once, independent of the plugin. |
 | Stop the cursor recentering | off | **global** | Hyprland 0.56.2 has **no per-window warp rule**, so this is a `cursor:no_warps` + `cursor:persistent_warps` **global** option. It affects every app, so it is never applied automatically — enable it only after confirming the recentering is Hyprland focus-warp and not Wine's own pointer handling. Tagged `[global]`. |
@@ -565,7 +485,6 @@ it, and verify the result parses before writing it.
 
 | Setting | Notes |
 |---|---|
-| **Plugins folder** | `PLUGINS_ROOT`, default `~/Music/Audio Plugins`, with one folder per format: `vst`/`vst3`/`clap` hold both Windows/bridged and native Linux plug-ins, `lv2` is native-only. The scans tell them apart by file type (PE vs ELF, bundle dir vs bridged symlink). Changing it **moves every real plugin file** and re-links wine/yabridge, behind a confirmation. An existing install keeps using wherever its plugins already are — no silent migration. |
 | **Default install file directory** | where the install picker starts. A preference only. |
 | **Default wine prefix** | the prefix installs target and *Launch an executable* runs in. **Automatic** by default: a prefix that already owns plugins, else `~/.wine-vst`. Choosing a specific one is **confirmation-gated** with a warning — the manager's defaults keep plugin installs out of the prefix your regular Windows apps use, so pointing it at a shared prefix (`~/.wine`) makes plugin installers write there too. Existing plugins are never moved; only new installs follow. Can be set back to *Automatic*. |
 | **Redundant wine drive letters** | a row on *Windows VST Plugins* shows only what the cleanup can actually fix: **duplicate letters** and **letters whose target is gone**. Raw-only `X::` links are ignored — Wine recreates one for every block device on each start (verified), so counting them made the dialog ask for a cleanup that could never converge. An **idle** wineserver is stopped automatically; a prefix with real clients (a DAW, a running plugin host) is reported as `N pending — close it first` instead of being skipped and then wrongly answered with "already clean". The cleanup also runs on the target prefix before and after every install. `c:`/`z:`, letters referenced by registry state, and all real data are kept. Removals are logged to `~/.config/audio-plugin-manager/drive-aliases.log`. |

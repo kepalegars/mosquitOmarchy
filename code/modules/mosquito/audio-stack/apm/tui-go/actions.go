@@ -236,7 +236,6 @@ type Status struct {
 	HideVst2           bool   `json:"hide_vst2"`
 	Hide32Bit          bool   `json:"hide_32bit"`
 	SortMode           string `json:"sort_mode"`
-	PluginsRoot        string `json:"plugins_root"`
 	DownloadsDir       string `json:"downloads_dir"`
 	WizardDone         bool   `json:"wizard_done"`
 	QuarantineEntries  int    `json:"quarantine_entries"`
@@ -847,8 +846,8 @@ func setDownloadsDirAndRefetch(dir string) tea.Cmd {
 	}
 }
 
-// pickFolderCmd runs the bash pick-folder verb -- used for both Settings
-// folder pickers (Plugins folder / default plugin installation file directory). Folder-picking always
+// pickFolderCmd runs the bash pick-folder verb -- used for the Settings
+// "default plugin installation file directory" picker. Folder-picking always
 // goes through the native/zenity dialog regardless of the file-picker
 // preference: superfile has no clean way to pick a bare folder (its
 // --chooser-file only fires on "opening" a FILE, and --print-last-dir's
@@ -856,21 +855,6 @@ func setDownloadsDirAndRefetch(dir string) tea.Cmd {
 // tea.ExecProcess), so this is a deliberate simplification.
 func pickFolderCmd(kind, title, start string) tea.Cmd {
 	return fetchPath(kind, "pick-folder", title, start)
-}
-
-// wizardBrowseThenPick runs superfile IN this terminal so the user can
-// browse to the plugins folder they want (same embedded-terminal trick as
-// pickFileViaSuperfileEmbedded). superfile's --chooser-file only fires on
-// "opening" a FILE, so it can't return a bare directory — the follow-up
-// native folder dialog (the same one the Settings screens use) captures
-// the real choice after browsing; the returned message just marks
-// "browsing done".
-func wizardBrowseThenPick() tea.Cmd {
-	start, _ := os.UserHomeDir()
-	cmd := exec.Command("spf", start)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return pathMsg{kind: "wizard-browse-done"}
-	})
 }
 
 // toggleHideVst2AndRefetch and toggleHide32BitAndRefetch mirror

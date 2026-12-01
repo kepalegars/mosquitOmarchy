@@ -95,7 +95,7 @@ case "$cmd" in
       --argjson superfile_installed "$spf_installed" \
       --argjson hide_vst2 "$HIDE_VST2" --argjson hide_32bit "$HIDE_32BIT" \
       --arg sort_mode "$PLUGIN_SORT_MODE" \
-      --arg plugins_root "$PLUGINS_ROOT" --arg downloads_dir "$DOWNLOADS_DIR" \
+      --arg downloads_dir "$DOWNLOADS_DIR" \
       --arg plugin_win_handler "${PLUGIN_WIN_HANDLER:-hyprland}" \
       --argjson wizard_done "$([[ ${WIZARD_DONE:-0} == 1 ]] || $prefs_existed && echo true || echo false)" \
       --argjson quarantine_entries "$quarantine_entries" \
@@ -107,36 +107,20 @@ case "$cmd" in
       --argjson drive_aliases "$(apm_drive_aliases_total)" \
       --argjson drive_alias_blocked "$(apm_drive_aliases_blocked_total)" \
       --arg drive_alias_blocked_names "$(apm_drive_aliases_blocked_names)" \
-      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,plugins_root:$plugins_root,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names}'
-    ;;
-
-  set-plugins-root)
-    migrate_plugins_root "${1:?new plugins folder required}"
+      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names}'
     ;;
 
   wizard-finish)
-    # First-launch wizard's single step, called by the Go TUI's runner once
-    # the user confirms the plugins folder (default or chosen): point the
-    # manager at it WITHOUT the migration path of set-plugins-root (a fresh
-    # setup has no plugin files to move), flag the wizard as done so
-    # status-json stops offering it, then point every ALREADY-INSTALLED DAW
-    # at the shared root by every external, non-destructive means available
-    # — streaming one plain-text line per program (the runner displays them
-    # as-is). Programs whose plugin folders can't be automated (Bitwig) are
-    # named so the user can finish them by hand. Never touches an Ableton
-    # .run file.
-    root="${1:-$PLUGINS_ROOT}"
-    root="${root%/}"
-    [[ -n $root ]] || { echo "wizard-finish: plugins folder required" >&2; exit 2; }
-    mkdir -p "$root"
-    PLUGINS_ROOT="$root"
+    # First-launch wizard's single step: flag the wizard as done and point every
+    # ALREADY-INSTALLED DAW at the standard plugin folders. There is nothing to
+    # choose: Windows plugins live in the wine prefix's normal VST dirs (bridged
+    # into ~/.vst*, ~/.clap by yabridge) and native plugins live in ~/.vst,
+    # ~/.vst3, ~/.clap, ~/.lv2 — the paths every Linux host scans by default.
     WIZARD_DONE=1
     save_prefs
-    init_plugins_root
-    apply_plugins_root
     # Windows plugins reach a Linux DAW only through yabridge. Build the fixed
-    # runtime now (installing meson/ninja if absent), register the folders just
-    # chosen, and drop the chainloaders, so the first plugin installed
+    # runtime now (installing meson/ninja if absent), register the prefix's
+    # plugin folders, and drop the chainloaders, so the first plugin installed
     # afterwards appears in REAPER/Bitwig without a manual sync.
     if command -v yabridgectl >/dev/null 2>&1; then
       printf '→  yabridge — preparing the Windows-plugin bridge (the first run can take a few minutes)\n'
@@ -159,40 +143,31 @@ case "$cmd" in
       found=1
       mkdir -p "$(dirname "$reaper_ini")" "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap"
       [[ -f $reaper_ini ]] || : > "$reaper_ini"
-      # Adds the yabridge chainloader roots AND removes the Windows plugin
-      # folders an older wizard wrote (a native REAPER cannot load them and
-      # caches every one as a failed scan).
+      # Keeps the standard scan paths and drops any Windows plugin folder an
+      # older wizard wrote (a native REAPER cannot load them).
       apm_fix_native_daw_paths
-      printf '✓  REAPER — reaper.ini now scans the yabridge chainloaders (%s, %s, %s)\n' "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap"
+      printf '✓  REAPER — reaper.ini scans the standard plugin folders (%s, %s, %s, %s)\n' "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap" "$HOME/.lv2"
     else
-      printf '·  REAPER — not installed, nothing to point at the plugins folder\n'
+      printf '·  REAPER — not installed, nothing to configure\n'
     fi
-    # ── Ableton Live (Windows build on wine prefix ~/.wine-ableton) ──────
+    # ── Ableton Live (Windows build on a wine prefix) ─────────────────────
     if [[ -d "$HOME/.wine-ableton/drive_c" ]]; then
       found=1
-      linker="$SCRIPT_DIR/link-vst-shared.sh"
-      if [[ ! -x $linker ]]; then
-        linker="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/link-vst-shared.sh"
-      fi
-      if [[ -x $linker ]] && AUDIOSTACK_VST_ROOT="$root" bash "$linker" >/dev/null 2>&1; then
-        printf '✓  Ableton Live — its shared VST folders (Common Files) now symlink into %s\n' "$root"
-      else
-        printf '·  Ableton Live — prefix found, but the shared-VST linker is unavailable\n'
-      fi
+      printf '✓  Ableton Live — reads the VST folders inside its own wine prefix, no path setup needed\n'
     else
-      printf '·  Ableton Live — not installed, nothing to point at the plugins folder\n'
+      printf '·  Ableton Live — not installed, nothing to configure\n'
     fi
     # ── Bitwig Studio ─────────────────────────────────────────────────────
     if command -v bitwig-studio >/dev/null 2>&1 || [[ -d "$HOME/.config/Bitwig" ]]; then
       found=1
-      printf '→  Bitwig Studio — set its plugin folders in Preferences → Plug-ins: %s (and its vst / vst3 / clap subfolders)\n' "$root"
+      printf '✓  Bitwig Studio — scans ~/.vst, ~/.vst3, ~/.clap and ~/.lv2 by default\n'
     else
-      printf '·  Bitwig Studio — not installed, nothing to point at the plugins folder\n'
+      printf '·  Bitwig Studio — not installed, nothing to configure\n'
     fi
     if (( ! found )); then
-      printf 'Finished — with your DAWs installed, they would have been pointed at %s automatically.\n' "$root"
+      printf 'Finished — with your DAWs installed, they would have been configured automatically.\n'
     fi
-    printf 'Finished — the plugins folder is %s.\n' "$root"
+    printf 'Finished — plugins use the standard system folders.\n'
     ;;
 
   set-downloads-dir)

@@ -254,19 +254,15 @@ func (m *model) enterCmd() tea.Cmd {
 }
 
 // startWizardFinish pushes the wizard's reporting screen and launches the
-// backend's single wizard-finish runner, which persists the chosen plugins
-// folder (default or picked), marks the wizard done, and streams a
-// per-DAW line for the user to read.
+// backend's single wizard-finish runner, which marks the wizard done, prepares
+// yabridge, and streams a per-DAW line for the user to read. There is no folder
+// to pass: plugins live in the standard system paths.
 func (m *model) startWizardFinish() tea.Cmd {
 	m.push(scrWizardDaw)
 	m.runner = tuikit.NewRunner().SetSize(m.contentSize())
-	root := m.wizardRoot
-	if root == "" {
-		root = m.status.PluginsRoot
-	}
 	var cmd tea.Cmd
-	m.runner, cmd = m.runner.Start("First launch — pointing your DAWs at the plugins folder",
-		actionsBin(), "wizard-finish", root)
+	m.runner, cmd = m.runner.Start("First launch — configuring yabridge and your DAWs",
+		actionsBin(), "wizard-finish")
 	return cmd
 }
 
@@ -2251,49 +2247,14 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case scrWizardRoot:
 		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
-			if res.Canceled {
-				// Skip the wizard entirely: load_prefs already picked a
-				// sensible default root, nothing needs changing. The next
-				// launch will offer the wizard again (wizard_done is still
-				// false) — it is only finished by actually completing it.
+			if res.Canceled || !res.Yes {
+				// Skip the wizard entirely: nothing needs configuring that
+				// the standard folders do not already provide. The next launch
+				// offers it again (wizard_done is only set by finishing).
 				m.pop()
 				return m, m.enterCmd()
 			}
-			if !res.Yes {
-				// "No, choose a folder": open the default file manager
-				// (superfile if installed, running inside this terminal) to
-				// browse, then the native folder dialog for the real
-				// choice — same picker the Settings screens use.
-				m.loading = true
-				if m.status.SuperfileInstalled {
-					return m, wizardBrowseThenPick()
-				}
-				return m, pickFolderCmd("wizard-root", "Choose your plugins folder", m.status.PluginsRoot)
-			}
-			// "Yes, use the default".
 			return m, m.startWizardFinish()
-		}
-		if pm, ok := msg.(pathMsg); ok && pm.kind == "wizard-browse-done" {
-			// superfile just exited (browse-only — it can't pick a bare
-			// folder): now the native dialog captures the actual choice.
-			m.loading = true
-			return m, pickFolderCmd("wizard-root", "Choose your plugins folder", m.status.PluginsRoot)
-		}
-		var cmd tea.Cmd
-		m.confirm, cmd = m.confirm.Update(msg)
-		return m, cmd
-
-	case scrPluginsRootConfirm:
-		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
-			m.pop()
-			if res.Canceled || !res.Yes {
-				return m, m.enterCmd()
-			}
-			m.push(scrPluginsRootMigrating)
-			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
-			var cmd tea.Cmd
-			m.runner, cmd = m.runner.Start("Moving plugins", actionsBin(), "set-plugins-root", m.pendingPluginsRoot)
-			return m, cmd
 		}
 		var cmd tea.Cmd
 		m.confirm, cmd = m.confirm.Update(msg)
@@ -3846,8 +3807,8 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrWizardDaw:
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
 			// Esc cancels the reporting run and heads to the main menu.
-			// The plugins-folder decision was already persisted at the top
-			// of wizard-finish, so cancelling here only skips the readout.
+			// wizard_done was already persisted at the top of wizard-finish,
+			// so cancelling here only skips the readout.
 			if !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -3886,7 +3847,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.runner, cmd = m.runner.Update(msg)
 		return m, cmd
 
-	case scrUninstalling, scrInstalling, scrMoving, scrPluginsRootMigrating:
+	case scrUninstalling, scrInstalling, scrMoving:
 		if done, ok := msg.(tuikit.RunnerDoneMsg); ok {
 			_ = done
 			return m, nil
@@ -3981,9 +3942,6 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		m.picker = m.picker.SetBusyGlyph(tuikit.BusyFrames[0])
 		m.toast, _ = m.toast.SetWarn("scanning for untracked plugins… (esc/h/q : cancel)")
 		return m, tea.Batch(rescanCmd(m.scanGen), scanTickCmd())
-	case "pick_plugins_root":
-		m.loading = true
-		return m, pickFolderCmd("pick-plugins-root", "Plugins folder", m.status.PluginsRoot)
 	case "pick_downloads_dir":
 		m.loading = true
 		return m, pickFolderCmd("pick-downloads-dir", "Default plugin installation file directory", m.status.DownloadsDir)

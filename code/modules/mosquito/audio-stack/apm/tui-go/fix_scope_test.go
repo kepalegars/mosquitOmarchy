@@ -129,7 +129,7 @@ func TestTitleNeverPrintsAPickerValue(t *testing.T) {
 		nav:        []screen{scrFixChoose},
 		w:          100,
 		h:          40,
-		fixPlugin:  "vst:vst3:/home/someone/Music/Audio Plugins/vst3/CrispyTuner/CrispyTuner.vst3",
+		fixPlugin:  "vst:vst3:/home/someone/.vst3/CrispyTuner.vst3",
 		fixScope:   "CrispyTuner",
 		fixCache:   []FixItem{{ID: "a", Title: "Fix", Category: "c"}},
 		fixChecked: map[string]bool{}, fixOrig: map[string]bool{},

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -168,9 +167,7 @@ const (
 	scrPrefixTempsRunning     // spinner while the temp folders are emptied
 	scrQuarantineClearConfirm // "Empty the quarantine" confirm (destructive)
 	scrQuarantineClearDone    // result prompt: "See log / OK" after emptying
-	scrPluginsRootConfirm     // "move every plugin to X?" before migrating
-	scrPluginsRootMigrating   // runner: migrate_plugins_root in progress
-	scrRunnerSuccessConfirm   // "See log / OK" result prompt after install/uninstall/move/migrate (success OR failure wording)
+	scrRunnerSuccessConfirm   // "See log / OK" result prompt after install/uninstall/move (success OR failure wording)
 	// scrFixApplyConfirm is the confirmation before a fix is written, naming the
 	// plugins the change will reach. It exists because "apply to the FabFilter
 	// suite" is twenty-one rewrites of a third-party binary, and the only moment
@@ -182,8 +179,8 @@ const (
 	scrInstallFixesHow      // ... and then: apply them silently, or open the page
 	scrPluginHandlerConfirm // confirm a plugin-window-handler change (global Hyprland rules)
 
-	scrWizardRoot // first-launch wizard: choose/confirm the plugins folder
-	scrWizardDaw  // then stream the "point every installed DAW at it" report
+	scrWizardRoot // first-launch wizard: confirm the standard plugin folders
+	scrWizardDaw  // then stream the "configure every installed DAW" report
 
 	scrLaunchExePick   // "launch an executable": browse to the .exe, or list the ones in the prefix
 	scrLaunchExeBrowse // (browse) explorer open, waiting for a .exe to be picked back
@@ -294,8 +291,6 @@ type model struct {
 	filterOpen bool
 	filterText string
 
-	pendingPluginsRoot string // picked in scrSettings, confirmed in scrPluginsRootConfirm
-
 	// "Plugin fixes" flow: fixPlugin is the plugin chosen on
 	// scrFixPluginPick, fixCache the catalog fetched for it, and
 	// fixChecked/fixOrig the in-progress marks vs the server baseline —
@@ -404,10 +399,8 @@ type model struct {
 
 	// first-launch wizard state: wizardStarted guards against re-offering
 	// the wizard on later status fetches within this session (the backend
-	// flips status.WizardDone=true once the wizard actually finishes);
-	// wizardRoot is the folder the user settled on (default or chosen).
+	// flips status.WizardDone=true once the wizard actually finishes).
 	wizardStarted bool
-	wizardRoot    string
 }
 
 func initialModel() model {
@@ -605,7 +598,6 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	}
 	return []tuikit.PickerItem{
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
-		{Display: "Plugins folder: " + shortPath(s.PluginsRoot), Value: "pick_plugins_root"},
 		{Display: "Default plugin installation file directory: " + shortPath(s.DownloadsDir), Value: "pick_downloads_dir"},
 		{Display: "Default wine prefix: " + prefixLabel, Value: "pick_default_prefix"},
 		{Display: "Plugin window handler: " + handler, Value: "toggle_plugin_handler"},
@@ -1118,14 +1110,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// prefs did NOT exist before load_prefs ran (upgrades never see
 			// it), so this is a genuinely fresh setup.
 			m.wizardStarted = true
-			m.wizardRoot = m.status.PluginsRoot
-			if m.wizardRoot == "" {
-				home, _ := os.UserHomeDir()
-				m.wizardRoot = filepath.Join(home, "Music", "Audio Plugins")
-			}
 			m.confirm = tuikit.NewConfirm(
-				"First launch — use '"+m.wizardRoot+"' as the plugins folder?",
-				"No, choose a folder", "Yes, use the default")
+				"First launch — Windows plugins use the wine prefix's standard VST folders and native plugins use ~/.vst, ~/.vst3, ~/.clap and ~/.lv2. Configure yabridge and the installed DAWs now?",
+				"Skip", "Configure")
 			m.push(scrWizardRoot)
 			return m, nil
 		}
@@ -1522,36 +1509,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pop() // leave scrPrefixMoveTargetName
 			m.push(scrPrefixMoveConfirm)
 			return m, m.enterCmd()
-		case "pick-plugins-root":
-			if msg.path == "" {
-				m.toast, _ = m.toast.SetWarn("no folder selected")
-				return m, nil
-			}
-			m.pendingPluginsRoot = msg.path
-			m.push(scrPluginsRootConfirm)
-			m.confirm = tuikit.NewConfirm(
-				"Move every plugin to '"+msg.path+"'? This moves real files and re-links wine/yabridge.",
-				"No", "Yes")
-			return m, nil
 		case "pick-downloads-dir":
 			if msg.path == "" {
 				m.toast, _ = m.toast.SetWarn("no folder selected")
 				return m, nil
 			}
 			return m, setDownloadsDirAndRefetch(msg.path)
-		case "wizard-root":
-			if msg.path == "" {
-				// No folder chosen after browsing — the current default
-				// root stays, wizard goes back to the main menu.
-				m.toast, _ = m.toast.SetWarn("no folder chosen — keeping the current plugins folder")
-				m.pop()
-				return m, m.enterCmd()
-			}
-			m.wizardRoot = msg.path
-			return m, m.startWizardFinish()
 		}
-		// Any kind this switch doesn't know belongs to a screen handler
-		// (e.g. the wizard's wizard-browse-done superfile-exited marker) —
+		// Any kind this switch doesn't know belongs to a screen handler —
 		// let the active screen decide.
 		return m.updateScreen(msg)
 
@@ -1605,7 +1570,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				msg += "\nLog: ~/.config/audio-plugin-manager/prefix-temp-cleanup.log"
 				m.confirm = tuikit.NewConfirm(msg, "See log", "OK")
 				m.replace(scrRunnerSuccessConfirm)
-			case scrUninstalling, scrMoving, scrPluginsRootMigrating:
+			case scrUninstalling, scrMoving:
 				if done.Err == nil {
 					m.confirm = tuikit.NewConfirm("Success! The step completed without errors.", "See log", "OK")
 				} else {
@@ -1622,10 +1587,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.push(scrRunnerSuccessConfirm)
 			case scrWizardDaw:
 				// Wizard's reporting run finished — back to the home menu;
-				// the backend already persisted the root + wizard_done=true,
-				// so the next status fetch will NOT re-offer the wizard.
+				// the backend already persisted wizard_done=true, so the next
+				// status fetch will NOT re-offer the wizard.
 				m.nav = []screen{scrMain}
-				m.toast, _ = m.toast.SetOK("wizard complete — plugins folder: '" + m.wizardRoot + "'")
+				m.toast, _ = m.toast.SetOK("wizard complete — plugins use the standard system folders")
 				return m, m.enterCmd()
 			}
 		}

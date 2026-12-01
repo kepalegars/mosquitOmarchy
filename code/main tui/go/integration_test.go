@@ -94,7 +94,7 @@ func TestBackupManifestIncludesRestorePlan(t *testing.T) {
 	tw := tar.NewWriter(zw)
 	entries := map[string]string{
 		"./install.list":         "apps\tdouze\textracto\nplugins\ttaskq\n",
-		"./plugins/manifest.txt": "# plugin folder at backup time: /home/old/Music/Audio Plugins\n123\t1.0\t/home/old/Music/Audio Plugins/vst3/example.vst3/file.so\n",
+		"./plugins/manifest.txt": "# plugin layout: home\n123\t1.0\tvst3/example.vst3/file.so\n",
 		"./pkglist.txt":          "bash\n",
 		"./aurlist.txt":          "example-aur\n",
 	}

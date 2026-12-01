@@ -67,26 +67,25 @@ if restore_install_list "$LIST" full; then
 fi
 
 mkdir -p "$TMP/archive/plugins"
-printf '# plugin folder at backup time: %s/Music/Audio Plugins\n123\t1.0\t%s/Music/Audio Plugins/vst3/Vendor/Example.vst3/Contents/x86_64/Example.vst3\n' \
-  "$HOME" "$HOME" > "$TMP/archive/plugins/manifest.txt"
+printf '# plugin layout: home\n123\t1.0\tvst3/Vendor/Example.vst3/Contents/x86_64/Example.vst3\n' \
+  > "$TMP/archive/plugins/manifest.txt"
 restore_vst_inventory "$TMP/archive" "mosquitomarchy-backup-20261102-013933.tar.gz"
 [[ -f $RESTORED_VST_LIST ]]
 grep -qi 'inventory only' "$RESTORED_VST_LIST"
 grep -q '^## Vendor$' "$RESTORED_VST_LIST"
 grep -q 'Example — VST3' "$RESTORED_VST_LIST"
 ! grep -q 'bytes' "$RESTORED_VST_LIST"
+[[ $RESTORED_VST_LIST == "$HOME/.config/audio-plugin-manager/"* ]]
 
-export AUDIOSTACK_VST_ROOT="$TMP/source/Music/Audio Plugins"
-mkdir -p "$AUDIOSTACK_VST_ROOT/vst3/example.vst3" "$TMP/full-backup/plugins"
-printf 'plugin' > "$AUDIOSTACK_VST_ROOT/vst3/example.vst3/plugin.so"
+mkdir -p "$HOME/.vst3/example.vst3" "$TMP/full-backup/plugins"
+printf 'plugin' > "$HOME/.vst3/example.vst3/plugin.so"
 backup_plugins_inventory "$TMP/full-backup"
-grep -q "$AUDIOSTACK_VST_ROOT/vst3/example.vst3/plugin.so" "$TMP/full-backup/plugins/manifest.txt"
+grep -q $'vst3/example.vst3/plugin.so' "$TMP/full-backup/plugins/manifest.txt"
 
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/mosquito-audio-plugin-manager-actions" <<'FAKE_APM'
 #!/usr/bin/env bash
 case ${1:-} in
-  status-json) printf '{"plugins_root":"%s"}\n' "$AUDIOSTACK_VST_ROOT" ;;
   page) printf '%s\n' '{"kind":"folder","display":"FabFilter"}' \
     '{"kind":"plugin","vendor":"FabFilter","group":"","display":"Pro-Q 4","formats":"vst2,vst3"}' ;;
 esac
@@ -96,7 +95,7 @@ backup_plugins_inventory "$TMP/full-backup"
 grep -q $'FabFilter\t-\tPro-Q 4\tvst2,vst3' "$TMP/full-backup/plugins/installed-list.tsv"
 printf 'FabFilter\t-\tPro-Q 4\tvst2,vst3\n' > "$TMP/archive/plugins/installed-list.tsv"
 restore_vst_inventory "$TMP/archive" "mosquitomarchy-backup-20261102-013933.tar.gz"
-canonical="$AUDIOSTACK_VST_ROOT/VST list - 20261102-013933.md"
+canonical="$RESTORED_VST_LIST"
 grep -q '^## FabFilter$' "$canonical"
 grep -q 'Pro-Q 4 — VST2, VST3' "$canonical"
 ! grep -q 'bytes' "$canonical"

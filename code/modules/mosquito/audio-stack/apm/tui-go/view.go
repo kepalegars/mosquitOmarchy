@@ -296,7 +296,7 @@ func (m model) View() string {
 	case scrReconcileMissingInfo, scrReconcileMissingRemove,
 		scrUninstallConfirm, scrOrphansConfirm, scrInstallPrefixChoice, scrPrefixMoveConfirm,
 		scrSuperfileInstallConfirm, scrPluginListSaveConfirm,
-		scrPluginsRootConfirm, scrRunnerSuccessConfirm, scrQuitConfirm,
+		scrRunnerSuccessConfirm, scrQuitConfirm,
 		scrWizardRoot, scrInstallFixesConfirm, scrInstallFixesHow, scrFixApplyConfirm,
 		scrCleanupConfirm, scrDriveAliasConfirm, scrPrefixTempsConfirm,
 		scrQuarantineClearConfirm, scrQuarantineClearDone:
@@ -305,12 +305,12 @@ func (m model) View() string {
 	case scrInstallPrefixName, scrPrefixMoveTargetName:
 		body = m.input.View()
 		bar = barLine(m.input.ShortcutsHint())
-	case scrUninstalling, scrInstalling, scrMoving, scrSuperfileInstalling, scrPluginsRootMigrating, scrPrefixTempsRunning:
+	case scrUninstalling, scrInstalling, scrMoving, scrSuperfileInstalling, scrPrefixTempsRunning:
 		title = screenTitle("Working…", m.contentSizeW())
 		body = m.runner.View()
 		bar = barLine(m.runner.ShortcutsHint())
 	case scrWizardDaw:
-		title = screenTitle("First launch — pointing your DAWs at the plugins folder", m.contentSizeW())
+		title = screenTitle("First launch — configuring yabridge and your DAWs", m.contentSizeW())
 		body = m.runner.View()
 		bar = barLine(m.runner.ShortcutsHint())
 	}

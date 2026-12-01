@@ -18,7 +18,6 @@
 #   ./setup-ableton-native.sh -i           # same, for the TUI's terminal flow
 #   ./setup-ableton-native.sh -y           # non-interactive
 #   ./setup-ableton-native.sh --status
-#   ./setup-ableton-native.sh --links   # expose yabridge VST3 wrappers to Live
 #   ./setup-ableton-native.sh -u|--uninstall
 set -euo pipefail
 
@@ -47,16 +46,15 @@ ok(){ printf ' %s✓%s %s\n' "$G" "$N" "$*"; }
 warn(){ printf ' %s!%s %s\n' "$Y" "$N" "$*"; }
 err(){ printf ' %s✗%s %s\n' "$R" "$N" "$*" >&2; }
 
-YES=0 INSTALL=0 UNINSTALL=0 STATUS=0 LINKS_ONLY=0
+YES=0 INSTALL=0 UNINSTALL=0 STATUS=0
 while (($#)); do
   case $1 in
     -y|--yes) YES=1 ;;
     -i|--install) INSTALL=1 ;;
     -u|--uninstall) UNINSTALL=1 ;;
     --status) STATUS=1 ;;
-    --links) LINKS_ONLY=1 ;;
     -h|--help)
-      sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+      sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) err "Unknown option: $1"; exit 2 ;;
   esac
   shift
@@ -244,13 +242,8 @@ do_status(){
   done
 }
 
-# VST3 wrappers are exposed by the APM linker (link-vst-shared.sh), which now
-# also knows about the Wires prefix. Keep this flag as a convenient entry point.
-link_yabridge_vst3(){
-  local linker="$SCRIPT_DIR/../../../mosquitomarchy/audio-stack/apm/link-vst-shared.sh"
-  [[ -x $linker ]] || linker="$HOME/mosquitOmarchy/code/modules/mosquitomarchy/audio-stack/apm/link-vst-shared.sh"
-  [[ -x $linker ]] && bash "$linker" || warn "APM linker not found — VST3 links unchanged."
-}
+# Native Live reads the standard ~/.vst3, ~/.vst, ~/.clap folders itself;
+# there is nothing to link or point anywhere.
 
 do_install(){
   ensure_deps
@@ -273,7 +266,6 @@ do_install(){
     ( cd "$CLONE" && bash ./install.sh --version 12 --prefix "$PREFIX" )
   fi
   tag_desktop_entry
-  link_yabridge_vst3
   ok "Native Ableton Live Suite 12.4.7 installed."
 }
 
@@ -288,5 +280,4 @@ do_uninstall(){
 
 if (( STATUS )); then do_status
 elif (( UNINSTALL )); then do_uninstall
-elif (( LINKS_ONLY )); then link_yabridge_vst3
 else do_install; fi

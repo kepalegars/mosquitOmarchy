@@ -7,6 +7,12 @@ time a plugin is installed, fails, or needs a workaround.
 
 Status keys: ✅ works · ⚠️ works with notes · ❌ broken · ⏳ not tested yet
 
+> **Layout note (Dec 2026):** earlier entries mention the shared store
+> (`~/Music/Audio Plugins`) and the `link-vst-shared.sh` prefix linker. Both
+> were removed: Windows plugins now live in the wine prefix's standard folders
+> (`~/.wine-vst/drive_c/Program Files/...`) and yabridgectl writes the wrappers.
+> The entries below are kept as test history.
+
 Format:
 
 ---
@@ -23,7 +29,8 @@ Format:
 - Cause: `.wine-ableton` had only 34 of the 55 iZotope `CorePath` keys. The
   linker skipped the whole `HKLM\Software\iZotope` tree as soon as it saw
   **any** `CorePath`, so the 21 `OZONE12*` keys were never imported.
-- Fixed in `link-vst-shared.sh`: compare the owner's CorePath-bearing product
+- Fixed in the old shared-folder linker (removed in the Dec 2026 refactor):
+  compare the owner's CorePath-bearing product
   keys per product and import when one is missing. Verified 55 keys in
   `.wine-vst`, `.wine`, and `.wine-ableton`.
 - Second cause: the main `OZONE12` and `NEUTRON5` keys had `InstallPath` but

@@ -112,22 +112,12 @@ distinguishable from the Wine module's `Ableton Live … (Wine)` entries.
 
 ## yabridge VST3 plug-ins
 
-APM puts the **Windows** `.vst3` bundles into the shared VST root
-(`~/Music/Audio Plugins/vst3`) for Wine/yabridge hosts, but native Live cannot
-load those. yabridge's **Linux wrappers** live one level down in
-`~/.vst3/yabridge/`. This is not a bug in APM - it serves a different host.
+APM installs **Windows** `.vst3` bundles into the wine prefix's standard VST3
+folder (`~/.wine-vst/drive_c/Program Files/Common Files/VST3`) and yabridge
+exposes them to native hosts as Linux wrappers in `~/.vst3/yabridge/`. Native
+Live scans `~/.vst3` recursively, so it finds those wrappers with no extra
+setup: no custom folder, no links.
 
-The installer now exposes the wrappers without touching APM's files:
-
-- `~/.vst3/<name>.vst3` -> wrapper bundle (for the system VST3 folders),
-- `<shared root>/vst3/<name>-native.vst3` -> the same wrapper, so you can keep
-  Live's **VST3 Plug-in Custom Folder** pointing at the shared root.
-
-```sh
-./setup-ableton-native.sh --links   # idempotent; run after adding plug-ins
-```
-
-Existing files are never overwritten. Restart Live and rescan plug-ins.
 VST2 yabridge wrappers in `~/.vst` remain invisible: this build has no VST2
 support.
 

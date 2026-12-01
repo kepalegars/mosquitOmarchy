@@ -259,9 +259,28 @@ PY
 }
 
 do_links(){
-  local linker="$SCRIPT_DIR/../../../mosquito/audio-stack/apm/link-vst-shared.sh"
-  [[ -x $linker ]] || linker="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/link-vst-shared.sh"
-  [[ -x $linker ]] && bash "$linker" || warn "APM linker missing."
+  # Windows Live can only load Windows DLLs, and it looks in its OWN prefix.
+  # Point that prefix's standard VST folders at the plugin prefix's folders so
+  # the same Windows plugins are visible to both. Nothing custom: these are the
+  # same three install paths a Windows DAW scans by default.
+  local src="$HOME/.wine-vst/drive_c"
+  local dst="$WIRES_ROOT/Works/$WORK/environment/drive_c"
+  [[ -d $dst ]] || { warn "Wires prefix not found — plugin folders left untouched."; return 0; }
+  local rel s d
+  for rel in "Program Files/Common Files/VST3" \
+             "Program Files/Common Files/CLAP" \
+             "Program Files/Steinberg/VSTPlugins"; do
+    s="$src/$rel"
+    d="$dst/$rel"
+    [[ -d $s ]] || continue
+    mkdir -p "$(dirname "$d")"
+    [[ -L $d ]] && rm -f "$d"
+    if [[ -d $d ]]; then
+      # A real folder with its own plugins: leave it alone.
+      [[ -z "$(ls -A "$d" 2>/dev/null)" ]] && rmdir "$d"
+    fi
+    [[ -e $d ]] || { ln -s "$s" "$d" && ok "Windows Live plugin folder: $rel -> $s"; }
+  done
 }
 
 rename_shortcut(){

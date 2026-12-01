@@ -32,7 +32,7 @@ func TestCycleLoadedSettingReturnsModel(t *testing.T) {
 
 // TestCycleLoadedSettingNonValueRow guards the default branch of
 // cycleLoadedSetting: Left/Right on a row that has no cycleable value (Back,
-// Plugins folder, Rescan, …) used to return the *model receiver and panic
+// Rescan, …) used to return the *model receiver and panic
 // model.Update's next.(model) assertion, exactly like the handler row did.
 func TestCycleLoadedSettingNonValueRow(t *testing.T) {
 	m := initialModel()

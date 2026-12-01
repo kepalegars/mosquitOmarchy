@@ -1526,15 +1526,19 @@ apm_installed(){
   "$APM_ACTIONS" status-json >/dev/null 2>&1
 }
 
-# apm_plugins_root — the folder the audio plugin manager installs into, or
-# empty when it cannot be asked. Read through its own actions script so the
-# backup never disagrees with the manager about that path.
-apm_plugins_root(){
-  apm_installed || return 1
-  local root
-  root="$("$APM_ACTIONS" status-json 2>/dev/null | jq -r '.plugins_root // empty' 2>/dev/null)"
-  [[ -n $root ]] || return 1
-  printf '%s\n' "$root"
+# apm_plugin_dirs — every folder the audio plugin manager uses, as
+# "format<TAB>dir". Windows plugins live in the wine prefix's standard install
+# folders; native plugins live in the XDG plugin folders. There is no
+# configurable root any more.
+apm_plugin_dirs(){
+  local p="${APM_WINE_PREFIX:-$HOME/.wine-vst}/drive_c/Program Files"
+  printf 'vst\t%s\n'  "$p/Steinberg/VSTPlugins"
+  printf 'vst3\t%s\n' "$p/Common Files/VST3"
+  printf 'clap\t%s\n' "$p/Common Files/CLAP"
+  printf 'vst\t%s\n'  "$HOME/.vst"
+  printf 'vst3\t%s\n' "$HOME/.vst3"
+  printf 'clap\t%s\n' "$HOME/.clap"
+  printf 'lv2\t%s\n'  "$HOME/.lv2"
 }
 
 # apm_state_file — the manager's machine-scoped state log, the file that
@@ -1560,59 +1564,27 @@ apm_installed_plugin_count(){
   jq -r '(.plugins // {}) | length' "$f" 2>/dev/null || echo 0
 }
 
-# Root resolution for the BACKUP: the manager first, then the historical
-# auto-detection (explicit override, $HOME/Music/Audio Plugins, legacy
-# $HOME/VST) so a machine without the manager still backs up its plugins.
-# This used to be resolved at SOURCE time, which meant every single invocation
-# of this file paid for it — including the read-only queries the TUI runs to
-# draw Setup and Uninstall. That was two full `status-json` calls (each of which
-# spawns its own jq) plus a `find` over the plugin tree, on EVERY command, to
-# answer a question only the BACKUP path ever asks.
-#
-# It is now resolved on first use and memoised. A query like `setup` or
-# `uninstall-tree` never touches it and no longer pays for it; the backup still
-# gets exactly the same answer, computed the first time it is actually needed.
-_MQ_VST_RESOLVED=""
-mq_vst_src_base(){
-  [[ -n $_MQ_VST_RESOLVED ]] && { printf '%s\n' "$_MQ_VST_RESOLVED"; return 0; }
-  local root="${AUDIOSTACK_VST_ROOT:-}"
-  [[ -n $root ]] || root="$(apm_plugins_root || true)"
-  if [[ -z $root ]]; then
-    if find "$HOME/Music/Audio Plugins" -mindepth 2 \( -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' \) 2>/dev/null | grep -q .; then
-      root="$HOME/Music/Audio Plugins"
-    else
-      root="$HOME/VST"
-    fi
-  fi
-  _MQ_VST_RESOLVED="$root"
-  printf '%s\n' "$root"
-}
-mq_vst_root_from_apm(){
-  local root; root="$(mq_vst_src_base)"
-  [[ -n $root ]] && apm_installed && { printf '1\n'; return 0; }
-  printf '\n'
-}
-
-# Keep the two names working for the ~19 call sites that read them, by
-# resolving them through the cache. VST_DIRS / has_vst_sources are likewise
-# filled on first use via mq_vst_dirs_ready.
-VST_SRC_BASE="${AUDIOSTACK_VST_ROOT:-}"
-VST_ROOT_FROM_APM=""
+# Plugin folders for the BACKUP: the manager's standard folders, resolved
+# lazily so the read-only Setup/Uninstall queries never pay for a directory
+# walk. VST_SRC_BASE is $HOME because the archive stores each folder relative
+# to it (".wine-vst/drive_c/...", ".vst3", ...) and a restore extracts straight
+# back into $HOME, where every host already looks.
+VST_SRC_BASE="$HOME"
 VST_DIRS=()
+VST_FORMATS=()
 has_vst_sources=0
 mq_vst_init(){
-  [[ -n $_MQ_VST_RESOLVED ]] && return 0
-  local root; root="$(mq_vst_src_base)"
-  VST_SRC_BASE="$root"
-  VST_ROOT_FROM_APM="$(mq_vst_root_from_apm)"
-  # One folder per format: native and bridged plug-ins share the manager's
-  # lowercase vst/vst3/clap folders. Legacy uppercase names from old archives
-  # are still backed up if present.
+  [[ -n ${_MQ_VST_READY:-} ]] && return 0
+  _MQ_VST_READY=1
+  VST_SRC_BASE="$HOME"
   VST_DIRS=()
-  local sub
-  for sub in vst vst3 clap lv2 VST2 VST3 CLAP; do
-    [[ -d "$root/$sub" ]] && VST_DIRS+=("$root/$sub")
-  done
+  VST_FORMATS=()
+  local fmt d
+  while IFS=$'\t' read -r fmt d; do
+    [[ -n $d && -d $d ]] || continue
+    VST_DIRS+=("$d")
+    VST_FORMATS+=("$fmt")
+  done < <(apm_plugin_dirs)
   has_vst_sources=$(( ${#VST_DIRS[@]} > 0 && 1 ))
 }
 
@@ -1957,16 +1929,20 @@ plugins_tree_bytes_mb(){
 # inventory-only backup stay actionable and a restore notice root mismatches.
 backup_plugins_inventory(){
   mq_vst_init
-  local tmp="$1" sub
+  local tmp="$1" d fmt i
   : > "$tmp/plugins/manifest.txt"
-  for sub in "${VST_DIRS[@]}"; do
-    find "$sub" -type f -printf '%s\t%T@\t%p\n' 2>/dev/null >> "$tmp/plugins/manifest.txt" || true
+  # Paths are written relative to their format folder ("vst3/Vendor/X.vst3")
+  # so the inventory parser is layout-independent; a restore only needs the
+  # archive, not these paths.
+  for i in "${!VST_DIRS[@]}"; do
+    d="${VST_DIRS[$i]}"; fmt="${VST_FORMATS[$i]}"
+    find "$d" -type f -printf "%s\t%T@\t$fmt/%P\n" 2>/dev/null >> "$tmp/plugins/manifest.txt" || true
   done
   local total_files total_bytes
   total_files=$(wc -l < "$tmp/plugins/manifest.txt" 2>/dev/null || echo 0)
   total_bytes=$(awk '{s+=$1} END{printf "%.0f", s/1048576}' "$tmp/plugins/manifest.txt" 2>/dev/null || echo 0)
   { echo "# mosquitOmarchy plugin inventory"
-    echo "# plugin folder at backup time: $VST_SRC_BASE"
+    echo "# plugin layout: home"
     echo "# source of truth: audio plugin manager (mosquito-audio-plugin-manager-actions status-json)"
     echo "# plugins in the manager's log: $(apm_installed_plugin_count)"
     echo "# files: $total_files (~${total_bytes} MB)"
@@ -1995,17 +1971,18 @@ backup_plugins_inventory(){
 # parent still land the folder under its original name.
 backup_plugins_archive(){
   mq_vst_init
-  local tmp="$1" sub
-  local parent relbase
-  parent="$(dirname "$VST_SRC_BASE")"
-  relbase="$(basename "$VST_SRC_BASE")"
+  local tmp="$1" d
+  local -a tar_targets=()
+  for d in "${VST_DIRS[@]}"; do
+    case "$d" in
+      "$HOME"/*) tar_targets+=("${d#"$HOME"/}") ;;
+      *) warn "plugin folder outside $HOME, not archived: $d" ;;
+    esac
+  done
+  ((${#tar_targets[@]})) || return 0
   local mb; mb="$(plugins_tree_bytes_mb)"
   (( mb > 500 )) && warn "Size: ~${mb} MB — archiving…"
-  local -a tar_targets=()
-  for sub in "${VST_DIRS[@]}"; do
-    tar_targets+=("$relbase/${sub#"$VST_SRC_BASE/"}")
-  done
-  ( cd "$parent" && tar czf "$tmp/plugins/plugins.tar.gz" --ignore-failed-read "${tar_targets[@]}" 2>/dev/null )
+  ( cd "$HOME" && tar czf "$tmp/plugins/plugins.tar.gz" --ignore-failed-read "${tar_targets[@]}" 2>/dev/null )
   if [[ -f "$tmp/plugins/plugins.tar.gz" ]]; then
     ok "plugins/plugins.tar.gz ($(du -h "$tmp/plugins/plugins.tar.gz" | cut -f1)) — plugin folders archived"
   else
@@ -2031,6 +2008,27 @@ restore_plugins(){
   [[ -f "$arc" ]] || arc="$tmp/plugins/plugins-vst.tar.gz"
   [[ -f "$arc" ]] || return 1
 
+  # New archives store every plugin folder relative to $HOME, so they land in
+  # the standard paths without any lookup or migration.
+  local layout=""
+  if [[ -f "$tmp/plugins/manifest.txt" ]]; then
+    layout="$(sed -n 's/^# plugin layout: //p' "$tmp/plugins/manifest.txt" | head -1)"
+  fi
+  if [[ $layout == home ]]; then
+    if ! tar xzf "$arc" -C "$HOME" 2>/dev/null; then
+      err "Extraction of the plugin archive failed."
+      return 1
+    fi
+    ok "Plugin folders restored into $HOME (standard plugin paths)."
+    if apm_installed; then
+      "$APM_ACTIONS" yabridge-ensure >/dev/null 2>&1 || true
+    fi
+    if command -v yabridgectl >/dev/null; then
+      yabridgectl sync >/dev/null 2>&1 && ok "yabridgectl sync done" || warn "yabridgectl sync still to run"
+    fi
+    return 0
+  fi
+
   # The folder the archive was taken from, read from the manifest header.
   local archived_root=""
   if [[ -f "$tmp/plugins/manifest.txt" ]]; then
@@ -2045,7 +2043,9 @@ restore_plugins(){
   local archived_name
   archived_name="$(basename "${archived_root:-$HOME}")"
 
-  local current_root; current_root="$(apm_plugins_root || true)"
+  # Legacy archives only: there is no configurable plugin root any more, so a
+  # pre-refactor archive is restored to the folder it was taken from.
+  local current_root=""
 
   # Extract to a scratch dir first. The archive is rooted at the folder's own
   # name, so extracting straight into a DIFFERENT parent would recreate the
@@ -2620,8 +2620,8 @@ do_backup(){
   #   3. The manager's log must list at least one installed plugin. With an
   #      empty log there is nothing to archive, and an empty tar in every
   #      backup is worse than no tar.
-  # When it is offered, the folder is the manager's own plugins root, and a
-  # restore puts it back where the manager points NOW (see do_restore).
+  # When it is offered, the standard plugin folders are archived (relative to
+  # $HOME) and a restore extracts them straight back into place.
   local mode="${VST_MODE:-ask}"
   local want_plugins=0
   local apm_count; apm_count="$(apm_installed_plugin_count)"
@@ -2657,11 +2657,11 @@ do_backup(){
       local _files _bytes
       _files="$(plugins_tree_file_count)"
       _bytes="$(plugins_tree_bytes_mb)"
-      if ask "Back up the plugin folders too? ($VST_SRC_BASE — $_files files, ~${_bytes} MB, $apm_count plugin(s) in the manager's log)" n; then
+      if ask "Back up the plugin folders too? ($_files files, ~${_bytes} MB across the standard plugin folders, $apm_count plugin(s) in the manager's log)" n; then
         want_plugins=1
       fi
     else
-      warn "Plugin folders: the manager points at $VST_SRC_BASE but it holds no per-format subfolder — skipping."
+      warn "Plugin folders: no standard plugin folder holds any files — skipping."
     fi
   fi
 
@@ -2671,7 +2671,7 @@ do_backup(){
     backup_plugins_inventory "$tmp"
     backup_plugins_archive "$tmp"
   elif (( want_plugins == 1 )); then
-    warn "Plugin folders: nothing to archive under $VST_SRC_BASE."
+    warn "Plugin folders: nothing to archive."
   fi
 
   # --- 3. RESTORE.md (embedded help: manual OR via ./mosquitomarchy-setup.sh --restore) ---
@@ -2732,22 +2732,19 @@ EOF
 
 ## 4. Plugin folders (full archive)
 
-The archive is rooted at the parent of the plugin folder, so extracting it into
-the folder's parent restores the whole layout.
+The archive stores each plugin folder relative to your home directory, so
+extracting it there puts every plugin back in the standard system location.
 
-    tar xzf plugins/plugins.tar.gz -C "$(dirname "$(mosquito-audio-plugin-manager-actions status-json | jq -r .plugins_root)")"
+    tar xzf plugins/plugins.tar.gz -C "$HOME"
     yabridgectl sync
 
-> Preferred: \`./mosquitomarchy-setup.sh --restore\` does this for you and asks
-> the audio plugin manager where its folder is NOW, so a folder moved in the
-> manager's Settings after the backup still lands somewhere the manager reads.
-> The folder at backup time was: $VST_SRC_BASE
+> Preferred: \`./mosquitomarchy-setup.sh --restore\` does this for you.
 >
 > The DAW config files (REAPER reaper-vstplugins*.ini) are in
 > config-backup.tar.gz. Open the DAW and rerun the plugin scan.
 
 The backup also contains the APM vendor/name/format list. Restore writes it as a
-Markdown file in the current APM plugin folder and opens it in Omawrite at the end.
+Markdown file in the APM config folder and opens it in Omawrite at the end.
 EOF
   elif [[ -f "$tmp/plugins/manifest.txt" ]]; then
     mq_vst_init
@@ -2756,8 +2753,8 @@ EOF
 ## 4. Plugin folders (inventory only)
 
 The plugin names, vendors and installed formats are in
-plugins/installed-list.tsv. Restore writes them as Markdown into the current
-APM plugin folder and opens the file in Omawrite at the end. This is an inventory
+plugins/installed-list.tsv. Restore writes them as Markdown into the APM config
+folder and opens the file in Omawrite at the end. This is an inventory
 only: plugin binaries are not in this backup; reinstall them from their sources.
 EOF
   else
@@ -3018,7 +3015,7 @@ restore_vst_manifest_rows(){
     [[ $rel == "$root/"* ]] && rel="${rel#"$root/"}"
     rel="${rel%.hidden}"
     case $rel in
-      vst/*|VST2/*)  format=VST2; ext=.dll; rel="${rel#*/}" ;;
+      vst/*|VST2/*)  format=VST2; rel="${rel#*/}" ;;
       vst3/*|VST3/*) format=VST3; ext=.vst3; rel="${rel#*/}" ;;
       clap/*|CLAP/*) format=CLAP; ext=.clap; rel="${rel#*/}" ;;
       vst3-native/*) format="VST3 native"; ext=.vst3; rel="${rel#*/}" ;;
@@ -3026,15 +3023,16 @@ restore_vst_manifest_rows(){
       lv2/*)         format=LV2; ext=.lv2; rel="${rel#*/}" ;;
       *) continue ;;
     esac
-    if [[ $ext == .dll ]]; then
-      [[ $rel == *.dll ]] || continue
+    if [[ $format == VST2 ]]; then
+      # ~/.vst holds native Linux .so plugins too; both are VST2 to a host.
+      [[ $rel == *.dll || $rel == *.so ]] || continue
       lower="${rel##*/}"; lower="${lower,,}"
       case $lower in
         sonible_*.dll|*onnx*.dll|*openxr*.dll|*openal32.dll|*msvcp*.dll|*vcruntime*.dll|\
         *vc_redist*.dll|*api-ms-win-*.dll|*ucrtbase.dll|*crashpad*.dll|*libmmd.dll|\
         *mfc*.dll|*concrt*.dll|*vcomp*.dll|*firewall*.dll) continue ;;
       esac
-      plugin="${rel%.dll}"
+      plugin="${rel%.dll}"; plugin="${plugin%.so}"
     elif [[ $rel == *"$ext/"* ]]; then
       plugin="${rel%%"$ext/"*}$ext"
       plugin="${plugin%$ext}"
@@ -3087,8 +3085,9 @@ restore_vst_inventory(){
   local tmp="$1" backup="$2" manifest="$1/plugins/manifest.txt"
   [[ -f $manifest ]] || return 1
   local root archived_root backup_id dest tmpfile rows merged vendor group name formats count=0 n=2
-  root="$(apm_plugins_root || true)"
-  [[ -n $root ]] || root="$HOME/Music/Audio Plugins"
+  # The inventory is a human-readable report; it lives with the manager's
+  # config, not inside a plugin folder.
+  root="$HOME/.config/audio-plugin-manager"
   mkdir -p "$root" || return 1
   archived_root="$(sed -n 's/^# plugin folder at backup time: //p' "$manifest" | head -1)"
   backup_id="$(basename "$backup")"
@@ -3124,7 +3123,7 @@ restore_vst_inventory(){
   ' > "$merged"
   {
     printf '# Installed plugins from %s\n\n' "$(basename "$backup")"
-    printf -- '- Plugin folder: `%s`\n' "$root"
+    printf -- '- Plugin location: the standard system plugin folders\n'
     if [[ -f "$tmp/plugins/plugins.tar.gz" || -f "$tmp/plugins/plugins-vst.tar.gz" ]]; then
       printf -- '- Plugin files: included in the backup\n\n'
     else
@@ -4058,33 +4057,27 @@ un_audio(){
       && ok "bitwig.jar restored (stock)" || warn "bitwig.jar restore not done (sudo required)"
   fi
 
-  # Resolve the ACTUAL plugins root (same logic the audio stack uses — the
-  # reorg moved the default from ~/VST to ~/Music/Audio Plugins; purging
-  # only the old legacy folder would silently leave every real plugin).
-  local purge_root=""
-  if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-    purge_root="$AUDIOSTACK_VST_ROOT"
-  elif find "$HOME/Music/Audio Plugins" -mindepth 2 \( -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' \) 2>/dev/null | grep -q .; then
-    purge_root="$HOME/Music/Audio Plugins"
-  elif find "$HOME/VST" -mindepth 2 \( -iname '*.dll' -o -iname '*.vst3' -o -iname '*.clap' \) 2>/dev/null | grep -q .; then
-    purge_root="$HOME/VST"
-  elif [[ -d "$HOME/Music/Audio Plugins/vst3" ]]; then
-    purge_root="$HOME/Music/Audio Plugins"
-  else
-    purge_root="$HOME/VST"
-  fi
+  # The standard plugin folders, plus any legacy store a pre-refactor install
+  # left behind. Purging only one of them would silently leave real plugins.
+  local -a purge_dirs=()
+  local fmt d
+  while IFS=$'\t' read -r fmt d; do
+    [[ -n $d ]] && purge_dirs+=("$d")
+  done < <(apm_plugin_dirs)
+  purge_dirs+=("$HOME/Music/Audio Plugins" "$HOME/VST")
 
   if (( PURGE )); then
     mq_sudo pacman -Rns --noconfirm bitwig-studio yabridge yabridgectl wine-staging winetricks realtime-privileges lib32-glibc lib32-libxcb 2>/dev/null \
       && ok "audio packages removed" || warn "audio packages not removed (sudo required)"
-    if [[ -d "$purge_root" ]]; then
-      warn "Deleting local VST plugins (purge): rm -rf $purge_root"
-      rm -rf "$purge_root" 2>/dev/null && ok "$purge_root deleted"
-    fi
+    for d in "${purge_dirs[@]}"; do
+      [[ -e $d || -L $d ]] || continue
+      warn "Deleting local plugins (purge): rm -rf $d"
+      rm -rf "$d" 2>/dev/null && ok "$d deleted"
+    done
     rm -rf "$HOME/.config/audio-plugin-manager" "$HOME/.local/state/audio-plugin-manager" \
       && ok "Audio manager prefs/state removed (purge)"
   else
-    warn "Data kept: $purge_root (plugins) and the audio packages. Rerun with --purge to remove everything."
+    warn "Data kept: the plugin folders (${purge_dirs[*]}) and the audio packages. Rerun with --purge to remove everything."
   fi
 }
 

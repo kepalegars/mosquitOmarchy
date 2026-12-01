@@ -7107,11 +7107,11 @@ func (m model) restorePlanLines() []string {
 		case !m.restoreOpts.VST:
 			lines = append(lines, "  • VST plugins: skipped")
 		case m.restoreManifest.VSTFiles && m.restoreManifest.VSTList:
-			lines = append(lines, "  • Restore VST files and inventory list", "    Save under ~/Music/Audio Plugins; open in Omawrite at the end")
+			lines = append(lines, "  • Restore VST files and inventory list", "    Files go to the standard plugin folders; the list opens in Omawrite at the end")
 		case m.restoreManifest.VSTFiles:
 			lines = append(lines, "  • Restore VST files (this archive has no inventory list)")
 		case m.restoreManifest.VSTList:
-			lines = append(lines, "  • Restore the VST inventory only (no plugin files)", "    Save under ~/Music/Audio Plugins; open in Omawrite at the end")
+			lines = append(lines, "  • Restore the VST inventory only (no plugin files)", "    Saved in the APM config folder; opens in Omawrite at the end")
 		}
 	}
 	if m.restoreManifest.Reaper {
