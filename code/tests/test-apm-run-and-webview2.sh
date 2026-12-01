@@ -11,8 +11,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/cfg" XDG_CACHE_HOME="$TMP/cache"
-export AUDIOSTACK_VST_ROOT="$TMP/plugins" VST_STATE_DIR="$TMP/state"
-mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$AUDIOSTACK_VST_ROOT/vst3" "$VST_STATE_DIR"
+export VST_STATE_DIR="$TMP/state"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$VST_STATE_DIR"
 
 # shellcheck source=/dev/null
 source "$ROOT/code/modules/mosquito/audio-stack/apm/lib-audio-plugin-manager-core.sh"
@@ -27,7 +27,7 @@ printf '#!/bin/sh\ntouch /tmp/makeself-MUST-NOT-RUN\n# fixture\nskip="5"\neval $
 tar -czf - -C "$payload" . >> "$TMP/p.run"
 
 install_native_plugin_from_file "$TMP/p.run" > /dev/null
-[[ -d "$AUDIOSTACK_VST_ROOT/vst3/PitchNet.vst3" ]] || { echo "fail: .run plugin not installed" >&2; exit 1; }
+[[ -d "$HOME/.vst3/PitchNet.vst3" ]] || { echo "fail: .run plugin not installed" >&2; exit 1; }
 grep -q 'native/PitchNet' "$STATE_FILE" || { echo "fail: .run plugin not tracked" >&2; exit 1; }
 [[ ! -e /tmp/makeself-MUST-NOT-RUN ]] || { echo "fail: install.sh was executed" >&2; exit 1; }
 

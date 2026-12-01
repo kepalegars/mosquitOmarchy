@@ -74,20 +74,10 @@ FIXES_STATE="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager/fixes.json"
 #
 # yabridgectl turns the Windows files into Linux wrappers under
 # ~/.vst{,3}/yabridge and ~/.clap/yabridge — the same standard scan roots.
-#
-# AUDIOSTACK_VST_ROOT is a TEST-ONLY fixture: it recreates the old
-# vst/vst3/clap layout under a scratch directory and points the native scans
-# there too, so the test suite never touches the real prefix or ~/.vst3.
 APM_WINE_PREFIX="${APM_WINE_PREFIX:-$HOME/.wine-vst}"
-if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-  VST_VST2="$AUDIOSTACK_VST_ROOT/vst"
-  VST_VST3="$AUDIOSTACK_VST_ROOT/vst3"
-  VST_CLAP="$AUDIOSTACK_VST_ROOT/clap"
-else
-  VST_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
-  VST_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
-  VST_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
-fi
+VST_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
+VST_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
+VST_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_SLUG="vst-standalone"
@@ -618,11 +608,6 @@ scan_prefixes() {
   for p in "$HOME"/.wine*; do
     [[ -d "$p/drive_c" ]] && printf '%s\n' "$p"
   done
-  if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-    for p in "${AUDIOSTACK_VST_ROOT:-}"/*.wine*; do
-      [[ -d "$p/drive_c" ]] && printf '%s\n' "$p"
-    done
-  fi
 }
 
 WINE_PREFIXES=()
@@ -1090,42 +1075,6 @@ recommended_prefix_for_plugins() {
 # appeared.  Reading the PE export table is decisive instead of a guess.  If
 # objdump is unavailable we answer "assume plugin" so a missing tool can never
 # hide a real plugin; it just reverts to the old behaviour.
-# is_redistributable_runtime <basename> — true for a C/C++ runtime DLL.
-#
-# These are shared by everything on the machine and are resolved by Windows
-# itself; copying one into a plugin folder changes nothing and clutters the
-# list. A suite's own companion module (Meter Tap, a vendor's shared engine) is
-# NOT one of these: the plugin looks for it next to itself.
-# link_suite_support used to mirror every Cores/Presets directory found in
-# the prefix into the plugin's vendor folder by PREFIX-relative path. That put
-# them at <vendor>/drive_c/ProgramData/... — a path no plugin reads — and it
-# did it for every vendor in the prefix, so Plugin Alliance received Arturia's
-# Presets. Vendor support data stays in the prefix that owns it — the plugin is
-# bridged from there, so it resolves its own paths; this only removes what the
-# old cross-prefix mirror left behind.
-#
-# The signature is exact on purpose: a drive_c tree holding nothing but
-# symlinks into a wine prefix. Anything else may be a real bundle.
-apm_clean_stray_suite_links() {
-  local root d l t links foreign n=0
-  for root in "$VST_VST2" "$VST_VST3" "$VST_CLAP"; do
-    [[ -d $root ]] || continue
-    while IFS= read -r -d '' d; do
-      links=0 foreign=0
-      while IFS= read -r -d '' l; do
-        links=$((links + 1))
-        t="$(readlink -f "$l" 2>/dev/null || true)"
-        case "$t" in "$HOME"/.wine*/*) ;; *) foreign=1 ;; esac
-      done < <(find "$d" -type l -print0 2>/dev/null)
-      ((links)) || continue
-      ((foreign)) && continue
-      [[ -z $(find "$d" -type f -print -quit 2>/dev/null) ]] || continue
-      rm -rf -- "$d" && { ok "stray support link removed: $(plugin_rel "$d")"; n=$((n + 1)); }
-    done < <(find "$root" -mindepth 2 -maxdepth 2 -type d -name drive_c -print0 2>/dev/null)
-  done
-  return 0
-}
-
 # Windows Explorer metadata, not plugin data: an installer (or a Wine Explorer
 # visit) leaves desktop.ini + PlugIn.ico in the vendor folder. They do nothing
 # for a DAW and show up as clutter in the plugin store.
@@ -1138,24 +1087,15 @@ apm_clean_shared_leftovers() {
     done < <(find "$root" -mindepth 2 -maxdepth 2 -type f \
       \( -iname 'desktop.ini' -o -iname 'PlugIn.ico' \) -print0 2>/dev/null)
   done
-  apm_clean_stray_suite_links
   return 0
 }
 
-# The legacy ~/VST root is no longer the default: an empty skeleton there
-# (vst/, vst3/, clap/ with no plugin files) is what older runs created. Remove
-# it so nothing keeps pointing at a folder the user does not want. A legacy root
-# that still holds real plugins is left alone.
-apm_clean_empty_legacy_vst_root() {
-  local root="${1:-$HOME/VST}"
-  [[ -d $root ]] || return 0
-  if find "$root" -mindepth 1 \( -type f -o -type l \) -print -quit 2>/dev/null | grep -q .; then
-    return 0
-  fi
-  find "$root" -depth -type d -empty -delete 2>/dev/null || true
-  return 0
-}
-
+# is_redistributable_runtime <basename> — true for a C/C++ runtime DLL.
+#
+# These are shared by everything on the machine and are resolved by Windows
+# itself; copying one into a plugin folder changes nothing and clutters the
+# list. A suite's own companion module (Meter Tap, a vendor's shared engine) is
+# NOT one of these: the plugin looks for it next to itself.
 is_redistributable_runtime(){
   case "${1,,}" in
     mfc*|msvcr*.dll|msvcp*.dll|vcruntime*.dll|ucrtbase.dll|msvcp*.dll|api-ms-win-*|    concrt*.dll|d3dcompiler_*.dll|dxil.dll|directx*.dll|*.ocx|comdlg32.dll|    gdi*.dll|ole*.dll|comctl*.dll|msvcp*.dll) return 0 ;;
@@ -3191,8 +3131,6 @@ post_install() {
   if [[ $defer_sync != defer-sync && $defer_sync != 1 ]]; then
     purge_aax
     apm_clean_shared_leftovers
-    apm_clean_empty_legacy_vst_root
-    apm_fix_native_daw_paths
     apm_fix_xln_vst3_path
     if ! yabridge_ensure force; then
       # Not fatal to the install (the plugin files are in place), but fatal to
@@ -4071,13 +4009,6 @@ NATIVE_VST3_DIRS_USER=("$HOME/.vst3")
 NATIVE_VST3_DIRS_SYSTEM=("/usr/lib/vst3" "/usr/local/lib/vst3")
 NATIVE_VST2_DIRS_USER=("$HOME/.vst")
 NATIVE_VST2_DIRS_SYSTEM=("/usr/lib/vst" "/usr/local/lib/vst")
-if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-  # Test fixture: one scratch root with the old per-format layout.
-  NATIVE_LV2_DIRS_USER=("$AUDIOSTACK_VST_ROOT/lv2")
-  NATIVE_CLAP_DIRS_USER=("$VST_CLAP")
-  NATIVE_VST3_DIRS_USER=("$VST_VST3")
-  NATIVE_VST2_DIRS_USER=("$VST_VST2")
-fi
 
 # An LV2 bundle folder is only counted as a plugin (not a spec/extension
 # bundle like atom.lv2, core.lv2, … which ship with the lv2 package itself
@@ -4591,111 +4522,6 @@ reconcile_tick_to_add() {
   done
 }
 
-# ── Native DAW path repair ───────────────────────────────────────────────────
-# apm_fix_native_daw_paths — keep a native DAW pointed at what it can load.
-#
-# An older version of the first-run wizard added the shared WINDOWS plugin
-# folders (<root>/vst, /vst3, /clap) to REAPER's vstpath. A native REAPER
-# cannot load a Windows PE .vst3, so every one it finds there is cached as a
-# failed scan — and REAPER keys that cache by BASENAME, so the failure hides
-# the working yabridge bundle of the same name. That is the Kilohearts case:
-# 35 kHs*.vst3 failures in reaper-vstplugins64.ini while every chainloader in
-# ~/.vst3/yabridge was valid. The earlier correction only stopped ADDING those
-# paths; the entries already written stayed. Remove them, and drop the
-# failure-only cache lines so the chainloaders are scanned again.
-apm_fix_native_daw_paths(){
-  # Same location the wizard writes, so both agree even when XDG_CONFIG_HOME
-  # is set to something else.
-  local ini="$HOME/.config/REAPER/reaper.ini"
-  [[ -f $ini ]] || return 0
-  command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$ini" "$HOME" >/dev/null 2>&1 <<'PY' || true
-import os
-import re
-import shutil
-import sys
-
-ini, home = sys.argv[1], sys.argv[2]
-# The legacy "~/Music/Audio Plugins" store this manager used to own. Its
-# folders (and any wine prefix's drive_c path) hold Windows binaries a native
-# REAPER cannot load, so they must never be in a scan path.
-legacy = os.path.join(home, "Music", "Audio Plugins")
-defaults = {
-    "vstpath": [os.path.join(home, ".vst"), os.path.join(home, ".vst3"),
-                 "/usr/lib/vst", "/usr/lib/vst3",
-                 "/usr/local/lib/vst", "/usr/local/lib/vst3"],
-    "vst3path": [os.path.join(home, ".vst3"),
-                  "/usr/lib/vst3", "/usr/local/lib/vst3"],
-    "clap_path_linux-x86_64": [os.path.join(home, ".clap"),
-                                "/usr/lib/clap", "/usr/local/lib/clap"],
-    "lv2path_linux": [os.path.join(home, ".lv2"),
-                       "/usr/lib/lv2", "/usr/local/lib/lv2"],
-}
-
-
-def norm(p):
-    p = p.strip().strip('"').rstrip("\\/")
-    return os.path.normpath(os.path.expanduser(p)) if p else ""
-
-
-def is_windows_root(p):
-    # The whole legacy store (vst/vst3/clap/lv2/... ) is obsolete, and a wine
-    # prefix's Common Files path is just as unloadable by a native host.
-    legacy_n = os.path.normpath(legacy)
-    return p == legacy_n or p.startswith(legacy_n + os.sep) or "/drive_c/" in p
-
-
-src = ini + ".mosquito.bak"
-
-with open(ini, encoding="utf-8") as f:
-    lines = f.read().splitlines()
-
-out = []
-changed = False
-for line in lines:
-    key, sep, raw = line.partition("=")
-    if not sep or key not in defaults:
-        out.append(line)
-        continue
-    # REAPER Linux separates paths with ";" (older code split only on ","/"|",
-    # which treated the whole list as one entry and never removed anything).
-    keep = []
-    for part in re.split(r"[;|,]", raw):
-        p = norm(part)
-        if not p or is_windows_root(p) or p in keep:
-            continue
-        keep.append(p)
-    for d in defaults[key]:
-        if d not in keep:
-            keep.append(d)
-    new = key + "=" + ";".join(keep)
-    changed = changed or new != line
-    out.append(new)
-
-# The cache purge below must run even when `reaper.ini` is already clean: an
-# earlier run that fixed the paths left the failure-only cache lines behind,
-# and those still shadow the chainloaders.
-if changed:
-    # Keep the state the user actually had before this repair.
-    shutil.copy2(ini, src)
-    with open(ini, "w", encoding="utf-8") as f:
-        f.write("\n".join(out) + "\n")
-
-# A cached failure has only a hash after "=", no plugin name/unique-id fields.
-# Remove those so the next start retries the (now correct) chainloader.
-for cache in ("reaper-vstplugins64.ini", "reaper-vstplugins.ini"):
-    c = os.path.join(os.path.dirname(ini), cache)
-    if not os.path.exists(c):
-        continue
-    with open(c, encoding="utf-8") as f:
-        cached = f.read().splitlines()
-    kept = [l for l in cached if not re.match(r"^[^=]+\.(vst3|so|clap)=[0-9A-Fa-f]+$", l)]
-    if len(kept) != len(cached):
-        with open(c, "w", encoding="utf-8") as f:
-            f.write("\n".join(kept) + "\n")
-PY
-}
-
 # apm_fix_xln_vst3_path — let XLN's plugins find their VST3 install again.
 #
 # The XLN installer stores the VST3 folder it was given in
@@ -4754,11 +4580,6 @@ PY
 # (`cleanup` command) uses `cleanup | tail -1` to get exactly it.
 cleanup() {
   local -a kept=() registered=() desktops=() deduped=()
-
-  # A native DAW must never be pointed at the shared Windows plugin folders:
-  # see apm_fix_native_daw_paths. Idempotent, and also repairs the cache
-  # entries that shadow the chainloaders. Runs on demand and after installs.
-  apm_fix_native_daw_paths
 
   # 1. Missing: in the log, at least one tracked file, all absent on disk.
   local -a missing=()
@@ -4951,10 +4772,6 @@ load_prefs() {
     DEFAULT_PREFIX=""
     save_prefs
   fi
-  # Drop the empty skeleton the old store/root layout left behind (vst/, vst3/,
-  # clap/ with no plugin files). A folder that still holds real plugins stays.
-  apm_clean_empty_legacy_vst_root
-  apm_clean_empty_legacy_vst_root "$HOME/Music/Audio Plugins"
   # NOTE: deliberately NO apply_plugin_handler here. Loading prefs (every
   # status/list/launch invocation) must never touch ~/.config/hypr/hyprland.lua
   # — doing so rewrote the Omarchy config and triggered a hyprctl reload on

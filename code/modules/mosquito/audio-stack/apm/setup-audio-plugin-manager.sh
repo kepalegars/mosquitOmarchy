@@ -183,62 +183,8 @@ else
 fi
 deploy_one "mosquito-audio-plugin-manager"
 
-# Remove the previous wrapper (superseded by the manager).
-rm -f "$BIN_DIR/vst-install"
-ok "removed superseded wrapper: $BIN_DIR/vst-install"
-# Remove the old pre-rename binaries/interfaces (superseded by the
-# mosquito-* names) — a machine that ran an older setup keeps them otherwise.
-rm -f "$BIN_DIR/vst-manager" "$BIN_DIR/vst-manager-native" "$BIN_DIR/vst-manager-tui"
-ok "removed superseded pre-rename binaries: vst-manager{, -native, -tui}"
-
 # -----------------------------------------------------------------------------
-# 1b. Stale native-mode cleanup (Roadmap 3.9): the old native script, its
-# interface mode file, and last switch's log are from the removed
-# two-interface era — clean up any instance of them on disk so nothing
-# still references the deleted modes. (The TUI is the only interface now;
-# there is no preference to ask for or switch.)
-# -----------------------------------------------------------------------------
-if [[ -f "$BIN_DIR/mosquito-vst-manager-native" ]]; then
-  rm -f "$BIN_DIR/mosquito-vst-manager-native"
-  ok "Stale native-interface script removed ($BIN_DIR/mosquito-vst-manager-native)"
-fi
-if [[ -f "$HOME/.config/vst-manager/interface" ]]; then
-  rm -f "$HOME/.config/vst-manager/interface"
-  ok "Stale interface mode file removed (~/.config/vst-manager/interface)"
-fi
-rm -f "$HOME/.config/vst-manager/interface-switch.log"
-
-# -----------------------------------------------------------------------------
-# 1b'. Rename migration: "VST Manager" -> "mosquito Audio Plugin Manager".
-# Copies the still-live file-picker preference forward (never just resets
-# it) before removing every pre-rename artifact — binaries, .desktop, icon,
-# Hyprland marker block. Idempotent: safe to re-run once already migrated.
-# -----------------------------------------------------------------------------
-NEW_FILE_PICKER_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/audio-plugin-manager/file-picker"
-if [[ -f "$HOME/.config/vst-manager/file-picker" && ! -f "$NEW_FILE_PICKER_FILE" ]]; then
-  mkdir -p "$(dirname "$NEW_FILE_PICKER_FILE")"
-  cp "$HOME/.config/vst-manager/file-picker" "$NEW_FILE_PICKER_FILE"
-  ok "File picker preference migrated to $NEW_FILE_PICKER_FILE"
-fi
-# vst-state.json is git-ignored, so a `git pull` on an already-installed
-# machine leaves the OLD filename sitting next to this script even after
-# the code itself updates to expect the new one -- migrate it in place
-# rather than silently starting a fresh (empty) install history.
-if [[ -f "$SCRIPT_DIR/vst-state.json" && ! -f "$SCRIPT_DIR/audio-plugin-manager-state.json" ]]; then
-  mv "$SCRIPT_DIR/vst-state.json" "$SCRIPT_DIR/audio-plugin-manager-state.json"
-  ok "Machine-scoped state log migrated to $SCRIPT_DIR/audio-plugin-manager-state.json"
-fi
-rmdir "$HOME/.config/vst-manager" 2>/dev/null || true
-rm -f "$BIN_DIR/lib-vst-manager-core.sh" "$BIN_DIR/mosquito-vst-manager" \
-      "$BIN_DIR/mosquito-vst-manager-actions" "$BIN_DIR/mosquito-vst-manager-tui" \
-      "$BIN_DIR/vst-install.new"
-rm -f "$APPS_DIR/mosquito-vst-manager.desktop" \
-      "$HOME/.local/share/icons/hicolor/256x256/apps/mosquito-vst-manager.png"
-sed -i '/-- >>> mosquito-vst-manager-tui-setup >>>/,/-- <<< mosquito-vst-manager-tui-setup <<</d' "$HOME/.config/hypr/hyprland.lua" 2>/dev/null || true
-ok "Pre-rename \"VST Manager\" artifacts cleaned up (binaries, .desktop, icon, Hyprland block)"
-
-# -----------------------------------------------------------------------------
-# 1c. mosquito.audio-plugin-manager Omarchy overlay — APM-owned, always re-copied over
+# 1b. mosquito.audio-plugin-manager Omarchy overlay — APM-owned, always re-copied over
 # whatever's deployed. The source lives inside this module, so an update or an
 # uninstall of any other mosquitOmarchy module cannot break APM's prompts.
 # -----------------------------------------------------------------------------
@@ -256,7 +202,7 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 1c'. Custom icon (monochrome jigsaw piece, style of the sibling Move
+# 1b'. Custom icon (monochrome jigsaw piece, style of the sibling Move
 # Manager's) for the desktop entry — copied into the hicolor theme when
 # missing or stale, referenced by name (Icon=mosquito-audio-plugin-manager) from the
 # menu entry below so the launcher shows it.
@@ -276,7 +222,7 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 1d. Hyprland float rule for the TUI window. Without this,
+# 1c. Hyprland float rule for the TUI window. Without this,
 # mosquito-audio-plugin-manager-tui's window tiles like any other window instead of
 # floating — Omarchy's own floating-window whitelist
 # (default/hypr/apps/system.lua) matches specific known app-ids

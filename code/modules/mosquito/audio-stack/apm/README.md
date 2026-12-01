@@ -238,14 +238,13 @@ or a subclass, which is what excludes the spec bundles that ship with the `lv2` 
 
 ## Where DAWs must look
 
-Nothing per-DAW is required: the wizard only repairs old configs and confirms the standard
-folders.
+Nothing per-DAW is required, and the manager never edits a DAW's config.
 
 | DAW | Configuration |
 |---|---|
-| **REAPER** | `vstpath=~/.vst;~/.vst3;/usr/lib/vst;/usr/lib/vst3;/usr/local/lib/vst;/usr/local/lib/vst3`, plus the standard CLAP and LV2 paths. The wizard writes/repairs these in `~/.config/REAPER/reaper.ini`. |
+| **REAPER** | nothing — REAPER scans `~/.vst`, `~/.vst3`, `/usr/lib/vst{,3}`, `/usr/local/lib/vst{,3}`, `~/.clap`, `~/.lv2` by default. The REAPER module ships its own `reaper.ini` with those paths. |
 | **Ableton Live (Linux)** | nothing — native Live scans `~/.vst3` recursively and finds the yabridge wrappers there. VST2 is not supported by that build. |
-| **Bitwig Studio** | nothing to change on a fresh install; if you ever ticked a custom folder, point it at `~/.vst`, `~/.vst3`, `~/.clap` instead. |
+| **Bitwig Studio** | nothing — Bitwig scans the same standard folders by default. |
 
 Those paths hold both native plugins and the **yabridge chainloaders** `yabridgectl` writes, so
 a native Linux host loads Windows plugins through them with no extra setup.
@@ -255,13 +254,11 @@ a native Linux host loads Windows plugins through them with no extra setup.
 On a machine with no preferences yet, a short wizard runs first:
 
 1. **Confirmation** — explains that plugins live in the standard system folders and offers
-   *Configure* (prepare yabridge and repair already-installed DAW configs) or *Skip*.
+   *Configure* (prepare yabridge) or *Skip*.
 2. **yabridge** — the fixed runtime is built (meson/ninja installed if absent), the prefix's
    plugin folders are registered with `yabridgectl`, and the chainloaders are synced into
    `~/.vst*` and `~/.clap`. A failure is named with its log path instead of leaving the first
    install silently unbridged.
-3. **DAW paths** — repairs configs that still point at the old custom store or wine folders.
-   Whatever cannot be done externally is named on screen rather than failing quietly.
 
 ## The plugin list
 

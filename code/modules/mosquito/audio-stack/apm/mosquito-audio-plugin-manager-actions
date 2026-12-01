@@ -111,11 +111,11 @@ case "$cmd" in
     ;;
 
   wizard-finish)
-    # First-launch wizard's single step: flag the wizard as done and point every
-    # ALREADY-INSTALLED DAW at the standard plugin folders. There is nothing to
-    # choose: Windows plugins live in the wine prefix's normal VST dirs (bridged
-    # into ~/.vst*, ~/.clap by yabridge) and native plugins live in ~/.vst,
-    # ~/.vst3, ~/.clap, ~/.lv2 — the paths every Linux host scans by default.
+    # First-launch wizard: flag itself as done and prepare the yabridge bridge.
+    # DAW configs are never touched: Windows plugins live in the wine prefix's
+    # normal VST dirs (bridged into ~/.vst*, ~/.clap by yabridge) and native
+    # plugins live in ~/.vst, ~/.vst3, ~/.clap, ~/.lv2 — the paths every Linux
+    # host scans by default.
     WIZARD_DONE=1
     save_prefs
     # Windows plugins reach a Linux DAW only through yabridge. Build the fixed
@@ -136,37 +136,9 @@ case "$cmd" in
     else
       printf '·  yabridge — yabridgectl is missing; Windows plugins cannot be bridged\n'
     fi
-    found=0
-    # ── REAPER ────────────────────────────────────────────────────────────
-    reaper_ini="$HOME/.config/REAPER/reaper.ini"
-    if command -v reaper >/dev/null 2>&1 || [[ -f $reaper_ini ]]; then
-      found=1
-      mkdir -p "$(dirname "$reaper_ini")" "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap"
-      [[ -f $reaper_ini ]] || : > "$reaper_ini"
-      # Keeps the standard scan paths and drops any Windows plugin folder an
-      # older wizard wrote (a native REAPER cannot load them).
-      apm_fix_native_daw_paths
-      printf '✓  REAPER — reaper.ini scans the standard plugin folders (%s, %s, %s, %s)\n' "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap" "$HOME/.lv2"
-    else
-      printf '·  REAPER — not installed, nothing to configure\n'
-    fi
-    # ── Ableton Live (Windows build on a wine prefix) ─────────────────────
-    if [[ -d "$HOME/.wine-ableton/drive_c" ]]; then
-      found=1
-      printf '✓  Ableton Live — reads the VST folders inside its own wine prefix, no path setup needed\n'
-    else
-      printf '·  Ableton Live — not installed, nothing to configure\n'
-    fi
-    # ── Bitwig Studio ─────────────────────────────────────────────────────
-    if command -v bitwig-studio >/dev/null 2>&1 || [[ -d "$HOME/.config/Bitwig" ]]; then
-      found=1
-      printf '✓  Bitwig Studio — scans ~/.vst, ~/.vst3, ~/.clap and ~/.lv2 by default\n'
-    else
-      printf '·  Bitwig Studio — not installed, nothing to configure\n'
-    fi
-    if (( ! found )); then
-      printf 'Finished — with your DAWs installed, they would have been configured automatically.\n'
-    fi
+    # ── DAWs ──────────────────────────────────────────────────────────────
+    printf '✓  every DAW scans the standard folders (%s, %s, %s, %s) — nothing to configure\n' \
+      "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap" "$HOME/.lv2"
     printf 'Finished — plugins use the standard system folders.\n'
     ;;
 

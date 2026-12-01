@@ -310,7 +310,7 @@ func (m model) View() string {
 		body = m.runner.View()
 		bar = barLine(m.runner.ShortcutsHint())
 	case scrWizardDaw:
-		title = screenTitle("First launch — configuring yabridge and your DAWs", m.contentSizeW())
+		title = screenTitle("First launch — preparing yabridge", m.contentSizeW())
 		body = m.runner.View()
 		bar = barLine(m.runner.ShortcutsHint())
 	}

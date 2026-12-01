@@ -71,19 +71,10 @@ pkg_has(){ pacman -Q "$1" &>/dev/null; }
 # same ones a Windows DAW running in that prefix scans. yabridge auto-detects
 # the prefix from the plugin path, so Windows plugins run in their real prefix
 # and find their vendor data. Nothing is linked into a shared folder.
-#
-# AUDIOSTACK_VST_ROOT is a TEST-ONLY override that recreates the legacy
-# vst/vst3/clap layout under a scratch directory.
 APM_WINE_PREFIX="${APM_WINE_PREFIX:-$HOME/.wine-vst}"
-if [[ -n "${AUDIOSTACK_VST_ROOT:-}" ]]; then
-  VST_SRC_VST2="$AUDIOSTACK_VST_ROOT/vst"
-  VST_SRC_VST3="$AUDIOSTACK_VST_ROOT/vst3"
-  VST_SRC_CLAP="$AUDIOSTACK_VST_ROOT/clap"
-else
-  VST_SRC_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
-  VST_SRC_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
-  VST_SRC_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
-fi
+VST_SRC_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
+VST_SRC_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
+VST_SRC_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
 
 detect_summary(){
   hr; msg "Detected state"
@@ -152,19 +143,6 @@ step_vstdirs(){
     local d
     for d in "$VST_SRC_VST2" "$VST_SRC_VST3" "$VST_SRC_CLAP"; do
       yabridgectl list 2>/dev/null | grep -qx "$d" || run yabridgectl add "$d"
-    done
-    # Drop stale registrations: the legacy ~/VST/{VST2,VST3,CLAP} uppercase
-    # folders (empty on this machine) must not stay registered — yabridgectl
-    # sync would scan empty dirs and produce ZERO chainloaders, which is why
-    # bridged Windows VSTs never showed up in native Linux DAWs even though
-    # everything else looked wired correctly.
-    local stale
-    for stale in "$HOME/VST/VST2" "$HOME/VST/VST3" "$HOME/VST/CLAP" \
-                 "$HOME/VST/vst" "$HOME/VST/vst3" "$HOME/VST/clap"; do
-      if yabridgectl list 2>/dev/null | grep -qx "$stale"; then
-        run yabridgectl rm "$stale" || true
-        ok "yabridgectl: removed stale registration $stale"
-      fi
     done
     ok "Directories registered in yabridgectl (wine prefix auto-detected per plugin)"
     warn "'yabridgectl set --path' is broken in the Arch package (clap bug): useless, <auto> is enough."

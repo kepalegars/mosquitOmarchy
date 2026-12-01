@@ -255,13 +255,13 @@ func (m *model) enterCmd() tea.Cmd {
 
 // startWizardFinish pushes the wizard's reporting screen and launches the
 // backend's single wizard-finish runner, which marks the wizard done, prepares
-// yabridge, and streams a per-DAW line for the user to read. There is no folder
+// yabridge, and prints the standard folders it uses. There is no folder
 // to pass: plugins live in the standard system paths.
 func (m *model) startWizardFinish() tea.Cmd {
 	m.push(scrWizardDaw)
 	m.runner = tuikit.NewRunner().SetSize(m.contentSize())
 	var cmd tea.Cmd
-	m.runner, cmd = m.runner.Start("First launch — configuring yabridge and your DAWs",
+	m.runner, cmd = m.runner.Start("First launch — preparing yabridge",
 		actionsBin(), "wizard-finish")
 	return cmd
 }
