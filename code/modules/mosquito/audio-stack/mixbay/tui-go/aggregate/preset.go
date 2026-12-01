@@ -27,9 +27,12 @@ type Member struct {
 	Card     string   `json:"card,omitempty"`
 	Device   string   `json:"device,omitempty"`
 	Channels []string `json:"channels,omitempty"`
-	Drift    bool     `json:"drift"`
-	Quality  int      `json:"quality,omitempty"`
-	Latency  int      `json:"latency,omitempty"`
+	// Label is the short block name shown by the UI (1/2, 3/4, Loopback). It
+	// is cosmetic only: matching and rendering never read it.
+	Label   string `json:"label,omitempty"`
+	Drift   bool   `json:"drift"`
+	Quality int    `json:"quality,omitempty"`
+	Latency int    `json:"latency,omitempty"`
 }
 
 // Preset is the whole recipe for one aggregate: an output sink, optionally an

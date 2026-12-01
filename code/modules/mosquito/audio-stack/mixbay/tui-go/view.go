@@ -385,7 +385,7 @@ func (m model) legendLine(w int) string {
 		}
 		hint = "j/k row · h/←/→ column · tab toggle · c clear · s " + split + " · enter/l name & save or Back · esc/h/q back"
 	case scrAggregateDetail:
-		hint = "j/k row · enter/l activate · a activate/deactivate · esc/h/q back"
+		hint = "j/k row · esc/h/q back"
 	case scrFoundation:
 		hint = "enter/l install/remove · d default · r refresh · esc/h/q back"
 		if _, ok := m.selectedSplitCard(); ok {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -123,10 +124,21 @@ func TestAggregateDetailPageShowsOnlyItsBlocks(t *testing.T) {
 	if strings.Contains(view, "Not in the recipe") {
 		t.Fatalf("detail page leaked a node from outside the recipe:\n%s", view)
 	}
-	// Enter on the page is the second Enter: it asks for activation.
+	// The page is read-only: Enter on a block does nothing, but the cursor
+	// can sit on Back and Enter leaves from there.
 	next, _ := m.aggregateDetailKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
-	if next.(model).top() != scrConfirm {
-		t.Fatalf("enter on the detail page must confirm, got %v", next.(model).top())
+	if next.(model).top() != scrAggregateDetail {
+		t.Fatalf("enter on a block must stay on the page, got %v", next.(model).top())
+	}
+	for i := 0; i < m.aggregateRows()+1; i++ {
+		next, _ = next.(model).aggregateDetailKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	}
+	if !next.(model).onBack() {
+		t.Fatal("the cursor must be able to reach Back")
+	}
+	next, _ = next.(model).aggregateDetailKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
+	if next.(model).top() != scrAggregate {
+		t.Fatalf("enter on Back must leave the page, got %v", next.(model).top())
 	}
 }
 
@@ -693,4 +705,71 @@ func TestAggregateLinksEmptyStateIsIndented(t *testing.T) {
 		}
 	}
 	t.Fatal("no link empty-state row")
+}
+
+func blockLabelsOf(t *testing.T, m model, side int) []string {
+	t.Helper()
+	var got []string
+	for _, c := range m.pickCards() {
+		entries := c.inputs
+		if side == 1 {
+			entries = c.outputs
+		}
+		for _, e := range entries {
+			got = append(got, e.label)
+		}
+	}
+	sort.Strings(got)
+	return got
+}
+
+func TestAggregateBlocksGetShortNames(t *testing.T) {
+	m := initialModel()
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "alsa_output.usb-Audient_EVO8-00.pro-output-0", Class: "Audio/Sink", Nick: "EVO8", CardName: "EVO8", Card: "4"},
+		{Name: "alsa_input.usb-Audient_EVO8-00.pro-input-0", Class: "Audio/Source", Nick: "EVO8", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_output_3_4", Class: "Audio/Sink", Nick: "EVO 8 3+4", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_loopback_output", Class: "Audio/Sink", Nick: "EVO 8 Loopback", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_mic_1_2", Class: "Audio/Source", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_mic_3_4", Class: "Audio/Source", Nick: "EVO 8 Mic 3+4", CardName: "EVO8", Card: "4"},
+		{Name: "evo8_loopback_capture", Class: "Audio/Source", Nick: "EVO 8 Loopback In", CardName: "EVO8", Card: "4"},
+	}}
+	m.aggregate.split = true
+	if got := blockLabelsOf(t, m, 0); strings.Join(got, "|") != "1/2|3/4|Loopback" {
+		t.Fatalf("input blocks = %q", got)
+	}
+	if got := blockLabelsOf(t, m, 1); strings.Join(got, "|") != "1/2|3/4|Loopback" {
+		t.Fatalf("output blocks = %q", got)
+	}
+	// The raw Pro node duplicates the split's 1/2 path: it must not be
+	// offered while the split exists.
+	view := m.aggregatePickView(120, 30)
+	if strings.Contains(view, "Pro 1/2") || strings.Contains(view, "EVO8") {
+		t.Fatalf("raw Pro node still offered next to the split:\n%s", view)
+	}
+}
+
+func TestAggregateDetailUsesSavedBlockLabels(t *testing.T) {
+	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
+	m := initialModel()
+	m.nav = []screen{scrDevices, scrAggregate}
+	m.aggregate.presets = []aggregate.Preset{{
+		Name: "Studio pair",
+		Outputs: []aggregate.Member{
+			{Node: "evo8_main_output", Class: "Audio/Sink", Label: "1/2"},
+			{Node: "evo8_gone", Class: "Audio/Sink", Label: "3/4"},
+		},
+	}}
+	m.aggregate.graph = patchbay.Graph{Nodes: []patchbay.Node{
+		{Name: "evo8_main_output", Class: "Audio/Sink", Nick: "EVO 8", CardName: "EVO8", Card: "4"},
+	}}
+	m.openAggregateDetail("Studio pair")
+	view := stripANSI(m.aggregatePickView(120, 30))
+	if !strings.Contains(view, "1/2") || !strings.Contains(view, "3/4") {
+		t.Fatalf("saved labels missing from the detail page:\n%s", view)
+	}
+	if strings.Contains(view, "evo8_gone") {
+		t.Fatalf("offline member fell back to its raw node name:\n%s", view)
+	}
 }

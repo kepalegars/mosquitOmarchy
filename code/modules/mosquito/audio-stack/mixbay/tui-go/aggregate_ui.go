@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -47,6 +48,9 @@ type aggregateDetail struct {
 	row     int
 	column  int
 	offline map[string]bool
+	// labels freezes the block names saved with the recipe, so a member that
+	// is offline or connected under a different nick reads the same either way.
+	labels map[string]string
 }
 
 type aggregateLoadedMsg struct {
@@ -93,10 +97,25 @@ func aggregateSaveCmd(name, display string, outputs, inputs []string) tea.Cmd {
 		if err != nil {
 			return aggregateActionMsg{what: "save", err: err}
 		}
+		stampMemberLabels(g, p.Outputs)
+		stampMemberLabels(g, p.Inputs)
 		if err := aggregate.Save(p, false); err != nil {
 			return aggregateActionMsg{what: "save", err: err}
 		}
 		return aggregateActionMsg{what: "save"}
+	}
+}
+
+// stampMemberLabels freezes the block names the picker showed, so the recipe
+// page keeps them even when a member is disconnected.
+func stampMemberLabels(g patchbay.Graph, members []aggregate.Member) {
+	for i := range members {
+		for _, n := range g.Nodes {
+			if n.Name == members[i].Node {
+				members[i].Label = blockLabel(n)
+				break
+			}
+		}
 	}
 }
 
@@ -159,6 +178,45 @@ func isSuperwhisper(n patchbay.Node) bool {
 	}
 	return false
 }
+
+// isRawProNode reports the raw ALSA Pro Audio endpoint of a card. The split
+// loops (evo8_main_output, evo8_mic_1_2, …) carry the same channels through
+// the foundation, so the raw node is an implementation detail once they exist.
+func isRawProNode(n patchbay.Node) bool {
+	return strings.Contains(n.Name, ".pro-output-") || strings.Contains(n.Name, ".pro-input-")
+}
+
+// blockLabel names one selectable block without the card's long PipeWire
+// description. Split loops become "1/2", "3/4" or "Loopback"; a raw Pro node,
+// which is the same channels, is marked "Pro". The label comes from the NODE
+// NAME only, so an offline member (no live node, hence no nick) reads exactly
+// like an online one.
+func blockLabel(n patchbay.Node) string {
+	name := strings.ToLower(n.Name)
+	if isRawProNode(n) {
+		return "Pro 1/2"
+	}
+	switch {
+	case strings.HasSuffix(name, "main_output"):
+		return "1/2"
+	case strings.HasSuffix(name, "output_3_4"), strings.HasSuffix(name, "mic_3_4"):
+		return "3/4"
+	case strings.HasSuffix(name, "mic_1_2"):
+		return "1/2"
+	case strings.HasSuffix(name, "loopback_output"), strings.HasSuffix(name, "loopback_capture"):
+		return "Loopback"
+	}
+	// Any other card's split pair: foo_3_4, foo.3_4.
+	if m := pairSuffix.FindStringSubmatch(name); m != nil {
+		return m[1] + "/" + m[2]
+	}
+	if strings.Contains(name, "loopback") {
+		return "Loopback"
+	}
+	return panelLabel(n)
+}
+
+var pairSuffix = regexp.MustCompile(`[._](\d+)[._](\d+)$`)
 
 // aggregatePresetOnline mirrors the audio foundation's online/offline column:
 // every member must still be in the live graph, otherwise activation cannot
@@ -253,8 +311,23 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 func (m model) aggregatePickLists() ([]string, []string, map[string]patchbay.Node) {
 	var outputs, inputs []string
 	nodes := map[string]patchbay.Node{}
+	// A split loop is the aggregate's real block for that pair; the raw Pro
+	// node would add a second, silently overlapping 1/2 path. Hide it while
+	// creating a recipe, but keep it on the detail page: an old recipe may
+	// genuinely contain it, and the page must show what will be activated.
+	splitCards := map[string]bool{}
+	if m.aggregate.detail == nil {
+		for _, n := range m.aggregate.graph.Nodes {
+			if strings.HasSuffix(n.Name, "_main_output") || strings.HasSuffix(n.Name, "_mic_1_2") {
+				splitCards[aggregateGroupKey(n)] = true
+			}
+		}
+	}
 	for _, n := range m.aggregate.graph.Nodes {
 		if strings.HasPrefix(n.Name, "agg_") || strings.Contains(n.Name, ":monitor") || isSuperwhisper(n) {
+			continue
+		}
+		if splitCards[aggregateGroupKey(n)] && isRawProNode(n) {
 			continue
 		}
 		if n.Class != "Audio/Sink" && n.Class != "Audio/Source" {
@@ -415,15 +488,23 @@ type pickCard struct {
 func (m model) pickCards() []pickCard {
 	groups := m.aggregateGroups()
 	_, _, nodes := m.aggregatePickLists()
+	labelOf := func(name string) string {
+		if m.aggregate.detail != nil {
+			if l := m.aggregate.detail.labels[name]; l != "" {
+				return l
+			}
+		}
+		return blockLabel(nodes[name])
+	}
 	var cards []pickCard
 	for _, g := range groups {
 		c := pickCard{key: g.key, label: g.label}
 		if m.aggregate.split {
 			for _, name := range g.inputs {
-				c.inputs = append(c.inputs, pickEntry{key: name, label: panelLabel(nodes[name])})
+				c.inputs = append(c.inputs, pickEntry{key: name, label: labelOf(name)})
 			}
 			for _, name := range g.outputs {
-				c.outputs = append(c.outputs, pickEntry{key: name, label: panelLabel(nodes[name])})
+				c.outputs = append(c.outputs, pickEntry{key: name, label: labelOf(name)})
 			}
 		} else {
 			if len(g.inputs) > 0 {
@@ -433,6 +514,14 @@ func (m model) pickCards() []pickCard {
 				c.outputs = append(c.outputs, pickEntry{key: "card:" + g.key + ":out", label: g.label})
 			}
 		}
+		// Both sides follow the same block order (1/2, 3/4, Loopback), so a
+		// given row is the same pair on the two sides even when PipeWire's
+		// nicknames sort differently.
+		byLabel := func(entries []pickEntry) {
+			sort.SliceStable(entries, func(i, j int) bool { return entries[i].label < entries[j].label })
+		}
+		byLabel(c.inputs)
+		byLabel(c.outputs)
 		if len(c.inputs)+len(c.outputs) > 0 {
 			cards = append(cards, c)
 		}
@@ -1257,8 +1346,8 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// confirmAggregateToggle is shared by the list (a/l) and the read-only detail
-// page (enter). Both paths carry the same restart warning and Live Mode fence.
+// confirmAggregateToggle is shared by the list's a and Enter paths. Both carry
+// the same restart warning and Live Mode fence.
 func (m model) confirmAggregateToggle(name string) (tea.Model, tea.Cmd) {
 	if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
 		m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
@@ -1306,6 +1395,7 @@ func (m *model) openAggregateDetail(name string) {
 		row:     m.aggregate.row,
 		column:  m.aggregate.column,
 		offline: map[string]bool{},
+		labels:  map[string]string{},
 	}
 	live := map[string]patchbay.Node{}
 	for _, n := range m.aggregate.graph.Nodes {
@@ -1314,6 +1404,9 @@ func (m *model) openAggregateDetail(name string) {
 	var nodes []patchbay.Node
 	add := func(members []aggregate.Member) {
 		for _, mem := range members {
+			if mem.Label != "" {
+				m.aggregate.detail.labels[mem.Node] = mem.Label
+			}
 			n, ok := live[mem.Node]
 			if !ok {
 				n = patchbay.Node{Name: mem.Node, Class: mem.Class, Profile: mem.Profile, Card: mem.Card, Device: mem.Device}
@@ -1362,21 +1455,13 @@ func (m model) aggregateDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		m.aggregateMove(-1)
 		return m, nil
-	case "enter", "l", "a":
+	case "enter":
+		// This page is read-only: Enter only leaves it from the Back row.
 		if m.onBack() {
 			m.closeAggregateDetail()
 			m.pop()
-			return m, nil
 		}
-		if m.aggregate.detail != nil {
-			// Enter/l activate only. Deactivation stays on `a` so a stray
-			// Enter on a loaded recipe cannot tear the graph down.
-			if k != "a" && m.aggregate.info.Active == m.aggregate.detail.name {
-				m.toast, _ = m.toast.SetWarn("Already active — press a to deactivate")
-				return m, nil
-			}
-			return m.confirmAggregateToggle(m.aggregate.detail.name)
-		}
+		return m, nil
 	}
 	return m, nil
 }

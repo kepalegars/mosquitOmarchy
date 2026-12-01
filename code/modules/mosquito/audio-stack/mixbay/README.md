@@ -708,8 +708,14 @@ horloge globale n'est forcée, aucun daemon audio n'est ajouté.
   droite**. `enter` sur une recette ouvre une page en lecture seule, même
   grille que la création mais limitée aux blocs de cette recette et à leurs
   liens ; un bloc dont l'interface est déconnectée est grisé, ainsi que sa
-  ligne. Un second `enter` (ou `l`) n'active que ; la désactivation reste sur
-  `a`. `l` n'est pas mappé sur `deactivate` dans le menu.
+  ligne. Cette page ne modifie rien : `enter` n'agit que sur **Back** pour
+  sortir, et ni `enter` ni `a` n'y activent/désactivent. L'activation et la
+  désactivation restent dans la liste (`a`).
+  Les blocs portent des noms courts et stables (`1/2`, `3/4`, `Loopback`)
+  dérivés du nom de nœud, donc identiques en ligne et hors ligne. Le nœud Pro
+  brut d'une carte est masqué à la création dès que ses boucles split existent
+  (elles portent les mêmes canaux) ; une recette plus ancienne qui le contient
+  encore l'affiche comme `Pro 1/2`.
 - `Settings → Aggregate devices` (après **Interface watcher**) contient une
   seule option, calquée sur **Audio interface output volume controls** :
   **Aggregate output volume controls: free / hardware & UI exclusive**. Elle ne
