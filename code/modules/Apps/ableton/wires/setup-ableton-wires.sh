@@ -146,11 +146,11 @@ prepare_assets(){
     manifest_set runtime "$rt"
   fi
 
-  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 4 ]]; then
+  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 6 ]]; then
     rm -rf "$CACHE/installer"
     mkdir -p "$CACHE/installer"
     ( cd "$CACHE/installer" && bash "$run" --target "$CACHE/installer" --noexec ) >/dev/null
-    manifest_set patch_rev 4
+    manifest_set patch_rev 6
   fi
   # Local overrides only: let the plug installer accept --installer/--runtime.
   # The runtime archive's own root directory names the runtime, so passing
@@ -265,6 +265,42 @@ if marker8 not in s:
         s = s.replace(needle8, inject8, 1)
     else:
         sys.stderr.write("warn: could not add the native wine-close prompt (upstream changed)\n")
+# An orphaned wineserver whose prefix was deleted cannot answer `wineserver -k`:
+# its socket lived inside the prefix. Fall back to TERM on the observed server.
+marker9 = "# mosquitomarchy: stop orphaned Wine processes"
+if marker9 not in s:
+    needle9 = ('                if ! env WINEPREFIX="$prefix" timeout 30 "$server" -k; then\n'
+               '                    wires_wine_process_unchanged "$process" && return 1\n'
+               '                fi\n'
+               '                if [ -x "$server" ]; then env WINEPREFIX="$prefix" timeout 30 "$server" -w || return 1; fi\n')
+    inject9 = ('                ' + marker9 + '\n'
+               '                if ! env WINEPREFIX="$prefix" timeout 30 "$server" -k; then\n'
+               '                    if wires_wine_process_unchanged "$process"; then\n'
+               '                        kill -TERM -- "${process##*/}" || return 1\n'
+               '                    fi\n'
+               '                fi\n'
+               '                if [ -x "$server" ] && [ -d "$prefix" ]; then env WINEPREFIX="$prefix" timeout 30 "$server" -w || return 1; fi\n')
+    if needle9 in s:
+        s = s.replace(needle9, inject9, 1)
+    else:
+        sys.stderr.write("warn: could not add the orphaned-wine fallback (upstream changed)\n")
+# Some Wine clients ignore TERM (ntsync wait); force them after a grace period.
+marker10 = "# mosquitomarchy: force stubborn Wine processes"
+if marker10 not in s:
+    needle10 = ('    for ((attempt=0; attempt<300; attempt++)); do\n'
+                '        wires_wine_process_unchanged "$1" || return 0\n'
+                '        sleep 0.1 || return 1\n'
+                '    done\n')
+    inject10 = ('    ' + marker10 + '\n'
+                '    for ((attempt=0; attempt<300; attempt++)); do\n'
+                '        wires_wine_process_unchanged "$1" || return 0\n'
+                '        [ "$attempt" -ne 100 ] || kill -KILL -- "${1##*/}" 2>/dev/null || true\n'
+                '        sleep 0.1 || return 1\n'
+                '    done\n')
+    if needle10 in s:
+        s = s.replace(needle10, inject10, 1)
+    else:
+        sys.stderr.write("warn: could not add the Wine KILL fallback (upstream changed)\n")
 open(p, "w", encoding="utf-8").write(s)
 PY
 
@@ -350,6 +386,13 @@ do_uninstall(){
   rm -f -- "$data"/icons/hicolor/*/apps/wires-ableton-live-12-"$WORK"-* \
           "$data"/mime/packages/wires-ableton-live-12-"$WORK"-* \
           "$bin"/wires-ableton-live-12-"$WORK"
+  # Stop Wine processes while the prefix still exists: a later install cannot
+  # `wineserver -k` an orphan whose prefix directory was already deleted.
+  local ws
+  for ws in "$WIRES_ROOT"/.runtimes/*/bin/wineserver; do
+    [[ -x $ws ]] || continue
+    env WINEPREFIX="$w/environment" timeout 30 "$ws" -k >/dev/null 2>&1 || true
+  done
   rm -rf -- "$w"
   command -v update-desktop-database >/dev/null && update-desktop-database "$apps" >/dev/null 2>&1 || true
   command -v update-mime-database >/dev/null && update-mime-database "$data/mime" >/dev/null 2>&1 || true
