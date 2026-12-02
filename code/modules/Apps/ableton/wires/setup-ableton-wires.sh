@@ -306,6 +306,8 @@ do_install(){
   do_links
   # The R2R patch is never part of an install: it is an explicit opt-in via
   # the P shortcut on the Setup row, which runs patch-ableton-wires.sh.
+  # TUI runs this module directly, so no dispatcher clears the stale state.
+  rm -rf -- "${XDG_CACHE_HOME:-$HOME/.cache}/mosquitomarchy/query-cache" 2>/dev/null || true
   ok "Wires installation finished"
 }
 
@@ -332,6 +334,8 @@ do_uninstall(){
   command -v update-desktop-database >/dev/null && update-desktop-database "$apps" >/dev/null 2>&1 || true
   command -v update-mime-database >/dev/null && update-mime-database "$data/mime" >/dev/null 2>&1 || true
   (( PURGE )) && rm -rf -- "$CACHE"
+  # TUI runs this module directly, so no dispatcher clears the stale state.
+  rm -rf -- "${XDG_CACHE_HOME:-$HOME/.cache}/mosquitomarchy/query-cache" 2>/dev/null || true
   ok "Wires Ableton removed"
 }
 
