@@ -2968,18 +2968,19 @@ func planHasAbleton(plan []string) bool {
 // installStage is one special app install that must run after everything else:
 // prompt, install, next. The Ableton stages are always the last ones.
 type installStage struct {
-	kind string // "davinci" | "guitarpro" | "ableton-wires-wl" | "ableton-native"
+	kind string // "davinci" | "guitarpro" | "ableton-wires-wl" | "ableton-wires-x11" | "ableton-native"
 	plan []string
 }
 
 func splitInstallStages(plan []string) (first []string, stages []installStage) {
 	special := map[string]string{
-		"davinci":          "davinci",
-		"davinci-resolve":  "davinci",
-		"guitarpro":        "guitarpro",
-		"ableton":          "ableton-wires-wl",
-		"ableton-wires-wl": "ableton-wires-wl",
-		"ableton-native":   "ableton-native",
+		"davinci":           "davinci",
+		"davinci-resolve":   "davinci",
+		"guitarpro":         "guitarpro",
+		"ableton":           "ableton-wires-wl",
+		"ableton-wires-wl":  "ableton-wires-wl",
+		"ableton-wires-x11": "ableton-wires-x11",
+		"ableton-native":    "ableton-native",
 	}
 	byKind := map[string][]string{}
 	for _, group := range plan {
@@ -3000,7 +3001,7 @@ func splitInstallStages(plan []string) (first []string, stages []installStage) {
 			first = append(first, folder+"\t"+strings.Join(keep, "\t"))
 		}
 	}
-	for _, kind := range []string{"davinci", "guitarpro", "ableton-wires-wl", "ableton-native"} {
+	for _, kind := range []string{"davinci", "guitarpro", "ableton-wires-wl", "ableton-wires-x11", "ableton-native"} {
 		if len(byKind[kind]) > 0 {
 			stages = append(stages, installStage{kind: kind, plan: byKind[kind]})
 		}
@@ -3030,7 +3031,7 @@ func (m model) runNextInstallStage() (model, tea.Cmd) {
 	case "davinci":
 		m.pendingAction = "apply"
 		return m.startWorking("Installing DaVinci Resolve", workingArgs("apply", stage.plan)...)
-	case "ableton-wires-wl", "ableton-native":
+	case "ableton-wires-wl", "ableton-wires-x11", "ableton-native":
 		return m.startAbletonInstall(stage.kind, stage.plan)
 	case "tweaks":
 		m.pendingAction = "quick-tweaks"
