@@ -147,7 +147,7 @@ The project's own layer: the manager itself, and the desktop-hardware modules.
 | `mosquitomarchy-update` | The update watchdog (scripts repo first, then Omarchy) | [README](code/main%20tui/update/README.md) |
 | `brightness` | Omarchy default brightness plus 0% screen-off and a 1% hold ramp | [notes](code/modules/Plugins/brightness/display-fixes.md) |
 | `touchpad` | Touchpad acceleration, sensitivity, scroll factor, and optional kinetic scrolling | [notes](code/modules/Plugins/touchpad/touchpad.md) |
-| `mx-master` | MX Master thumb button → `SUPER`, smartshift off, scroll direction | [notes](code/modules/Plugins/mx-master/mx-master.md) |
+| `mx-master` | MX Master DPI + ratchet scroll (no `SUPER` remap — avoids stuck Windows key) | [notes](code/modules/Plugins/mx-master/mx-master.md) |
 | `reboot-into-windows` | System menu entry: find the UEFI Windows Boot Manager, 15 s yes/no countdown, arm BootNext for the next boot only, reboot | [README](code/modules/Plugins/reboot-into-windows/README.md) |
 
 Folder layout and the module that was removed live in the

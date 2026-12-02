@@ -1,12 +1,15 @@
-# MX Master — thumb gesture button → SUPER (logiops) — v0.0.2 (MEGA BETA)
+# MX Master — DPI/scroll via logiops (no SUPER remap) — v0.0.3 (MEGA BETA)
 
-> ⚠️ **v0.0.2 — MEGA BETA.** The wheel/logiops handling still needs a lot of
+> ⚠️ **v0.0.3 — MEGA BETA.** The wheel/logiops handling still needs a lot of
 > adjustment (ratchet vs hi-res, Wine scroll, per-device factors, horizontal
 > thumbwheel). Treat it as experimental and re-run the script after updates.
 
-Maps the big gesture button under the thumb of a **Logitech MX Master** (any
-model: Master, 2S, 3, 3S, For Mac) to the **SUPER (Meta)** key, **momentarily**:
-while the button is held, SUPER is held too.
+Configures the DPI and ratchet wheel of a **Logitech MX Master** (any model:
+Master, 2S, 3, 3S, For Mac). The thumb gesture button is deliberately **not**
+mapped to SUPER: logiops has an unfixed "sticky key after gesture" bug
+([PixlOne/logiops#172](https://github.com/PixlOne/logiops/issues/172)) that
+leaves the modifier logically held and freezes the desktop. Use the keyboard's
+own Windows/Super key instead.
 
 Works over USB receiver **or** Bluetooth — it uses logiops (HID++) and does not
 need the Logitech Options Plus app (Windows/macOS only).
@@ -22,10 +25,10 @@ fix automatically (`-y`).
 - **logiops** (`logid`, AUR package `logiops`) reads `/etc/logid.cfg` and
   applies the device block whose `name` matches the connected device's HID++
   name. Every known MX Master model name is configured, so whatever model you
-  plug in, its thumb button is remapped.
-- `cid 0xc3` is the gesture button; the `Keypress` action makes it momentary
-  (press = `KEY_LEFTMETA` down, release = up).
-- No other button is touched. The wheel is pinned to ratchet + low-resolution
+  plug in gets its DPI and ratchet settings.
+- No button is remapped. In particular the gesture button (`cid 0xc3`) no
+  longer sends `KEY_LEFTMETA`: that mapping triggered logiops#172 (stuck Super).
+- The wheel is pinned to ratchet + low-resolution
   mode (see **Wheel** below) because free-spin/hi-res is what makes Wine, X11
   apps and Hyprland emit irregular, delayed scroll events.
 
@@ -44,8 +47,6 @@ Overrides (environment variables):
 
 | Variable         | Default          | Meaning                          |
 |------------------|------------------|----------------------------------|
-| `MX_MASTER_BUTTON` | `0xc3`         | CID of the button to remap       |
-| `MX_MASTER_KEY`    | `KEY_LEFTMETA` | key sent (SUPER)                 |
 | `MX_MASTER_NAME`   | (auto)          | exact logid device name          |
 | `MX_MASTER_SCROLL_FACTOR` | (inherit `input:scroll_factor`) | per-device wheel factor; keep it an integer for Wine |
 
@@ -87,8 +88,8 @@ click bursts. Keep the global factor an integer if you rely on Wine.
 
 ## Mouse pointer block (combinable with the touchpad module)
 
-Besides the gesture button, applying this module also writes a per-device
-pointer block for the MX Master itself in `~/.config/hypr/mx-master.lua`
+Applying this module also writes a per-device pointer block for the MX Master
+itself in `~/.config/hypr/mx-master.lua`
 (`accel_profile = "flat"`, `sensitivity = -0.05` — a very slight trim below the
 stock value), registered via its own marked
 `require("hypr.mx-master")` block in `hyprland.lua`. Settings are RESERVED to

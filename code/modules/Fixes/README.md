@@ -32,7 +32,7 @@ in `--status` and under **Setup → Plugins**.
 | Module | Script | Doc |
 |---|---|---|
 | `brightness` | `code/modules/Plugins/brightness/optimized-brightness.sh` | Omarchy default brightness plus 0% screen-off and a 1% hold ramp. Deploys a `brightness-0` helper. [notes](../Plugins/brightness/display-fixes.md) |
-| `mx-master` | `code/modules/Plugins/mx-master/mx-master.sh` | Thumb button → `SUPER` via logiops, plus a mouse-only pointer block. [notes](../Plugins/mx-master/mx-master.md) |
+| `mx-master` | `code/modules/Plugins/mx-master/mx-master.sh` | MX Master DPI + ratchet scroll via logiops (no `SUPER` remap), plus a mouse-only pointer block. [notes](../Plugins/mx-master/mx-master.md) |
 | `touchpad` | `code/modules/Plugins/touchpad/touchpad.sh` | Touchpad-only `hl.device` tuning. [notes](../Plugins/touchpad/touchpad.md) |
 
 `touchpad` and `mx-master` compose: each ships its own `hl.device` block in its own file, each

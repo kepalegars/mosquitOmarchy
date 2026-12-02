@@ -1167,7 +1167,7 @@ MODULES=(
   "brightness:Display brightness — Omarchy default step, 0% = screen off, and a silent 1% ramp on held keys for smoother steps (no run-on beyond the current step)"
   "achraf67:'Achraf67' visual theme (colors, icons, wallpaper)"
   "touchpad:Touchpad (pointer acceleration, sensitivity + kinetic scrolling — external mouse is not affected)"
-  "mx-master:MX Master (any model) — thumb gesture button → SUPER (logiops daemon, system service)"
+  "mx-master:MX Master (any model) — DPI/ratchet scroll via logiops, no SUPER remap (avoids stuck Windows key)"
   "keepassxc:KeePassXC as your password manager + KeePassXC-Browser integration (Firefox/Zen and Chromium). Omarchy's keyring is left INTACT — LibreSecret apps (Chromium Safe Storage, kDrive, …) keep using gnome-keyring, so no 'KeePassXC requests access to Chromium Safe Storage' prompt and apps don't lose their login. Browser link: the native-messaging manifests are installed; finish by ticking the browsers in KeePassXC → Settings → Browser Integration and clicking Connect in the extension. On FIRST KeePassXC launch choose YOUR .kdbx: the install pins it into keepassxc.ini so every launch opens THAT database. Opt into replacing gnome-keyring with 'setup-keepassxc-integration.sh --secret-service'."
   "mosquitomarchy-update:Update watchdog"
   "superfile:SuperFile — terminal file manager (menu entry + keybind + Omarchy theme)"
@@ -4699,7 +4699,7 @@ un_mixbay(){
   fi
 }
 un_mx_master(){
-  info "Uninstalling MX Master thumb→SUPER (logiops)"
+  info "Uninstalling MX Master logiops settings (DPI/scroll, no Super remap)"
   if command -v logid >/dev/null 2>&1 && systemctl is-enabled logid >/dev/null 2>&1; then
     mq_sudo systemctl disable --now logid >/dev/null 2>&1 && ok "logid.service disabled+stopped" \
       || warn "logid.service not running/enabled."
