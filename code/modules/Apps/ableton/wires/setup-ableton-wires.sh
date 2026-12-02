@@ -146,11 +146,11 @@ prepare_assets(){
     manifest_set runtime "$rt"
   fi
 
-  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 3 ]]; then
+  if [[ ! -f $CACHE/installer/entrypoint.sh || $(manifest_get patch_rev) != 4 ]]; then
     rm -rf "$CACHE/installer"
     mkdir -p "$CACHE/installer"
     ( cd "$CACHE/installer" && bash "$run" --target "$CACHE/installer" --noexec ) >/dev/null
-    manifest_set patch_rev 3
+    manifest_set patch_rev 4
   fi
   # Local overrides only: let the plug installer accept --installer/--runtime.
   # The runtime archive's own root directory names the runtime, so passing
@@ -245,6 +245,26 @@ if marker7 not in s:
         s = s.replace(needle7, needle7 + '    ' + marker7 + '\n    return 0\n', 1)
     else:
         sys.stderr.write("warn: could not disable the Wires realtime-limits step (upstream changed)\n")
+# The Wine-close question is the last prompt that still waits on a terminal
+# during an unattended install. Ask it with gum, mosquitomarchy's own prompt.
+marker8 = "# mosquitomarchy: native wine-close prompt"
+if marker8 not in s:
+    needle8 = ('    wires_ui_select "$(wires_message core.question.close-wine)" n values labels \\\n'
+               '        "$(wires_message core.question.close-wine-help)" || return $?\n')
+    inject8 = ('    ' + marker8 + '\n'
+               '    if [ "${MOSQUITOMARCHY_NONINTERACTIVE:-0}" = 1 ]; then\n'
+               '        WIRES_UI_SELECTED=n\n'
+               '        if command -v gum >/dev/null 2>&1 && gum confirm "$(wires_message core.question.close-wine) $(wires_message core.question.close-wine-help)" --default=false </dev/tty >/dev/tty 2>&1; then\n'
+               '            WIRES_UI_SELECTED=y\n'
+               '        fi\n'
+               '    else\n'
+               '        wires_ui_select "$(wires_message core.question.close-wine)" n values labels \\\n'
+               '            "$(wires_message core.question.close-wine-help)" || return $?\n'
+               '    fi\n')
+    if needle8 in s:
+        s = s.replace(needle8, inject8, 1)
+    else:
+        sys.stderr.write("warn: could not add the native wine-close prompt (upstream changed)\n")
 open(p, "w", encoding="utf-8").write(s)
 PY
 
