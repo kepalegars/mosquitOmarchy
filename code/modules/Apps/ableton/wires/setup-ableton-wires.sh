@@ -314,6 +314,63 @@ PY
   printf '%s\n' "$installer"
 }
 
+# A plugin is not self-contained: it loads its vendor's support data from a path
+# inside its OWN prefix (Kilohearts -> ProgramData/Kilohearts/HeartCore.core_64,
+# iZotope -> Program Files/iZotope + HKLM\Software\iZotope CorePath). Live runs
+# in the Wires prefix, so that prefix needs the copy the vendor installer wrote
+# into the plugin prefix. Otherwise the plugin reports its own data missing.
+vendor_data_usable(){
+  case "$2" in
+    ProgramData/Kilohearts) [[ -f $1/HeartCore.core_64 ]] ;;
+    *iZotope) compgen -G "$1/*/Cores/*.dll" >/dev/null ;;
+    ProgramData/Arturia) compgen -G "$1/*/resources/*.xml" >/dev/null ;;
+    *) [[ -n $(ls -A "$1" 2>/dev/null | head -1) ]] ;;
+  esac
+}
+
+prefix_busy(){
+  local pid
+  for pid in $(pgrep -x wineserver 2>/dev/null); do
+    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "WINEPREFIX=$1" && return 0
+  done
+  return 1
+}
+
+link_vendor_registry(){
+  # iZotope does not look for its CorePath on disk: it reads the registry. A
+  # prefix without those keys reports "one of the files this plug-in needs
+  # cannot be found" even when Program Files/iZotope is linked.
+  local src="$HOME/.wine-vst" dst="$WIRES_ROOT/Works/$WORK/environment"
+  local srcwine=/usr/bin/wine dstwine='' helper c reg key
+  [[ -d $src/drive_c && -d $dst/drive_c ]] || return 0
+  helper="$SCRIPT_DIR/../../../../lib/wine-runtime-daw.bash"
+  if [[ -f $helper ]]; then
+    # shellcheck source=/dev/null
+    source "$helper"
+    c="$(mosquitomarchy_nspa_wine_dir)"
+    if [[ -n $c ]]; then srcwine="$c/wine"; fi
+  fi
+  for c in "$WIRES_ROOT"/.runtimes/*/bin/wine; do
+    [[ -x $c ]] && { dstwine="$c"; break; }
+  done
+  [[ -x $srcwine && -x $dstwine ]] || return 0
+  local busy=0
+  if prefix_busy "$dst"; then busy=1; fi
+  reg="$(mktemp)" || return 0
+  for key in 'HKLM\Software\iZotope' 'HKLM\Software\Arturia' 'HKCU\Software\Arturia'; do
+    WINEPREFIX="$src" "$srcwine" reg export "$key" "$reg" /y >/dev/null 2>&1 || continue
+    [[ -s $reg ]] || continue
+    # Same build as the running server: the import lands in its live registry.
+    WINEPREFIX="$dst" "$dstwine" reg import "$reg" >/dev/null 2>&1 \
+      && ok "Windows Live registry: $key" \
+      || warn "could not share $key with the Live prefix"
+  done
+  rm -f "$reg"
+  # Leave the source server alone: it may be a yabridge host serving a DAW.
+  # Never stop a server Live is using; it persists the import when it exits.
+  (( busy )) || WINEPREFIX="$dst" "${dstwine%/*}/wineserver" -k >/dev/null 2>&1 || true
+}
+
 do_links(){
   # Windows Live can only load Windows DLLs, and it looks in its OWN prefix.
   # Point that prefix's standard VST folders at the plugin prefix's folders so
@@ -322,7 +379,7 @@ do_links(){
   local src="$HOME/.wine-vst/drive_c"
   local dst="$WIRES_ROOT/Works/$WORK/environment/drive_c"
   [[ -d $dst ]] || { warn "Wires prefix not found — plugin folders left untouched."; return 0; }
-  local rel s d
+  local rel s d bak
   for rel in "Program Files/Common Files/VST3" \
              "Program Files/Common Files/CLAP" \
              "Program Files/Steinberg/VSTPlugins"; do
@@ -337,6 +394,31 @@ do_links(){
     fi
     [[ -e $d ]] || { ln -s "$s" "$d" && ok "Windows Live plugin folder: $rel -> $s"; }
   done
+  for rel in "ProgramData/Kilohearts" \
+             "ProgramData/Valhalla DSP, LLC" \
+             "ProgramData/Arturia" \
+             "Program Files/iZotope" \
+             "Program Files (x86)/iZotope" \
+             "Program Files/Arturia" \
+             "Program Files (x86)/Arturia" \
+             "Program Files/Common Files/sonible"; do
+    s="$src/$rel"
+    d="$dst/$rel"
+    [[ -d $s ]] || continue
+    [[ -L $d && "$(readlink -f "$d")" == "$(readlink -f "$s")" ]] && continue
+    if [[ -d $d && ! -L $d ]] && vendor_data_usable "$d" "$rel"; then
+      ok "Windows Live keeps its own support data: $rel"
+      continue
+    fi
+    if [[ -e $d || -L $d ]]; then
+      bak="$d.orig-$(date +%s)"
+      mv -- "$d" "$bak" || { warn "could not set aside $d"; continue; }
+      warn "incomplete support data moved to $(basename "$bak")"
+    fi
+    mkdir -p "$(dirname "$d")"
+    ln -s "$s" "$d" && ok "Windows Live support data: $rel -> $s"
+  done
+  link_vendor_registry
 }
 
 rename_shortcut(){
