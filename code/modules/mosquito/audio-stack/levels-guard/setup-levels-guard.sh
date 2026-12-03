@@ -2,10 +2,12 @@
 # =============================================================================
 # mosquitOmarchy - Levels Guard (install / status / uninstall)
 # =============================================================================
-# Owns the two native control surfaces that must not touch a Mixbay-managed
+# Owns the native control surfaces that must not touch a Mixbay-managed
 # interface's USB hardware volume while Mixbay controls it:
 #   1. the cloned Omarchy audio panel (mosquito.levels-guard);
-#   2. the media-key block in Hyprland bindings.
+#   2. the media-key block in Hyprland bindings;
+#   3. the default-output pin, so a newly plugged interface cannot steal the
+#      output on its own (WirePlumber only protects an explicit default).
 #
 # The Mixbay TUI only writes ~/.config/mosquitomixbay/ui.json
 # (`allow_native_volume`); this script never rewrites an explicit preference.
@@ -35,6 +37,9 @@ SHELL_JSON="$HOME/.config/omarchy/shell.json"
 HYPR_BINDINGS="$HOME/.config/hypr/bindings.lua"
 HELPER_SRC="$SCRIPT_DIR/levels-guard"
 HELPER_BIN="$BIN_DIR/levels-guard"
+OUTPUT_PIN_SRC="$SCRIPT_DIR/levels-guard-output-pin"
+OUTPUT_PIN_BIN="$BIN_DIR/levels-guard-output-pin"
+OUTPUT_PIN_UNIT="$HOME/.config/systemd/user/levels-guard-output-pin.service"
 OLD_HELPER_BIN="$BIN_DIR/mixbay-native-volume"
 PATCH="$SCRIPT_DIR/levels-guard-plugin/patch.py"
 # shellcheck source=../../../../lib/bar-widget.bash
@@ -150,6 +155,9 @@ guard_status(){
   fi
   grep -qF -- '-- >>> levels-guard >>>' "$HYPR_BINDINGS" 2>/dev/null \
     || miss="${miss:+$miss, }media-key block"
+  [[ -x $OUTPUT_PIN_BIN ]] || miss="${miss:+$miss, }default-output pin"
+  systemctl --user is-active --quiet levels-guard-output-pin.service 2>/dev/null \
+    || miss="${miss:+$miss, }default-output pin service"
   if [[ -n $miss ]]; then
     if [[ ! -d $PLUGIN_DIR && ! -x $HELPER_BIN ]]; then echo missing
     else echo "partial:missing ${miss# }"; fi
@@ -231,6 +239,44 @@ o.bind("XF86AudioMicMute", "Mute microphone", "$HELPER_BIN input", { locked = tr
 -- <<< levels-guard <<<
 EOF
   hyprctl reload >/dev/null 2>&1 || true
+}
+
+# install_output_pin: WirePlumber only refuses to re-rank an explicit default.
+# Mirroring the effective output into default.configured makes the current
+# output stick, so plugging an interface cannot take it over.
+install_output_pin(){
+  command -v systemctl >/dev/null 2>&1 \
+    || { warn "systemctl missing — default-output pin not installed"; return 1; }
+  [[ -f $OUTPUT_PIN_SRC ]] \
+    || { warn "default-output pin helper missing: $OUTPUT_PIN_SRC"; return 1; }
+  mkdir -p "$BIN_DIR" "$(dirname "$OUTPUT_PIN_UNIT")"
+  cp "$OUTPUT_PIN_SRC" "$OUTPUT_PIN_BIN"
+  chmod +x "$OUTPUT_PIN_BIN"
+  bash -n "$OUTPUT_PIN_BIN" || { warn "invalid default-output pin helper"; return 1; }
+  cat >"$OUTPUT_PIN_UNIT" <<EOF
+[Unit]
+Description=Levels Guard default output pin
+After=pipewire.service wireplumber.service
+[Service]
+Type=simple
+ExecStart=$OUTPUT_PIN_BIN
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  # restart, not just enable --now: an upgrade must run the new helper.
+  systemctl --user enable levels-guard-output-pin.service >/dev/null 2>&1 || true
+  systemctl --user restart levels-guard-output-pin.service >/dev/null 2>&1 \
+    || { warn "default-output pin installed but could not start"; return 1; }
+  ok "default output pinned (levels-guard-output-pin)"
+}
+
+remove_output_pin(){
+  systemctl --user disable --now levels-guard-output-pin.service >/dev/null 2>&1 || true
+  rm -f "$OUTPUT_PIN_UNIT" "$OUTPUT_PIN_BIN"
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
 }
 
 remove_old_plugin(){
@@ -333,6 +379,7 @@ install_plugin(){
 if ((UNINSTALL)); then
   info "Uninstalling Levels Guard"
   remove_key_block
+  remove_output_pin
   remove_plugin || true
   rm -f "$HELPER_BIN" "$OLD_HELPER_BIN"
   hyprctl reload >/dev/null 2>&1 || true
@@ -350,4 +397,5 @@ bash -n "$HELPER_BIN" || { warn "invalid helper syntax"; exit 1; }
 rm -f "$OLD_HELPER_BIN"
 install_key_block
 ok "media-key guard installed ($HYPR_BINDINGS)"
+install_output_pin || true
 ok "Levels Guard ready — status: $(guard_status)"

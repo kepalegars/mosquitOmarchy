@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# levels-guard-output-pin — keep the default output where it is.
+#
+# Why: WirePlumber only refuses to re-rank a default that was chosen
+# explicitly (the default.configured.audio.sink metadata). An implicit default
+# is re-evaluated on every device change, so plugging an interface silently
+# steals the output. Mirroring the effective default into that key makes the
+# current output stick until the user picks another one in the audio panel.
+#
+# Usage:
+#   levels-guard-output-pin          watch metadata, pin every output change
+#   levels-guard-output-pin --once   pin the current output once
+set -uo pipefail
+
+command -v pactl >/dev/null 2>&1 || exit 0
+command -v pw-metadata >/dev/null 2>&1 || exit 0
+
+# node_name <key>: the node name out of a pw-metadata line, tolerant of both
+# the compact {"name":"x"} and the spaced { "name": "x" } JSON forms.
+node_name(){
+  sed -n "s/.*key:'$1' value:'[^']*\"name\": *\"\([^\"]*\)\".*/\1/p"
+}
+
+pin(){
+  [[ -n ${1:-} ]] || return 0
+  pactl set-default-sink "$1" >/dev/null 2>&1 || true
+}
+
+if [[ ${1:-} == --once ]]; then
+  pin "$(pw-metadata -n default 2>/dev/null | node_name default.audio.sink)"
+  exit 0
+fi
+
+last=""
+# The monitor dumps the current values first, then streams every change; the
+# first dump is what pins the output at login.
+pw-metadata -m -n default 2>/dev/null | while IFS= read -r line; do
+  case $line in
+    *"key:'default.audio.sink'"*)
+      name="$(node_name default.audio.sink <<<"$line")"
+      [[ -n $name && $name != "$last" ]] || continue
+      last="$name"
+      pin "$name"
+      ;;
+  esac
+done
