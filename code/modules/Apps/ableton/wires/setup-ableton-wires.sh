@@ -419,6 +419,28 @@ do_links(){
     ln -s "$s" "$d" && ok "Windows Live support data: $rel -> $s"
   done
   link_vendor_registry
+  fix_launch_env
+}
+
+fix_launch_env(){
+  # Wires 11.16 has no WINED3D_DCOMP_FORCE_FULL_REDRAW, and forcing Live onto
+  # the offscreen class path makes its client areas black on map/expose
+  # because Wires lacks the patch that restores offscreen content. The
+  # runtime's own log names the fix for dropped dirty rectangles: raise
+  # WIRES_REDRAW_BUFFER. Always delivering composed frames stops a region
+  # whose host pixels were lost from staying black.
+  local f line
+  for f in "$WIRES_ROOT"/Plugs/ableton-live-12/*.launch; do
+    [[ -f $f && ! -L $f ]] || continue
+    grep -qx "WIRES_WORK=$WORK" "$f" || continue
+    sed -i -E \
+      -e '/^export WINED3D_DCOMP_FORCE_FULL_REDRAW=/d' \
+      -e 's/^export WINE_X11_FORCE_OFFSCREEN_CLASS=.*/export WINE_X11_FORCE_OFFSCREEN_CLASS=off/' \
+      "$f"
+    for line in 'export WIRES_REDRAW_BUFFER=256' 'export WINE_DCOMP_SKIP_UNCHANGED=0'; do
+      grep -qx "$line" "$f" || printf '%s\n' "$line" >> "$f"
+    done
+  done
 }
 
 rename_shortcut(){
