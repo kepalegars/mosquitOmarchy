@@ -268,8 +268,8 @@ Last reviewed: 2026-11-03.
       uninstaller; awaiting the user's word).
 - [ ] **APM — crash watch: name the bridged plugin that killed its Wine host**
       (idea from OmaVST, not started). APM already owns the DAW launchers
-      (`code/lib/wine-runtime-daw.bash` generates both the REAPER and Bitwig
-      wrappers), so export
+      (`code/lib/wine-runtime-daw.bash` generates the REAPER, Bitwig and native
+      Live wrappers), so export
       `YABRIDGE_DEBUG_FILE=$HOME/.local/state/audio-plugin-manager/yabridge.log`
       there — this covers both DAWs, whereas OmaVST only patches REAPER's
       desktop entry.

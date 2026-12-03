@@ -43,7 +43,8 @@ MX Master fix writes can be overridden with `MX_MASTER_SENSITIVITY`, `MX_MASTER_
 ## Invoked by a module, not offered on its own
 
 The DAW Wine-runtime installer lives in `code/lib/daw-wine-runtime-install.sh`; it installs
-the `wine-d2d1-nspa` runtime wrappers that let REAPER and Bitwig share Ableton's Wine build. It
+the `wine-d2d1-nspa` runtime wrappers that let REAPER, Bitwig and native Live
+share Ableton's Wine build. It
 is pointed at by the audio and REAPER setups when the runtime is missing, rather than being
 listed here to pick from.
 

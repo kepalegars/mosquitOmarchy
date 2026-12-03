@@ -116,6 +116,9 @@ AWINE_DIR="$dir"
 if [ -x "\$AWINE_DIR/wine" ]; then
   export PATH="\$AWINE_DIR:\$PATH"
 fi
+# A WINELOADER/WINESERVER inherited from another runtime (Wires sets both)
+# would override the PATH above inside yabridge's host launcher.
+unset WINELOADER WINESERVER
 # gdk-pixbuf 2.42 .cur decoder (fix-reaper-cursors.sh), needed on X11 and
 # native Wayland so REAPER's arrange-view cursor does not vanish.
 mosquitomarchy_reaper_cursor_lib() {
@@ -169,6 +172,16 @@ wrapper_has_prelaunch() {
   esac
 }
 
+# Point a menu entry at a wrapper. The upstream Ableton installer rewrites its
+# .desktop file on every install/update, so the Exec line is re-applied here
+# instead of being hand-edited once.
+mosquitomarchy_point_desktop_at() {
+  local entry="$1" exec_path="$2"
+  [[ -f $entry ]] || return 0
+  grep -qF "Exec=\"$exec_path\"" "$entry" && return 0
+  sed -i "s|^Exec=.*|Exec=\"$exec_path\" %U|" "$entry"
+}
+
 # Apply the runtime to every DAW wrapper we own. Idempotent: it rewrites only
 # when the current state would leave a DAW on the wrong wine.
 #   $1 = "quiet" to stay silent when there is nothing to do
@@ -210,6 +223,26 @@ mosquitomarchy_apply_daw_wine_runtime() {
         rc=1
       fi
     fi
+  fi
+
+  # Native Ableton: its menu entry execs AbletonLive12 directly, so it inherits
+  # the session PATH -- the system wine -- and starts a second wine build on the
+  # same ~/.wine-vst prefix the wrappers above just pinned. Wine then either
+  # refuses the client ("version mismatch") or rewrites the prefix for the other
+  # version; either way yabridge's host dies and Live aborts (Pro-Q 4, 03/12).
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local live="$data/ableton-live-12/push3_opt/push3"
+  if [[ -x $live/AbletonLive12 ]]; then
+    local w="$HOME/.local/bin/ableton-live-native"
+    if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w"; then
+      if mosquitomarchy_write_daw_wrapper "$w" "$live/AbletonLive12" noscale ""; then
+        changed=1
+      else
+        rc=1
+      fi
+    fi
+    [[ -x $w ]] && mosquitomarchy_point_desktop_at \
+      "$data/applications/ableton-live-12.desktop" "$w"
   fi
 
   if (( changed )) && [[ $quiet != quiet ]]; then

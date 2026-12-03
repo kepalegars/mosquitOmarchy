@@ -68,7 +68,7 @@ var kbCatalog = []struct {
 }{
 	{"apps", "package app", []KbCatItem{
 		{"Ableton Live (Wine)", "ableton-live", "launch"},
-		{"Ableton Live (Native)", "$HOME/.local/share/ableton-live-12/push3_opt/push3/AbletonLive12", "launch"},
+		{"Ableton Live (Native)", "$HOME/.local/bin/ableton-live-native", "launch"},
 		{"Guitar Pro 8", "guitarpro", "launch"},
 		{"Bitwig Studio", "bitwig-studio", "launch"},
 		{"DaVinci Resolve", "davinci-resolve", "launch"},

@@ -226,6 +226,15 @@ tag_desktop_entry(){
   local entry="$APPS/ableton-live-12.desktop"
   [[ -f $entry ]] || return 0
   sed -i 's/^Name=Ableton Live 12$/Name=Ableton Live 12 (Native)/' "$entry"
+  # Upstream's Exec starts AbletonLive12 with the session PATH (system wine).
+  # Re-point it at the wrapper that pins the patched runtime and ~/.wine-vst,
+  # so native Live, REAPER and Bitwig never hand one prefix to two wines.
+  local helper="$SCRIPT_DIR/../../../../lib/wine-runtime-daw.bash"
+  if [[ -f $helper ]]; then
+    # shellcheck source=/dev/null
+    source "$helper"
+    mosquitomarchy_apply_daw_wine_runtime quiet || true
+  fi
   have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
   ok "Menu entry tagged: Ableton Live 12 (Native)."
 }

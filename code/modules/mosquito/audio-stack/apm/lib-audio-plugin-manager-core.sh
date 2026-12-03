@@ -1813,9 +1813,13 @@ apm_set_wine_runtime() {
 }
 
 # The wine command for THIS runtime (used by install_plugin and friends).
+# ~/.wine-vst belongs to the patched runtime whatever Settings says: a stock
+# wine opening it rewrites its builtin DLLs and kills the yabridge hosts of any
+# DAW that is running (version mismatch → host dies → DAW aborts).
 apm_wine() {
-  local rt bin
+  local rt bin prefix="${1:-}"
   rt="$(apm_wine_runtime)"
+  [[ $rt == system && $prefix == "$HOME/.wine-vst" ]] && rt=ableton
   if [[ $rt == ableton ]]; then
     bin="${HOME}/.local/opt/wine-d2d1-nspa-11.13/bin"
     [[ -x $bin/wine ]] && { printf '%s\n' "$bin/wine"; return 0; }
@@ -1902,7 +1906,7 @@ watch_for_plugins(){
   shortcuts_before="$(apm_shortcuts_snapshot "$prefix" 2>/dev/null || true)"
   apm_seed_manager_installers
   msg "Open it, install what you want, then close it. Nothing is touched before you close it."
-  WINEPREFIX="$prefix" "$(apm_wine)" "$exe" &
+  WINEPREFIX="$prefix" "$(apm_wine "$prefix")" "$exe" &
   pid=$!
   # Follow the whole process tree, and wait on THAT — not on a name, which
   # matched the waiting loop's own command line and hung after the window had
@@ -2119,7 +2123,7 @@ install_manager_app(){
   # window means is that it is DONE.
   local -a _pids=()
   apm_installer_bg_watch_start
-  WINEPREFIX="$prefix" "$(apm_wine)" "$file" &
+  WINEPREFIX="$prefix" "$(apm_wine "$prefix")" "$file" &
   local _pid=$!
   _pids+=("$_pid")
   local _tail
@@ -2303,11 +2307,11 @@ install_plugin() {
     ensure_mfc42 "$wine_prefix"
   fi
 
-  msg "Running $file through wine ($(apm_wine_runtime) runtime; prefix: $wine_prefix — the installer shows its own window)…"
+  msg "Running $file through wine (prefix: $wine_prefix — the installer shows its own window)…"
   apm_kinetic_scroll_suspend
   local wine_rc=0 wine_out=""
   apm_installer_bg_watch_start
-  wine_out="$(WINEPREFIX="$wine_prefix" "$(apm_wine)" "$file" 2>&1)" || wine_rc=$?
+  wine_out="$(WINEPREFIX="$wine_prefix" "$(apm_wine "$wine_prefix")" "$file" 2>&1)" || wine_rc=$?
   apm_installer_bg_watch_stop
   apm_kinetic_scroll_resume
   [[ -n $wine_out ]] && printf '%s\n' "$wine_out" >&2
@@ -2680,7 +2684,7 @@ ensure_daw_runtime_for_known_plugin() {
     helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/wine-runtime-daw.bash"
   fi
   if [[ ! -f $helper ]]; then
-    warn "$token: its editor needs the ableton wine runtime, but the shared runtime helper is missing — REAPER/Bitwig will keep the system wine and the editor may crash on open."
+    warn "$token: its editor needs the ableton wine runtime, but the shared runtime helper is missing — REAPER/Bitwig/native Live will keep the system wine and the editor may crash on open."
     return 0
   fi
 
@@ -2693,9 +2697,9 @@ ensure_daw_runtime_for_known_plugin() {
 
   # shellcheck source=../../lib/wine-runtime-daw.bash
   if source "$helper" && mosquitomarchy_apply_daw_wine_runtime; then
-    ok "REAPER + Bitwig launchers now use the patched runtime — the $token editor will open."
+    ok "REAPER + Bitwig + native Live launchers now use the patched runtime — the $token editor will open."
   else
-    warn "no wine-d2d1-nspa runtime under ~/.local/opt: REAPER/Bitwig keep the system wine and the $token editor will crash on open. Run the Ableton setup, or code/lib/daw-wine-runtime-install.sh."
+    warn "no wine-d2d1-nspa runtime under ~/.local/opt: REAPER/Bitwig/native Live keep the system wine and the $token editor will crash on open. Run the Ableton setup, or code/lib/daw-wine-runtime-install.sh."
   fi
 }
 

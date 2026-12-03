@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# daw-wine-runtime-install.sh — REAPER + Bitwig use the ableton wine runtime.
+# daw-wine-runtime-install.sh — REAPER, Bitwig and native Live use the ableton wine runtime.
 #
 # ableton-linux's wine fork (wine-d2d1-nspa) implements Windows
 # DirectComposition properly. Stock wine-staging crashes VST3 editors whose GUI
@@ -7,8 +7,10 @@
 # editor init → libyabridge throws → REAPER SIGABRT). The same plugins load
 # perfectly inside Ableton — which uses THIS runtime.
 #
-# The fix is two thin wrappers in ~/.local/bin that prepend the runtime's bin to
-# PATH, so yabridge's host runs through the patched wine for windows plugins.
+# The fix is a few thin wrappers in ~/.local/bin that prepend the runtime's bin
+# to PATH, so yabridge's host runs through the patched wine for windows plugins.
+# Native Live is one of them: its own menu entry launched AbletonLive12 straight
+# and so opened ~/.wine-vst with the system wine (see the apply function).
 # Idempotent; reversible (--remove).
 #
 # WHICH WRAPPERS MATTER, and this is where the original version failed:
@@ -25,7 +27,7 @@
 # *.transaction-installer.* sibling sort last and win).
 #
 # Usage:
-#   daw-wine-runtime-install.sh             # install/refresh both wrappers (idempotent)
+#   daw-wine-runtime-install.sh             # install/refresh the wrappers (idempotent)
 #   daw-wine-runtime-install.sh --status    # what each DAW currently launches under
 #   daw-wine-runtime-install.sh --remove    # delete the wrappers (stock wine)
 set -euo pipefail
@@ -45,14 +47,22 @@ status() {
   echo "reaper launcher: $(mosquitomarchy_daw_wrapper_runtime "$BIN/reaper-launch")" \
        "(the path cockos-reaper.desktop execs)"
   echo "bitwig wrapper: $(mosquitomarchy_daw_wrapper_runtime "$BIN/bitwig-studio")"
+  echo "native live:    $(mosquitomarchy_daw_wrapper_runtime "$BIN/ableton-live-native")" \
+       "(the path ableton-live-12.desktop should exec)"
   [[ -f $BIN/reaper ]] && echo "obsolete:        ~/.local/bin/reaper still exists and is launched by nothing — remove it"
   return 0
 }
 
 case "${1:-apply}" in
   --remove)
-    rm -f "$BIN/reaper-launch" "$BIN/bitwig-studio" "$BIN/reaper"
-    ok "wrappers removed — REAPER/Bitwig use the stock wine again"
+    rm -f "$BIN/reaper-launch" "$BIN/bitwig-studio" "$BIN/reaper" "$BIN/ableton-live-native"
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    live="$data/ableton-live-12/push3_opt/push3"
+    entry="$data/applications/ableton-live-12.desktop"
+    if [[ -x $live/AbletonLive12 && -f $entry ]]; then
+      sed -i "s|^Exec=.*|Exec=\"$live/AbletonLive12\" %U|" "$entry"
+    fi
+    ok "wrappers removed — REAPER/Bitwig/native Live use the stock wine again"
     ;;
   --status|status)
     status
@@ -65,7 +75,7 @@ case "${1:-apply}" in
       ok "removed the obsolete ~/.local/bin/reaper (nothing launched it)"
     fi
     if mosquitomarchy_apply_daw_wine_runtime; then
-      ok "REAPER + Bitwig now launch through the ableton wine runtime (dcomp fix)"
+      ok "REAPER + Bitwig + native Live now launch through the ableton wine runtime (dcomp fix)"
     else
       warn "ableton wine runtime missing under ~/.local/opt — wrappers left alone."
       warn "DComp VST3 editors (Serum 2) will crash on open until it is installed."
