@@ -14,8 +14,10 @@ theme) into the **active** Zen profile.
   - `addon@darkreader.org.xpi` — Dark Reader
   - `uBlock0@raymondhill.net.xpi` — uBlock Origin
   - `keepassxc-browser@keepassxc.org.xpi` — KeePassXC-Browser (password autofill)
+  - `{20fc2e06-e3e4-4b2b-812b-ab431220cada}.xpi` — Startpage — Private Search Engine
 - **Extension settings** — `seed/extension-preferences.json`,
   `seed/extension-settings.json` → `<profile>/`
+  - Startpage: private-browsing permission + its default-search entry
 - **Chrome / userChrome** — `seed/chrome/` (zen-themes.css + zen-themes/) → `<profile>/chrome/`
 
 The active profile is detected from `~/.config/zen/profiles.ini`:
