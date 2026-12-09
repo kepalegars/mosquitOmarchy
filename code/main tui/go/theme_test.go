@@ -296,16 +296,16 @@ func TestThemeFolderRowsArePreFitted(t *testing.T) {
 // The theming stack must END on the success screen, not on top of the screens
 // that led to it.
 //
-// Adding the unlock step made the flow five deep (main → folder → name →
-// unlock → confirm), and the create path popped ONCE. The runner then replaced
-// the confirm on a stack that still had folder and unlock underneath it, so the
-// success screen was pushed on top of a wizard the user believed they had left:
-// "Back" walked up through screens already dismissed, and the prompt to apply
-// the theme read as one more step of a flow nobody could get out of.
+// Adding a step made the flow deep (main → folder → name → confirm), and the
+// create path popped ONCE. The runner then replaced the confirm on a stack that
+// still had folder underneath it, so the success screen was pushed on top of a
+// wizard the user believed they had left: "Back" walked up through screens
+// already dismissed, and the prompt to apply the theme read as one more step of
+// a flow nobody could get out of.
 func TestThemingEndsOnTheSuccessScreen(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
-	m.nav = []screen{scrMain, scrThemeFolder, scrThemeName, scrThemeUnlock, scrConfirm}
+	m.nav = []screen{scrMain, scrThemeFolder, scrThemeName, scrConfirm}
 	m.themePendingName = "Nebula"
 	m.themeDir = "/tmp"
 	m.themeImage = "nebula.png"
@@ -331,37 +331,11 @@ func TestThemingEndsOnTheSuccessScreen(t *testing.T) {
 	}
 }
 
-// The unlock row carries its keys in the shortcut bar, not in its own name, and
-// neither it nor "Create the theme" carries a sub-line.
-func TestUnlockScreenHasNoInlineLegendOrSubTitles(t *testing.T) {
+// The folder picker holds no management rows anymore (remove/restore left the
+// menu): only "Select image", optional folder rows and Back.
+func TestThemeFolderPickerHasNoManagementRows(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
-	m.themePendingName = "Nebula"
-	m.themeUnlockPicker = m.rebuildThemeUnlock()
-
-	var sawUnlock, sawCreate bool
-	for _, it := range m.themeUnlockPicker.Items() {
-		switch it.Value {
-		case "__unlock__":
-			sawUnlock = true
-			if strings.Contains(it.Display, "←") || strings.Contains(it.Display, "→") {
-				t.Errorf("the unlock row spells the arrows into its name: %q", it.Display)
-			}
-			if it.Sub != "" {
-				t.Errorf("the unlock row has a sub-line: %q", it.Sub)
-			}
-		case "create":
-			sawCreate = true
-			if it.Sub != "" {
-				t.Errorf("\"Create the theme\" has a sub-line: %q", it.Sub)
-			}
-		}
-	}
-	if !sawUnlock || !sawCreate {
-		t.Fatalf("the unlock screen is missing its rows (unlock=%v create=%v)", sawUnlock, sawCreate)
-	}
-	// The folder picker holds no management rows anymore (remove/restore
-	// left the menu): only "Select image", optional folder rows and Back.
 	for _, it := range m.rebuildThemeFolderPicker().Items() {
 		if it.Value != "__pick__" && it.Value != "back" && !strings.HasPrefix(it.Value, "__setdefault__") && strings.HasSuffix(it.Display, "…") {
 			t.Errorf("unexpected row ends in an ellipsis: %q", it.Display)

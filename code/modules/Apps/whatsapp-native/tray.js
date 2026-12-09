@@ -29,7 +29,25 @@ const ICON = path.join(__dirname, 'icon.png');
 const PIDFILE = path.join(STATE, 'tray.pid');
 const CMD = path.join(STATE, 'command');
 const URL = 'https://web.whatsapp.com/';
-const CHROMIUM = process.env.WHATSAPP_CHROMIUM || '/usr/bin/chromium';
+// The browser comes from mosquitOmarchy's shared resolver (Extras → Web app
+// browser, else Omarchy's rule: Chromium-based default, else Chrome). Resolved
+// at every start, not baked in at install, so a browser change applies here
+// too. WHATSAPP_CHROMIUM overrides the path for a testing build.
+function webappBrowser() {
+  if (process.env.WHATSAPP_CHROMIUM) return process.env.WHATSAPP_CHROMIUM;
+  const helpers = [
+    path.join(HOME, '.local/bin/mosquitomarchy-webapp-browser'),
+    'mosquitomarchy-webapp-browser',
+  ];
+  for (const helper of helpers) {
+    try {
+      const p = execFileSync(helper, { encoding: 'utf8' }).trim();
+      if (p) return p;
+    } catch {}
+  }
+  return '/usr/bin/google-chrome-stable';
+}
+const CHROMIUM = webappBrowser();
 const ARGS = [
   `--app=${URL}`,
   `--user-data-dir=${PROFILE}`,

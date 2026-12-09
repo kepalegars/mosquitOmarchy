@@ -2,7 +2,7 @@
 # =============================================================================
 # move-manager-webapp — Move Manager in a dedicated Chromium profile
 #
-# The Move device serves its webapp on http://move[N].local. Chromium's
+# The Move device serves its webapp on http://move[N].local. The browser's
 # download folder cannot be scoped per site, so the Move Manager gets its own
 # profile + download directory: everything the webapp downloads lands straight
 # into <projects>/ablbundle (displayed as "mosquito Move Manager" in the App Launcher).
@@ -10,13 +10,13 @@
 # Only one instance of this profile runs at a time: launching again closes
 # whatever window is already open and replaces it, regardless of how that
 # earlier one was started (this wrapper, the app-grid entry, or a manual
-# `chromium --user-data-dir=…`).
+# `<browser> --user-data-dir=…`).
 #
 # The download destination + "ask where to save" are written straight into
 # the profile's own Preferences, not just passed as a CLI flag — so a set
 # downloaded even without going through this wrapper still lands in the
 # right folder silently. --unsafely-treat-insecure-origin-as-secure treats
-# this one plain-http origin as secure, so Chromium doesn't block the
+# this one plain-http origin as secure, so the browser doesn't block the
 # download as "insecure" (the Move only ever serves http://, there's no
 # https:// to use instead).
 # =============================================================================
@@ -59,7 +59,7 @@ PROFILE="${XDG_CACHE_HOME:-$HOME/.cache}/move-manager"
 
 close_existing_instance() {
   pkill -f -- "--user-data-dir=$PROFILE" >/dev/null 2>&1 || true
-  # Give Chromium a moment to release its singleton lock before relaunching.
+  # Give the browser a moment to release its singleton lock before relaunching.
   local waited=0
   while [[ -e "$PROFILE/SingletonLock" ]] && (( waited < 30 )); do
     sleep 0.2; waited=$((waited + 1))
@@ -91,7 +91,16 @@ close_existing_instance
 seed_profile_prefs
 notify_downloads_dir
 
-exec chromium \
+# The browser comes from the shared resolver (Extras → Web app browser, else
+# Omarchy's rule: Chromium-based default, else Chrome). The profile is a plain
+# Chromium profile, so every Chromium browser reuses it in place.
+BROWSER_HELPER="$(dirname "$(readlink -f "$0")")/mosquitomarchy-webapp-browser"
+[[ -x $BROWSER_HELPER ]] || BROWSER_HELPER="$(command -v mosquitomarchy-webapp-browser || true)"
+BROWSER_BIN="$("$BROWSER_HELPER" 2>/dev/null || true)"
+[[ -x $BROWSER_BIN ]] \
+  || { echo "move-manager-webapp: no Chromium-based browser available (set one in Extras)" >&2; exit 1; }
+
+exec "$BROWSER_BIN" \
   --app="$URL" \
   --user-data-dir="$PROFILE" \
   --download-default-directory="$BUNDLE_DIR" \

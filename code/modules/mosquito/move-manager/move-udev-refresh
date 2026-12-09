@@ -2,7 +2,7 @@
 # =============================================================================
 # move-udev-refresh — the only remaining USB-triggered behavior: warns when
 # the Move disconnects *while the Move Manager webapp is actively in use*
-# (its own dedicated Chromium profile is running — whether launched
+# (its own dedicated Chrome profile is running — whether launched
 # standalone or through mosquito-move-manager, either way). Does nothing on
 # connect, and does nothing at all if the Manager isn't open. An earlier
 # version of this script also force-redrew mosquito-move-manager's main menu

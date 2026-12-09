@@ -7,24 +7,22 @@
 # background/text), then everything is derived:
 #
 #   1. Omarchy theme   ~/.config/omarchy/themes/<slug>/  — colors.toml derived
-#      from the image, icons, keyboard backlight, wallpaper, previews and the
-#      UNI unlock logo. Applied via "omarchy theme set".
-#   2. Boot Plymouth   "omarchy-plymouth-set-by-theme" (unlock logo + theme
-#      colors) — sudo required, offered at the end.
+#      from the image, keyboard backlight, wallpaper and a preview. Applied via
+#      "omarchy theme set", which also derives the boot splash and app icons
+#      from the theme colors.
 #
 # The lock screen is NOT touched: it remains the stock Omarchy lock
 # (password bar only, no theme name).
 #
 # Special case achraf67.png → the reference theme ' Achraf67 ': frozen
-# lime/red palette and red unlock logo + ' achraf67 ' (frozen name, does not
-# change from theme to theme) — the equivalent of the former
-# setup-achraf67-theme.sh, merged here.
+# lime/red palette and frozen name (does not change from theme to theme) — the
+# equivalent of the former setup-achraf67-theme.sh, merged here.
 #
 # Interactive selection:
 #   1. Choose an image in theme/Wallpapers/ (gum or numbered).
 #   2. Validate the theme name (proposed from the file name) -> it becomes
-#      the slug, and the unlock logo for generic themes.
-#      (achraf67.png: locked name ' Achraf67 ', unlock logo ' achraf67 '.)
+#      the slug.
+#      (achraf67.png: locked name ' Achraf67 '.)
 #
 # Usage:
 #   create-theme.sh                       # interactive: image -> name -> theme
@@ -32,7 +30,6 @@
 #   create-theme.sh --dir DIR             # browse another folder instead
 #   create-theme.sh --dir DIR --image IMG --name NAME   # fully non-interactive
 #   create-theme.sh --no-apply            # build it but leave the desktop alone
-#   create-theme.sh --no-unlock-style     # build it WITHOUT the lock/boot screen
 #   create-theme.sh --log FILE            # tee the whole run to FILE
 #
 # Given --image and --name it never prompts, so the TUI can drive it. --apply is
@@ -40,17 +37,11 @@
 # theme restarts every theme hook and would yank the desktop out from under
 # someone who only wanted to create one.
 #
-# The lock/boot screen (Plymouth) is built by DEFAULT, because a new theme is
-# meant to be a complete Omarchy theme and the boot screen is part of that. It
-# is also the one step that needs a password, so --no-unlock-style skips it
-# entirely rather than asking for one.
-#
 # NOTE: the 'achraf67' module of mosquitomarchy-setup.sh delegates here (the
 # achraf67.png image is forced), but this script remains usable standalone to
 # create any theme from an image in any folder.
 # =============================================================================
 set -euo pipefail
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The source images live in <app>/theme/Wallpapers/
@@ -75,11 +66,6 @@ FORCED=""
 THEME_NAME_ARG=""
 LOG_FILE=""
 APPLY=0
-# Whether to also build the lock/unlock style (Plymouth) from this theme.
-# On by default: the theme is meant to be complete, and the boot screen is part
-# of what an Omarchy theme sets. Off for a wallpaper-only look, or for a machine
-# where Plymouth is managed elsewhere.
-PLYMOUTH=1
 while (($#)); do
   case "$1" in
     --dir)   SEARCH_DIR="${2:?--dir needs a folder}"; shift 2 ;;
@@ -88,8 +74,6 @@ while (($#)); do
     --log)   LOG_FILE="${2:?--log needs a file}"; shift 2 ;;
     --apply) APPLY=1; shift ;;
     --no-apply) APPLY=0; shift ;;
-    --unlock-style) PLYMOUTH=1; shift ;;
-    --no-unlock-style) PLYMOUTH=0; shift ;;
     -h|--help) sed -n '/^# Usage:/,/^# ====/p' "$0" | sed 's/^# \?//'; exit 0 ;;
     -*) err "Unknown option: $1"; exit 2 ;;
     *)  FORCED="$1"; shift ;;
@@ -155,7 +139,7 @@ ACHRAF67=false
 [[ "${IMG_BASE,,}" == "achraf67" ]] && ACHRAF67=true
 
 # -----------------------------------------------------------------------------
-# 1. Theme name (proposed from the file) — this is also the unlock title
+# 1. Theme name (proposed from the file)
 # -----------------------------------------------------------------------------
 msg "Image: $(basename "$SRC_IMG")"
 if [[ $ACHRAF67 == true ]]; then
@@ -180,12 +164,8 @@ THEME_SLUG="$(slugify "$THEME_NAME")"
 [[ -n $THEME_SLUG ]] || { err "Invalid theme name."; exit 1; }
 
 THEME_DIR="$HOME/.config/omarchy/themes/$THEME_SLUG"
-# Unlock logo text (Plymouth): theme name, but achraf67.png keeps the
-# historical render ' achraf67 ' — frozen, it does not change theme to theme.
-TITLE_TEXT="$THEME_NAME"
-[[ $ACHRAF67 == true ]] && TITLE_TEXT="achraf67"
 
-ok "Theme ' $THEME_NAME ' (slug: $THEME_SLUG, unlock title: ' $TITLE_TEXT ')"
+ok "Theme ' $THEME_NAME ' (slug: $THEME_SLUG)"
 
 # -----------------------------------------------------------------------------
 # 2. Palette derived from the image (accent, background, text + full colors)
@@ -344,11 +324,8 @@ else
   ok "Derived palette — accent ${C[accent]}, background ${C[background]}, text ${C[foreground]}"
 fi
 
-# Strip the '#' from colors for Plymouth
-strip_hash(){ printf '%s\n' "${1#\#}"; }
-ACCENT_NO="#${C[accent]}" ; ACCENT_NO="${ACCENT_NO#\#}"
-BG_NO="$(strip_hash "${C[background]}")"
-FG_NO="$(strip_hash "${C[foreground]}")"
+# Strip the '#' for keyboard.rgb (stock themes store it bare)
+ACCENT_NO="${C[accent]#\#}"
 
 # -----------------------------------------------------------------------------
 # 3. Building the theme folder
@@ -396,10 +373,8 @@ TOMLEOF
 fi
 
 if [[ $ACHRAF67 == true ]]; then
-  [[ -f "$THEME_DIR/icons.theme" ]] || { echo "Yaru-olive" > "$THEME_DIR/icons.theme"; ok "icons.theme = Yaru-olive"; }
   [[ -f "$THEME_DIR/keyboard.rgb" ]] || { echo "b5e61d" > "$THEME_DIR/keyboard.rgb"; ok "keyboard.rgb = b5e61d"; }
 else
-  [[ -f "$THEME_DIR/icons.theme" ]] || { echo "Yaru" > "$THEME_DIR/icons.theme"; ok "icons.theme = Yaru"; }
   [[ -f "$THEME_DIR/keyboard.rgb" ]] || { echo "$ACCENT_NO" > "$THEME_DIR/keyboard.rgb"; ok "keyboard.rgb = $ACCENT_NO"; }
 fi
 
@@ -414,56 +389,8 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 3b. Image generation (uni unlock logo + previews)
+# 3b. Image generation (preview)
 # -----------------------------------------------------------------------------
-gen_unlock_png(){
-  # Logo 800x188: UNI background + text = TITLE_TEXT, no outline. For achraf67.png
-  # frozen red background + lime text; otherwise accent + auto contrast.
-  local mode=generic
-  [[ $ACHRAF67 == true ]] && mode=achraf67
-  local unlock_bg="${C[accent]}"
-  [[ $ACHRAF67 == true ]] && unlock_bg="#ec1f25"
-  python3 - "$THEME_DIR/unlock.png" "$unlock_bg" "$TITLE_TEXT" "$mode" << 'PY'
-import sys
-from PIL import Image, ImageDraw, ImageFont
-
-out, bg_hex, text, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-W, H = 800, 188
-bg_hex = bg_hex.lstrip("#")
-bg = tuple(int(bg_hex[i:i+2], 16) for i in (0, 2, 4)) + (255,)   # 100% opacity
-
-if mode == "achraf67":
-    # achraf67.png: frozen lime text on a red background
-    fill = (181, 230, 29, 255)
-    desc = "lime"
-else:
-    # automatic contrast: black on light accent, white on dark accent
-    L = 0.2126*bg[0] + 0.7152*bg[1] + 0.0722*bg[2]
-    fill = (0, 0, 0, 255) if L > 150 else (255, 255, 255, 255)
-    desc = "black" if L > 150 else "white"
-
-img = Image.new("RGBA", (W, H), bg)
-draw = ImageDraw.Draw(img)
-
-font = None
-for cand in ("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Bold.ttf",
-             "JetBrainsMono Nerd Font Bold",
-             "/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf",
-             "DejaVuSansMono-Bold"):
-    try:
-        font = ImageFont.truetype(cand, 96)
-        break
-    except Exception:
-        continue
-if font is None:
-    font = ImageFont.load_default()
-
-draw.text((W // 2, H // 2), text, font=font, fill=fill, spacing=4, anchor="mm")
-img.save(out)
-print(f"   unlock.png: {W}x{H}, bg {bg_hex.upper()}, text {desc} ({text})")
-PY
-}
-
 gen_preview_png(){
   python3 - "$THEME_DIR/preview.png" "$SRC_IMG" << 'PY'
 import sys
@@ -476,40 +403,7 @@ print(f"   preview.png: {im.width}x{im.height}")
 PY
 }
 
-gen_preview_unlock_png(){
-  python3 - "$THEME_DIR/preview-unlock.png" "$SRC_IMG" "$THEME_DIR/unlock.png" << 'PY'
-import sys
-from PIL import Image, ImageFilter, ImageDraw, ImageFont
-
-out, bg_src, logo_src = sys.argv[1], sys.argv[2], sys.argv[3]
-W, H = 1920, 1080
-bg = Image.open(bg_src).convert("RGB")
-bg.thumbnail((W, H))
-canvas = Image.new("RGB", (W, H), (13, 13, 11))
-canvas.paste(bg, ((W - bg.width) // 2, (H - bg.height) // 2))
-canvas = canvas.filter(ImageFilter.GaussianBlur(18))
-
-logo = Image.open(logo_src).convert("RGBA")
-scale = 640 / logo.width
-logo = logo.resize((round(logo.width * scale), round(logo.height * scale)), Image.LANCZOS)
-canvas.paste(logo, ((W - logo.width) // 2, (H - logo.height) // 2 - 120), logo)
-canvas.save(out, optimize=True)
-print(f"   preview-unlock.png: {W}x{H}")
-PY
-}
-
 need(){ [[ ! -f "$1" || ( -f "$SRC_IMG" && "$SRC_IMG" -nt "$1" ) ]]; }
-
-need_title(){ [[ -f "$THEME_DIR/.title" ]] && [[ "$(cat "$THEME_DIR/.title")" != "$TITLE_TEXT" ]]; }
-
-if need "$THEME_DIR/unlock.png" || need_title; then
-  msg "Regenerating unlock.png (text ' $TITLE_TEXT ')"
-  gen_unlock_png
-  printf '%s\n' "$TITLE_TEXT" > "$THEME_DIR/.title"
-  ok "unlock.png"
-else
-  ok "unlock.png present"
-fi
 
 if need "$THEME_DIR/preview.png"; then
   msg "Regenerating preview.png"
@@ -517,19 +411,6 @@ if need "$THEME_DIR/preview.png"; then
   ok "preview.png"
 else
   ok "preview.png present"
-fi
-
-if ! need "$THEME_DIR/preview-unlock.png" && [[ -f "$THEME_DIR/unlock.png" \
-     && "$THEME_DIR/unlock.png" -nt "$THEME_DIR/preview-unlock.png" ]]; then
-  msg "Regenerating preview-unlock.png (unlock logo updated)"
-  gen_preview_unlock_png
-  ok "preview-unlock.png (refreshed)"
-elif need "$THEME_DIR/preview-unlock.png"; then
-  msg "Regenerating preview-unlock.png"
-  gen_preview_unlock_png
-  ok "preview-unlock.png"
-else
-  ok "preview-unlock.png present"
 fi
 
 # -----------------------------------------------------------------------------
@@ -563,44 +444,7 @@ if [[ $ACHRAF67 == true && $THEME_SLUG == achraf67 ]]; then
 fi
 
 # -----------------------------------------------------------------------------
-# 6. Boot Plymouth (sudo required) — offered at the end
-# -----------------------------------------------------------------------------
-setup_plymouth(){
-  if [[ $PLYMOUTH -eq 0 ]]; then
-    ok "Unlock/boot style: skipped (asked for)"
-    return 0
-  fi
-  if [[ "$(omarchy-plymouth-current 2>/dev/null || true)" == "$THEME_SLUG" ]]; then
-    ok "Plymouth already on ' $THEME_SLUG '"
-    return 0
-  fi
-  # Never fatal. Plymouth is the BOOT screen: the theme itself is already built
-  # and the user can decide to apply it afterwards.
-  #
-  # It used to give up here and print a manual command, because the probe was
-  # `mq_sudo -n true` — `-n` means "never prompt", so the one path that CAN ask
-  # was excluded by construction and the user got a dead end with no way forward
-  # from the TUI. That comment ("the TUI has no way to prompt for it") was wrong:
-  # mosquitomarchy already elevates dynamically through mq_sudo_prime, the same
-  # themed graphical askpass setup and uninstall use. This is that call, so the
-  # boot screen is now one dialog away instead of a command to copy.
-  #
-  # -y is deliberate on the SET step (it writes files) but the prime is what asks.
-  if mq_sudo_prime >/dev/null 2>&1; then
-    if mq_sudo -n omarchy-plymouth-set-by-theme "$THEME_SLUG" >/dev/null 2>&1; then
-      ok "Plymouth applied (unlock logo + theme colors)"
-    else
-      :
-    fi
-  else
-    :
-  fi
-  return 0
-}
-setup_plymouth
-
-# -----------------------------------------------------------------------------
-# Summary
+# 5. Summary
 # -----------------------------------------------------------------------------
 echo ""
 hr(){ printf '%.0s─' {1..72}; echo; }
@@ -608,7 +452,6 @@ hr
 ok "Theme ' $THEME_NAME ' ready."
 echo "  • Folder   : ~/.config/omarchy/themes/$THEME_SLUG/"
 echo "  • Colors   : accent ${C[accent]} / background ${C[background]} / text ${C[foreground]}"
-((PLYMOUTH)) && echo "  • Plymouth (boot) : omarchy-plymouth-set-by-theme \"$THEME_SLUG\"  (password)"
   echo "  • Remove   : omarchy theme (choose another theme) ; reverse:"
   echo "    rm -rf ~/.config/omarchy/themes/$THEME_SLUG"
 hr

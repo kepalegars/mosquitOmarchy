@@ -368,12 +368,6 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		}
 		m.toast, _ = m.toast.SetWarn("choose a folder first, then set it as the default")
 		return m, nil
-	case "__unlock__":
-		// Toggle and re-render the SAME screen — no navigation, because there is
-		// nowhere to go until the choice is made.
-		m.themeUnlockStyle = !m.themeUnlockStyle
-		m.themeUnlockPicker = m.rebuildThemeUnlock()
-		return m, nil
 	case "create":
 		m.pendingAction = "theme-create"
 		// No "the theme is NOT applied — you get that choice afterwards". It
@@ -381,8 +375,8 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		// twice, and on this page it reads as a caveat about a state the user
 		// cannot see yet. The success screen's own rows say what they do.
 		m.pendingMsg = fmt.Sprintf(
-			"Create the theme '%s' from %s?\n\nFolder: %s\n\n%s",
-			m.themePendingName, m.themeImage, m.themeDir, unlockLineFor(m.themeUnlockStyle))
+			"Create the theme '%s' from %s?\n\nFolder: %s",
+			m.themePendingName, m.themeImage, m.themeDir)
 		m.pendingNo = "Cancel"
 		m.pendingYes = "Create"
 		m.push(scrConfirm)
@@ -571,58 +565,6 @@ func stripImageExt(s string) string {
 		return s[:i]
 	}
 	return s
-}
-
-// rebuildThemeUnlock is the last step before the build: whether to also create
-// the lock/boot screen from this theme.
-//
-// It is its own screen, and it comes AFTER the name, because that is what the
-// decision is about. Before the name there is no theme yet, so the row would
-// read as a setting; after it, the row can say which theme's boot screen is
-// being talked about — and it is the moment the user has the most context for
-// the one part of the build that will ask for a password.
-//
-// Left/Right toggles it, Enter continues. Same pending-then-dwell shape as the
-// Live Mode settings so the arrows work the way they do everywhere else.
-func (m model) rebuildThemeUnlock() navPicker {
-	on := "off"
-	if m.themeUnlockStyle {
-		on = "on"
-	}
-	name := m.themePendingName
-	if name == "" {
-		name = "this theme"
-	}
-	// No sub-lines here, and no "(←/→)" in the label. Both were redundant with
-	// the shortcut bar: the arrows are what the row is FOR, and spelling them
-	// into the name meant the same instruction appeared twice, once where it
-	// belongs and once where the reader has to parse it out of a sentence.
-	items := []tuikit.PickerItem{
-		{Display: "Create an unlock style too? " + on, Value: "__unlock__"},
-		{Display: "Create the theme", Value: "create"},
-		{Display: "Back", Value: "back"},
-	}
-	h := fmt.Sprintf("Create the theme '%s'", name)
-	if m.themeUnlockStyle {
-		h += " — the boot screen will ask for your password"
-	}
-	return newNavPicker(h, items).
-		SetHelpKeys(
-			key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "continue")),
-		).
-		SetSize(m.contentSize())
-}
-
-// unlockLineFor names the lock/boot-screen choice in the confirmation text, so
-// the user reads what the build will do before it does it — the boot screen is
-// the step that asks for a password, and a prompt that arrives unannounced is
-// the thing worth avoiding.
-func unlockLineFor(on bool) string {
-	if on {
-		return "Unlock / boot screen: created too — this will ask for your password."
-	}
-	return "Unlock / boot screen: skipped (you turned it off)."
 }
 
 // themeListMsg carries the installed themes back from the backend.

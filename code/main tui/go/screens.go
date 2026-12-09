@@ -261,6 +261,28 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, nil
 
+	case webappBrowsersMsg:
+		if msg.err != nil {
+			m.toast, _ = m.toast.SetErr("could not list browsers: " + msg.err.Error())
+			return m, nil
+		}
+		m.webappBrowsers = msg.rows
+		if m.top() == scrWebappBrowser {
+			m.webappPicker = m.rebuildWebappBrowsers()
+		}
+		return m, nil
+
+	case webappBrowserSetMsg:
+		if msg.err != nil {
+			m.toast, _ = m.toast.SetErr("could not change the browser — " + msg.err.Error())
+		} else {
+			m.toast, _ = m.toast.SetOK("Web apps now open in " + msg.label)
+		}
+		if m.top() == scrWebappBrowser {
+			m.pop()
+		}
+		return m, nil
+
 	case menuEntriesMsg:
 		// Handled GLOBALLY, not under scrMenuEntries: the menu blocks are now
 		// listed under their own folder on the Setup page, so the fetch that
@@ -1576,16 +1598,17 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			if m.pendingAction == "kb-reload-ask" {
 				return m, fetchKbCmd() // declined reload: refresh the list anyway
 			}
-			if m.pendingAction == "preinstalls-remove" {
-				// "Keep them" (or Cancel): the stock apps stay. Whatever was
-				// waiting behind the removal — an uninstall or an install
-				// plan — still carries on; only the removal itself is
-				// dropped. (To cancel everything, answer Cancel there too.)
-				m.toast, _ = m.toast.SetWarn("preinstalls kept")
-				if len(m.pendingInstallPlan) > 0 {
-					return m.resumeInstallPlan()
-				}
-				return m.resumeUninstall()
+			if m.pendingAction == "preinstalls-remove" || m.pendingAction == "preinstalls-install" {
+				// The single confirmation covered the WHOLE selection, stock
+				// apps and modules alike: "Cancel"/"Keep them" keeps all of
+				// it. (Each action used to answer for itself, so declining the
+				// stock half still ran the module half.)
+				m.pendingInstallPlan = nil
+				m.uninstallWait, m.uninstallMsg = nil, ""
+				m.pendingArgs = nil
+				m.pendingAction = ""
+				m.toast, _ = m.toast.SetWarn("nothing changed")
+				return m, nil
 			}
 			if strings.HasPrefix(m.pendingAction, "ableton-") {
 				// "Back" (or Esc): do not open the log, but still finish the
@@ -1632,17 +1655,13 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// field was submitted: TextInput has no getter, so it cannot be
 			// read back here.
 			name := m.themePendingName
-			unlock := "off"
-			if m.themeUnlockStyle {
-				unlock = "on"
-			}
 			// Drop the WHOLE theming stack, not one screen. The flow grew a
-			// step — main -> folder -> name -> unlock -> this confirm — and
-			// popping once left folder and unlock underneath, so the runner
-			// replaced the confirm on a five-deep stack. The success screen then
-			// pushed on top of that: it WAS shown, but "Back" walked up through
-			// screens the user thought they had already left, and the prompt to
-			// apply read as one step of a wizard nobody could get out of.
+			// step — main -> folder -> name -> confirm — and popping once left
+			// folder underneath, so the runner replaced the confirm on a
+			// four-deep stack. The success screen then pushed on top of that:
+			// it WAS shown, but "Back" walked up through screens the user
+			// thought they had already left, and the prompt to apply read as one
+			// step of a wizard nobody could get out of.
 			//
 			// Rewinding to main and pushing the runner is what the other
 			// actions do, and it makes the success screen the only thing between
@@ -1650,7 +1669,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.nav = []screen{scrMain}
 			m.themeDonePicker = m.rebuildThemeDone()
 			return m.startWorking("Creating the theme",
-				workingArgs("theme-create", []string{m.themeDir, m.themeImage, name, "no", unlock})...)
+				workingArgs("theme-create", []string{m.themeDir, m.themeImage, name, "no"})...)
 		case "quick-repairs":
 			// Fixes and tweaks use different backend subcommands. The set the
 			// user ticked can contain both, so run fixes first and queue the
@@ -1721,6 +1740,10 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// them". Reached from Enter AND from back, both through the same
 			// confirmation.
 			return m, preinstallsRemoveCmd(m.pendingArgs)
+		case "preinstalls-install":
+			// Setup's missing stock apps. The module half of a mixed selection
+			// follows once this finishes (see resumeAfterPreinstalls).
+			return m, preinstallsInstallCmd(m.pendingArgs)
 
 		case "addons":
 			args := append([]string{}, m.pendingArgs...)
@@ -1841,13 +1864,16 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				return m, nil
 			}
 			m.themePendingName = name
-			// Then the lock/boot-screen toggle: it comes AFTER the name on
-			// purpose. Before the name there is no theme to talk about, and the
-			// row would read as a generic setting; after it, the question is
-			// about THIS theme, and it is the moment where knowing the name
-			// makes the choice obvious.
-			m.push(scrThemeUnlock)
-			m.themeUnlockPicker = m.rebuildThemeUnlock()
+			// Straight to the confirmation: the theme is named, the image and
+			// folder are known, so this is the last decision before the build.
+			m.pendingAction = "theme-create"
+			m.pendingMsg = fmt.Sprintf(
+				"Create the theme '%s' from %s?\n\nFolder: %s",
+				name, m.themeImage, m.themeDir)
+			m.pendingNo = "Cancel"
+			m.pendingYes = "Create"
+			m.push(scrConfirm)
+			m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
 			return m, nil
 		}
 		if m.top() == scrBackupName {
@@ -2007,29 +2033,21 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m, nil
 
 	case preinstallsMsg:
-		// Removal outcome, from anywhere (the list screen is gone: rows live
-		// in the trees now). On failure the waiting action still carries on;
-		// on success it resumes too — uninstall, stashed install plan, or a
-		// tree refresh when nothing waits.
+		// Outcome of the stock half of a selection. A mixed selection was
+		// confirmed ONCE (modules and stock apps in the same recap), so the
+		// module half starts right here instead of asking again. On failure it
+		// still carries on, as before.
 		if msg.err != nil {
 			m.toast, _ = m.toast.SetErr(msg.err.Error())
-			if len(m.uninstallWait) > 0 {
-				return m.resumeUninstall()
-			}
-			if len(m.pendingInstallPlan) > 0 {
-				return m.resumeInstallPlan()
-			}
-			return m, nil
+			return m.resumeAfterPreinstalls()
 		}
 		if msg.done != "" {
-			m.toast, _ = m.toast.SetOK("preinstalls removed")
-			if len(m.uninstallWait) > 0 {
-				return m.resumeUninstall()
+			if m.preinstallOp == "install" {
+				m.toast, _ = m.toast.SetOK("preinstalls installed")
+			} else {
+				m.toast, _ = m.toast.SetOK("preinstalls removed")
 			}
-			if len(m.pendingInstallPlan) > 0 {
-				return m.resumeInstallPlan()
-			}
-			return m, m.refetchTree()
+			return m.resumeAfterPreinstalls()
 		}
 		return m, nil
 
@@ -2682,6 +2700,8 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		m.kbInput, cmd = m.kbInput.Update(msg)
 	case scrSettings:
 		m.pickPicker, cmd = m.pickPicker.Update(msg)
+	case scrWebappBrowser:
+		m.webappPicker, cmd = m.webappPicker.Update(msg)
 	case scrAddons:
 		// Same live filter convention as Setup: F opens the filter zone,
 		// typing refines, esc clears. Enter still applies the ticked set.
@@ -2868,16 +2888,6 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		m.themeRestorePicker, cmd = m.themeRestorePicker.Update(msg)
 		return m, cmd
 
-	case scrThemeUnlock:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "left", "right":
-				m.themeUnlockStyle = !m.themeUnlockStyle
-				m.themeUnlockPicker = m.rebuildThemeUnlock()
-				return m, nil
-			}
-		}
-		m.themeUnlockPicker, cmd = m.themeUnlockPicker.Update(msg)
 	case scrThemeImage:
 		m.themeImagePicker, cmd = m.themeImagePicker.Update(msg)
 	case scrThemeDone:
@@ -3546,7 +3556,13 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		if strings.HasPrefix(res.Value, tuikit.TreeItemPrefix) {
 			v := res.Value
 			if _, key := splitSetupValue(v); strings.HasPrefix(key, "preinstall:") {
-				return m.confirmPreinstallRemove([]string{strings.TrimPrefix(key, "preinstall:")})
+				// Uninstall: the row removes just that stock app. Setup: the
+				// same row is a MISSING app, so it installs through the
+				// selection like every other row.
+				if m.treeMode == "uninstall" {
+					return m.confirmPreinstallRemove([]string{strings.TrimPrefix(key, "preinstall:")})
+				}
+				return m.confirmInstallSelection()
 			}
 			if it, ok := m.setupByValue[v]; ok {
 				if it.Disabled {
@@ -3810,6 +3826,11 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		case "cleanup":
 			m.push(scrCleanup)
 			m.cleanupPicker = m.rebuildCleanup()
+		case "webapp-browser":
+			m.push(scrWebappBrowser)
+			// Show the last listing (or just Back) straight away, then refresh.
+			m.webappPicker = m.rebuildWebappBrowsers()
+			return m, fetchWebappBrowsersCmd()
 		case "addons":
 			m.push(scrAddons)
 			m.filterOpen = false
@@ -3820,6 +3841,20 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 			return m, fetchAddonsCmd()
 		}
 		return m, nil
+
+	case scrWebappBrowser:
+		if res.Canceled || res.Value == "back" {
+			m.pop()
+			return m, nil
+		}
+		label := res.Value
+		for _, b := range m.webappBrowsers {
+			if b.ID == res.Value {
+				label = b.Label
+				break
+			}
+		}
+		return m, webappBrowserSetCmd(res.Value, label)
 
 	case scrAddons:
 		if res.Canceled || res.Value == "back" {
@@ -4082,7 +4117,7 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		m.restorePicker = m.rebuildRestoreOptions()
 		return m, nil
 
-	case scrThemeFolder, scrThemeImage, scrThemeDone, scrThemeUnlock:
+	case scrThemeFolder, scrThemeImage, scrThemeDone:
 		// One router for the three picker screens of the theme flow; the
 		// two text screens (scrThemeInput, scrThemeName) are handled in the
 		// key switch because Enter on a TextInput never arrives as a pick.
@@ -4928,20 +4963,150 @@ func splitPreinstallKeys(keys []string) (mods, pre []string) {
 	return mods, pre
 }
 
-// confirmPreinstallRemove asks the stock-package removal question. Whatever
-// was waiting behind it — an uninstall (uninstallWait) or an install plan
-// (pendingInstallPlan), possibly neither — resumes after, through the
-// preinstallsMsg done branch.
+// removalExplainer is the one-line warning shared by stock-app removals and
+// mixed uninstalls.
+const removalExplainer = "Stock apps go through `pacman -Rns`, shipped web-app/TUI launchers lose their .desktop (settings stay on disk); modules run their own uninstall."
+
+// preinstallSpaceKeys prefixes entries back to the key `space` resolves them
+// with ("preinstall:aether", "preinstall:desktop:Game Vibes"), so a package
+// gets its pacman size and a launcher is counted as a tiny file.
+func preinstallSpaceKeys(entries []string) []string {
+	keys := make([]string, len(entries))
+	for i, e := range entries {
+		keys[i] = "preinstall:" + e
+	}
+	return keys
+}
+
+// selectionLines renders a ticked set for a confirm's scrollable recap: one
+// row per module, and the stock apps folded into a compact summary so a large
+// selection cannot push the question and buttons off the screen.
+func (m model) selectionLines(mods, pre []string) []string {
+	lines := make([]string, 0, len(mods)+2)
+	for _, k := range mods {
+		label := k
+		for _, it := range m.setupItems {
+			if it.Key == k && it.Label != "" {
+				label = it.Label
+				break
+			}
+		}
+		lines = append(lines, label)
+	}
+	if len(pre) > 0 {
+		names := make([]string, len(pre))
+		for i, p := range pre {
+			names[i] = m.preinstallLabel(p)
+		}
+		lines = append(lines, preinstallRecapLines(names)...)
+	}
+	return lines
+}
+
+// preinstallLabel is the tree's own label for a stock entry, so the recap
+// reads "Obsidian" like the row instead of the package id "obsidian".
+func (m model) preinstallLabel(entry string) string {
+	key := "preinstall:" + entry
+	for _, it := range m.setupItems {
+		if it.Key == key && it.Label != "" {
+			return it.Label
+		}
+	}
+	return strings.TrimPrefix(entry, "desktop:")
+}
+
+// preinstallRecapLines wraps "Omarchy stock apps (N): a, b, c…" over a few
+// rows. One row per package would fill the whole recap window with launchers.
+func preinstallRecapLines(pre []string) []string {
+	head := fmt.Sprintf("Omarchy stock apps (%d): ", len(pre))
+	lines := make([]string, 0, 2)
+	cur := head
+	for i, name := range pre {
+		name = strings.TrimPrefix(name, "desktop:")
+		sep := ""
+		if i > 0 {
+			sep = ", "
+		}
+		if lipgloss.Width(cur+sep+name) > 64 && cur != head {
+			lines = append(lines, cur)
+			cur = "    " + name
+			continue
+		}
+		cur += sep + name
+	}
+	return append(lines, cur)
+}
+
+// recapRows is how many rows a confirm recap may show before it scrolls: the
+// kit dialog is unsized, so the host owns the budget (same as restore/REAPER).
+func (m model) recapRows() int {
+	_, h := m.contentSize()
+	n := h - 10
+	if n > 14 {
+		n = 14
+	}
+	if n < 3 {
+		n = 3
+	}
+	return n
+}
+
+// withRecap attaches the scrollable recap to a confirm, and leaves it alone
+// when there is nothing to list.
+func (m model) withRecap(c tuikit.Confirm, lines []string) tuikit.Confirm {
+	if len(lines) == 0 {
+		return c
+	}
+	return c.SetList("", lines, m.recapRows())
+}
+
+// confirmPreinstallRemove asks the stock-package removal question. A mixed
+// selection (modules waiting in uninstallWait) gets ONE confirm: the recap
+// lists both halves, and a yes removes the stock apps then runs the uninstall,
+// with no second question.
 func (m model) confirmPreinstallRemove(pkgs []string) (model, tea.Cmd) {
 	m.pendingAction = "preinstalls-remove"
 	m.pendingArgs = pkgs
+	m.preinstallOp = "remove"
+	mods := m.uninstallWait
+	question := fmt.Sprintf("Remove %d Omarchy preinstall(s)?", len(pkgs))
+	spaceKeys := preinstallSpaceKeys(pkgs)
+	m.pendingNo, m.pendingYes = "Keep them", "Remove them"
+	if len(mods) > 0 {
+		question = fmt.Sprintf("Uninstall %d selected item(s)?", len(mods)+len(pkgs))
+		spaceKeys = append(append([]string{}, mods...), spaceKeys...)
+		m.pendingNo, m.pendingYes = "Cancel", "Remove"
+	}
 	var cmd tea.Cmd
-	m.pendingMsg, cmd = m.withSpace(fmt.Sprintf("Remove %d Omarchy preinstall(s)?\n\n%s\n\nThey are removed with `pacman -Rns`; their settings stay on disk, so reinstalling the package brings the app back.", len(pkgs), strings.Join(pkgs, ", ")), "uninstall", pkgs)
-	m.pendingNo = "Keep them"
-	m.pendingYes = "Remove them"
+	m.pendingMsg, cmd = m.withSpace(question+"\n\n"+removalExplainer, "uninstall", spaceKeys)
 	m.push(scrConfirm)
-	// Focus "Keep them": a removal must be a deliberate yes.
-	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(0)
+	// Focus "Keep them"/"Cancel": a removal must be a deliberate yes.
+	m.confirm = m.withRecap(tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(0),
+		m.selectionLines(mods, pkgs))
+	return m, cmd
+}
+
+// confirmPreinstallInstall is the Setup mirror of confirmPreinstallRemove:
+// Setup lists the stock apps this machine is MISSING, so ticking one means
+// bringing it back. Modules ticked in the same pass wait in pendingInstallPlan;
+// they share this one confirmation and start once the stock apps are in.
+func (m model) confirmPreinstallInstall(pre []string) (model, tea.Cmd) {
+	m.pendingAction = "preinstalls-install"
+	m.pendingArgs = pre
+	m.preinstallOp = "install"
+	mods := planKeys(m.pendingInstallPlan)
+	question := fmt.Sprintf("Install %d Omarchy preinstall(s)?", len(pre))
+	spaceKeys := preinstallSpaceKeys(pre)
+	if len(mods) > 0 {
+		question = fmt.Sprintf("Install %d selected item(s)?", len(mods)+len(pre))
+		spaceKeys = append(append([]string{}, mods...), spaceKeys...)
+	}
+	var cmd tea.Cmd
+	m.pendingMsg, cmd = m.withSpace(question+"\n\nStock apps go through `pacman -S`; shipped web-app/TUI launchers get their .desktop back from Omarchy's install. Modules install right after.", "install", spaceKeys)
+	m.pendingNo, m.pendingYes = "Cancel", "Install"
+	m.push(scrConfirm)
+	m.confirm = m.withRecap(tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(1),
+		m.selectionLines(mods, pre))
 	return m, cmd
 }
 
@@ -5036,16 +5201,15 @@ func (m model) confirmInstallSelection() (model, tea.Cmd) {
 	mods, pre := splitPreinstallKeys(keys)
 	plan := m.applyPlan()
 	if len(pre) > 0 {
+		// The stock apps and the modules get ONE confirmation (see
+		// confirmPreinstallInstall); the plan waits until they are installed.
 		m.pendingInstallPlan = plan
-		return m.confirmPreinstallRemove(pre)
-	}
-	if len(mods) == 0 {
-		return m, nil
+		return m.confirmPreinstallInstall(pre)
 	}
 	// A row whose archive is missing is fully selectable, but Enter explains
 	// what is missing and offers to download it instead of starting an install
 	// that cannot succeed.
-	for _, k := range keys {
+	for _, k := range mods {
 		var hit SetupItemRec
 		found := false
 		for _, it := range m.setupItems {
@@ -5068,11 +5232,13 @@ func (m model) confirmInstallSelection() (model, tea.Cmd) {
 	m.pendingAction = "apply"
 	m.pendingArgs = plan
 	var cmd tea.Cmd
-	m.pendingMsg, cmd = m.withSpace(fmt.Sprintf("Install %d selected item(s)?\n\n%s", len(keys), strings.Join(keys, "\n")), "install", planKeys(plan))
+	m.pendingMsg, cmd = m.withSpace(fmt.Sprintf("Install %d selected item(s)?", len(keys)), "install", planKeys(plan))
 	m.pendingNo = "Cancel"
 	m.pendingYes = "Install"
 	m.push(scrConfirm)
-	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(1)
+	m.confirm = m.withRecap(
+		tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(1),
+		m.selectionLines(mods, nil))
 	return m, cmd
 }
 
@@ -5083,43 +5249,32 @@ func (m model) confirmUninstallSelection() (model, tea.Cmd) {
 		m.toast, _ = m.toast.SetWarn("nothing selected — press tab to select items")
 		return m, nil
 	}
-	return m.startUninstall(keys, fmt.Sprintf("Uninstall %d selected item(s)?\n\n%s",
-		len(keys), strings.Join(keys, "\n")))
+	return m.startUninstall(keys, fmt.Sprintf("Uninstall %d selected item(s)?", len(keys)))
 }
 
-// resumeInstallPlan shows the install confirm for a plan stashed behind a
-// preinstall removal. Nothing stashed: nothing happens.
+// resumeInstallPlan starts the module half of a mixed selection whose ONE
+// confirmation already covered it. Nothing stashed: nothing happens.
 func (m model) resumeInstallPlan() (model, tea.Cmd) {
 	plan := m.pendingInstallPlan
 	m.pendingInstallPlan = nil
 	if len(plan) == 0 {
 		return m, nil
 	}
-	n := 0
-	var names []string
-	for _, g := range plan {
-		parts := strings.Split(g, "\t")
-		if len(parts) < 2 {
-			continue
-		}
-		for _, k := range parts[1:] {
-			n++
-			if it, ok := m.setupByValue[setupValue(parts[0], k)]; ok {
-				names = append(names, it.Label)
-			} else {
-				names = append(names, k)
-			}
-		}
+	return m.stagedInstall(plan)
+}
+
+// resumeAfterPreinstalls runs whatever waited behind the stock half of a
+// selection. The confirmation already covered both halves, so the module
+// action starts here instead of asking a second time. Neither waiting: just
+// refresh the tree.
+func (m model) resumeAfterPreinstalls() (model, tea.Cmd) {
+	if len(m.uninstallWait) > 0 {
+		return m.runUninstallNow()
 	}
-	m.pendingAction = "apply"
-	m.pendingArgs = plan
-	var cmd tea.Cmd
-	m.pendingMsg, cmd = m.withSpace(fmt.Sprintf("Install %d selected item(s)?\n\n%s", n, strings.Join(names, "\n")), "install", planKeys(plan))
-	m.pendingNo = "Cancel"
-	m.pendingYes = "Install"
-	m.push(scrConfirm)
-	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes)
-	return m, cmd
+	if len(m.pendingInstallPlan) > 0 {
+		return m.resumeInstallPlan()
+	}
+	return m, m.refetchTree()
 }
 
 // planKeys flattens the grouped apply plan ("folder<TAB>key<TAB>key") back to
@@ -5167,8 +5322,29 @@ func (m model) resumeUninstall() (model, tea.Cmd) {
 	m.pendingNo = "Cancel"
 	m.pendingYes = "Uninstall"
 	m.push(scrConfirm)
-	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(1)
+	m.confirm = m.withRecap(
+		tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).SetFocus(1),
+		m.selectionLines(keys, nil))
 	return m, cmd
+}
+
+// runUninstallNow starts the module half of a mixed uninstall whose single
+// confirmation already covered it: no second prompt. Ableton still gets its
+// own interactive flow, with the rest of the batch held behind it.
+func (m model) runUninstallNow() (model, tea.Cmd) {
+	keys, msg := m.uninstallWait, m.uninstallMsg
+	m.uninstallWait, m.uninstallMsg = nil, ""
+	if len(keys) == 0 {
+		return m, nil
+	}
+	if i := indexOfAbleton(keys); i >= 0 {
+		m.uninstallWait = append(append([]string(nil), keys[:i]...), keys[i+1:]...)
+		m.uninstallMsg = msg
+		return m.runAbletonUninstall(keys[i])
+	}
+	m.pendingAction = "uninstall"
+	m.pendingArgs = keys
+	return m.startWorking("Uninstalling", workingArgs("uninstall", keys)...)
 }
 
 // rebuildSetup rebuilds the LEVEL-1 Setup picker: the categories as plain
@@ -5339,7 +5515,7 @@ var categoryPurpose = map[string]string{
 	"lame":        "Local language models and the switches around Omarchy's agentic layer. Model data can be large; the row that installs it is the row that explains the trade-off.",
 	"themes":      "Extra Omarchy themes that can be installed and removed here. Your current theme and wallpaper are not changed by listing them.",
 	"vms":         "Virtual machines for Windows and Omarchy. The disk images are large; removing a VM module keeps the images unless you explicitly remove them.",
-	"preinstalls": "Stock Omarchy packages listed for deliberate removal. Their settings stay on disk, so reinstalling the package brings the app back.",
+	"preinstalls": "Stock Omarchy apps: packages and shipped launchers (Game Vibes, Google, ChatGPT…). Setup shows the ones this machine is missing, Uninstall the ones present; the backup keeps or removes the present ones on restore.",
 	"patches":     "Removal rows for vendor patches that are currently applied. Each row restores the original files.",
 }
 
@@ -5780,6 +5956,10 @@ func (m model) buildSetupRows(uninstall bool, open map[string]bool, idx map[stri
 		if len(parentRows) == 0 {
 			continue
 		}
+		// BuildFolderTree fills the square from the folder's own rows, and a
+		// parent (Themes over user/defaults) has none — its children are the
+		// nested folders. Set it from the aggregated counts instead.
+		parentRows[0].Filled = total > 0 && marked == total
 		out = append(out, parentRows[0])
 		labels := map[string]string{}
 		if c := idx[f.Folder]; c != nil {
@@ -7732,10 +7912,35 @@ func (m model) settingsItems2() []tuikit.PickerItem {
 				Value: m.crashNotify,
 			},
 		},
+		{Display: "Web app browser", Value: "webapp-browser"},
 		{Display: "Cleanup temporary files", Value: "cleanup"},
 		{Display: "Addons", Value: "addons", Engage: true},
 		{Display: "Back", Value: "back"},
 	}
+}
+
+// rebuildWebappBrowsers turns the backend listing into the picker rows. The
+// browser already in use carries the accent badge, so one glance answers
+// "which one do the web apps use now?".
+func (m model) rebuildWebappBrowsers() navPicker {
+	items := make([]tuikit.PickerItem, 0, len(m.webappBrowsers)+1)
+	cur := ""
+	for _, b := range m.webappBrowsers {
+		it := tuikit.PickerItem{Display: b.Label, Value: b.ID}
+		if b.Current {
+			it.Badge = "●"
+			cur = b.ID
+		}
+		items = append(items, it)
+	}
+	if len(m.webappBrowsers) == 0 {
+		// An empty list would look like a broken screen; say why it is empty.
+		// Enter on it behaves like Back.
+		items = []tuikit.PickerItem{{Display: "No Chromium-based browser installed", Value: "back"}}
+	} else {
+		items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
+	}
+	return newNavPicker("Web app browser:", items).SetSize(m.contentSize()).SelectValue(cur)
 }
 
 // extrasHelpKeys keeps the Extras legend identical to every other settings

@@ -41,7 +41,7 @@ chmod +x "$HOME/.local/bin/omarchy-vm" "$HOME/.local/bin/reaper-launch"
 cat > "$TMP/selection.tsv" <<'EOF'
 apps	reaper
 apps	keepassxc
-plugins	battery-management	brightness
+plugins	battery-management	touchpad
 EOF
 export BACKUP_APPS_SELECTION_FILE="$TMP/selection.tsv"
 
@@ -73,7 +73,7 @@ archive="$(find "$OMARCHY_BACKUP_DIR" -maxdepth 1 -name '*.tar.gz' -print -quit)
 [[ -n $archive ]]
 mkdir "$TMP/unpacked"
 tar xzf "$archive" -C "$TMP/unpacked"
-[[ "$(cat "$TMP/unpacked/install.list")" == $'# install.list — packages selected in the mosquitOmarchy TUI\napps\treaper\napps\tkeepassxc\nplugins\tbattery-management\tbrightness' ]]
+[[ "$(cat "$TMP/unpacked/install.list")" == $'# install.list — packages selected in the mosquitOmarchy TUI\napps\treaper\napps\tkeepassxc\nplugins\tbattery-management\ttouchpad' ]]
 
 tar tzf "$TMP/unpacked/config-backup.tar.gz" > "$TMP/config-paths"
 grep -q '^\.config/windows/user.conf$' "$TMP/config-paths"

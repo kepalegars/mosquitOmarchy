@@ -50,6 +50,8 @@ set -euo pipefail
 
 PS_ROOT="${OMARCHY_POWER_SUPPLY_PATH:-/sys/class/power_supply}"
 IDLE_W="${BATTERY_STATUS_IDLE_W:-0.1}"
+SLEEP_RUN_DIR="${OMARCHY_SLEEP_RUN_DIR:-/run/omarchy}"
+STATE_DIR="${OMARCHY_BATTERY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/battery}"
 
 # Read a sysfs attribute, tolerating absence/permission noise. Empty on failure.
 _attr() { [[ -r $1 ]] && cat "$1" 2>/dev/null || true; }
@@ -125,12 +127,160 @@ battery_percentage() {
   printf '%d\n' "$c"
 }
 
+# One `upower -i` per run, shared by the 4.6 keys. Many drivers expose health,
+# firmware charge thresholds and cycle count only through UPower, not sysfs.
+_UPOWER_INFO=""
+_UPOWER_FOR=""
+upower_info() {
+  local bat updev
+  # A fixture sysfs tree means the real UPower daemon knows nothing about it.
+  [[ -n ${OMARCHY_POWER_SUPPLY_PATH:-} ]] && return 0
+  bat=$(battery_supply) || return 0
+  if [[ $_UPOWER_FOR != $bat ]]; then
+    updev=$(upower -e 2>/dev/null | grep -m1 "/${bat}\$" || true)
+    [[ -n $updev ]] || updev=$(upower -e 2>/dev/null | grep -m1 '/battery_' || true)
+    _UPOWER_INFO=""
+    [[ -n $updev ]] && _UPOWER_INFO=$(upower -i "$updev" 2>/dev/null || true)
+    _UPOWER_FOR=$bat
+  fi
+  printf '%s\n' "$_UPOWER_INFO"
+}
+
+# start/end from sysfs (ground truth) else UPower's threshold, which is what a
+# firmware-only charge limit exposes. 0/100 means "no limit".
 charge_thresholds() {
-  local bat s e
-  bat=$(battery_supply) || { echo " "; echo " "; return 0; }
+  local bat s e en uend ustart
+  bat=$(battery_supply) || { printf '0\n100\n'; return 0; }
   s=$(_attr "$PS_ROOT/$bat/charge_control_start_threshold")
   e=$(_attr "$PS_ROOT/$bat/charge_control_end_threshold")
-  printf '%s\n%s\n' "${s:-0}" "${e:-100}"
+  if [[ -n $e ]]; then
+    if (( e > 0 && e < 100 )); then
+      printf '%s\n%s\n' "${s:-0}" "$e"
+    else
+      printf '0\n100\n'
+    fi
+    return 0
+  fi
+  local info; info=$(upower_info)
+  en=$(awk '/charge-threshold-enabled:/ { print tolower($2); exit }' <<<"$info")
+  uend=$(awk '/charge-end-threshold:/ { gsub(/%/, "", $2); print int($2); exit }' <<<"$info")
+  ustart=$(awk '/charge-start-threshold:/ { gsub(/%/, "", $2); print int($2); exit }' <<<"$info")
+  if [[ $en != "no" && -n $uend ]] && (( uend > 0 && uend < 100 )); then
+    printf '%s\n%s\n' "${ustart:-0}" "$uend"
+  else
+    printf '0\n100\n'
+  fi
+}
+
+# Battery health, full vs design capacity (clamped to 1..100), else UPower's
+# own capacity figure. Empty when neither is known.
+battery_health() {
+  local bat full design cap
+  bat=$(battery_supply) || { echo ""; return 0; }
+  full=$(_attr "$PS_ROOT/$bat/energy_full")
+  [[ -n $full ]] || full=$(_attr "$PS_ROOT/$bat/charge_full")
+  design=$(_attr "$PS_ROOT/$bat/energy_full_design")
+  [[ -n $design ]] || design=$(_attr "$PS_ROOT/$bat/charge_full_design")
+  cap=$(awk '/^ *capacity:/ { gsub(/%/, "", $2); print $2; exit }' <<<"$(upower_info)")
+  awk -v full="${full:-}" -v design="${design:-}" -v cap="${cap:-}" 'BEGIN {
+    pct = -1
+    if (full + 0 > 0 && design + 0 > 0) pct = (full / design) * 100
+    else if (cap + 0 > 0) pct = cap + 0
+    if (pct <= 0) exit
+    if (pct > 100) pct = 100
+    printf "%d", int(pct + 0.5)
+  }'
+}
+
+battery_cycles() {
+  local bat c
+  bat=$(battery_supply) || return 0
+  c=$(_attr "$PS_ROOT/$bat/cycle_count")
+  [[ -n $c ]] && printf '%s\n' "$c"
+  return 0
+}
+
+# Emit the 4.6 charge-limit control keys. Sets LIMIT_SUPPORTED/LIMIT_STATE/
+# LIMIT_MODE/LIMIT_END/LIMIT_START for emit_shell.
+read_charge_limit() {
+  local bat info sup en sysfs_start sysfs_end uend ustart
+  LIMIT_SUPPORTED=0 LIMIT_STATE=off LIMIT_MODE=threshold LIMIT_END="" LIMIT_START=""
+  bat=$(battery_supply) || return 0
+  info=$(upower_info)
+  sup=$(awk '/charge-threshold-supported:/ { print tolower($2); exit }' <<<"$info")
+  en=$(awk '/charge-threshold-enabled:/ { print tolower($2); exit }' <<<"$info")
+  uend=$(awk '/charge-end-threshold:/ { gsub(/%/, "", $2); print int($2); exit }' <<<"$info")
+  ustart=$(awk '/charge-start-threshold:/ { gsub(/%/, "", $2); print int($2); exit }' <<<"$info")
+  sysfs_end=$(_attr "$PS_ROOT/$bat/charge_control_end_threshold")
+  sysfs_start=$(_attr "$PS_ROOT/$bat/charge_control_start_threshold")
+
+  if [[ $sup == "yes" || -r $PS_ROOT/$bat/charge_control_end_threshold ]]; then
+    LIMIT_SUPPORTED=1
+  else
+    return 0
+  fi
+
+  if [[ ! -r $PS_ROOT/$bat/charge_control_end_threshold && $sup == "yes" && -z $uend ]]; then
+    LIMIT_MODE="firmware"
+  fi
+
+  if [[ $en == "yes" ]] || { [[ -n $sysfs_end ]] && (( sysfs_end > 0 && sysfs_end < 100 )); }; then
+    LIMIT_STATE="on"
+  elif [[ $LIMIT_MODE == "firmware" ]] && command -v busctl >/dev/null 2>&1; then
+    local updev
+    updev=$(upower -e 2>/dev/null | grep -m1 "/${bat}\$" || true)
+    if [[ -n $updev ]]; then
+      updev=${updev#/org/freedesktop/UPower/devices/}
+      if [[ $(busctl get-property org.freedesktop.UPower "/org/freedesktop/UPower/devices/$updev" \
+              org.freedesktop.UPower.Device ChargeThresholdEnabled 2>/dev/null || true) == "b true" ]]; then
+        LIMIT_STATE="on"
+      fi
+    fi
+  fi
+  if [[ $LIMIT_STATE != "on" && -f $STATE_DIR/top-up-once ]]; then
+    LIMIT_STATE="once"
+  fi
+
+  LIMIT_END=$uend
+  if [[ -z $LIMIT_END && -n $sysfs_end ]] && (( sysfs_end > 0 && sysfs_end < 100 )); then
+    LIMIT_END=$sysfs_end
+  fi
+  if [[ -z $LIMIT_END && $LIMIT_MODE == "threshold" ]]; then
+    LIMIT_END=80
+  fi
+  LIMIT_START=$ustart
+  [[ -n $LIMIT_START ]] || LIMIT_START=$sysfs_start
+}
+
+# Last sleep telemetry written by Omarchy's sleep hook. Only a real drain on
+# battery (>= 5 min) is worth showing; <300 s is a blink, not a sleep.
+emit_sleep() {
+  local f="$SLEEP_RUN_DIR/last-sleep"
+  [[ -r $f ]] || return 0
+  local mode="" dur="" ac="0" dpct="" pct_hr="" w="" s0ix=""
+  while IFS=$'\t' read -r key val; do
+    case "$key" in
+      mode) mode=$val ;;
+      duration_s) dur=$val ;;
+      ac_plugged) ac=$val ;;
+      delta_pct) dpct=$val ;;
+      drain_pct_hr) pct_hr=$val ;;
+      drain_w) w=$val ;;
+      s0ix_pct) s0ix=$val ;;
+    esac
+  done <"$f"
+  [[ $ac == "0" && $dur =~ ^[0-9]+$ ]] && (( dur >= 300 )) || return 0
+  local minutes=$(( (dur + 30) / 60 ))
+  local formatted
+  formatted=$(awk -v m="$minutes" 'BEGIN{ h=int(m/60); r=m%60; if (h>0 && r>0) printf "%dh %dm", h, r; else if (h>0) printf "%dh", h; else printf "%dm", r }')
+  [[ -n $formatted ]] || return 0
+  printf 'sleep_duration\t%s\n' "$formatted"
+  [[ -n $dpct ]] && printf 'sleep_drain_pct\t%s%%\n' "$dpct"
+  [[ -n $pct_hr ]] && printf 'sleep_drain_pct_hr\t%s%%/h\n' "$pct_hr"
+  [[ -n $w ]] && printf 'sleep_drain_w\t%sW\n' "$w"
+  [[ -n $s0ix ]] && printf 'sleep_s0ix\t%s%%\n' "$s0ix"
+  [[ -n $mode ]] && printf 'sleep_mode\t%s\n' "$mode"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -284,33 +434,31 @@ time_seconds() {
   if [[ -n $secs ]]; then echo "$secs"; return 0; fi
 
   # upower: "time to empty:  1.5 hours" / "time to full:  42.0 minutes"
-  local updev
-  updev=$(upower -e 2>/dev/null | grep BAT | head -n 1)
-  if [[ -n $updev ]]; then
-    upower -i "$updev" 2>/dev/null | awk -v want="$f" '
-      /time to (empty|full):/ {
-        key = (index($0, "empty") ? "time_to_empty_now" : "time_to_full_now")
-        if (key != want) next
-        # upower prints "time to empty:  1.3 hours" -- value first, unit last,
-        # so the number is $(NF-1) and the unit is $NF (the reverse of what you
-        # would guess from "N unit" and silently yields an empty string).
-        unit = $NF; v = $(NF-1)
-        if (v == "never") { print ""; exit }
-        if (unit ~ /^second/) print int(v)
-        else if (unit ~ /^minute/) print int(v*60)
-        else if (unit ~ /^hour/) print int(v*3600)
-        exit
-      }'
-    return 0
-  fi
-  echo ""
+  local info
+  info=$(upower_info)
+  [[ -n $info ]] || { echo ""; return 0; }
+  awk -v want="$f" '
+    /time to (empty|full):/ {
+      key = (index($0, "empty") ? "time_to_empty_now" : "time_to_full_now")
+      if (key != want) next
+      # upower prints "time to empty:  1.3 hours" -- value first, unit last,
+      # so the number is $(NF-1) and the unit is $NF (the reverse of what you
+      # would guess from "N unit" and silently yields an empty string).
+      unit = $NF; v = $(NF-1)
+      if (v == "never") { print ""; exit }
+      if (unit ~ /^second/) print int(v)
+      else if (unit ~ /^minute/) print int(v*60)
+      else if (unit ~ /^hour/) print int(v*3600)
+      exit
+    }' <<<"$info"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
 emit_shell() {
-  local pct state rate size time start end
+  local pct state rate size time start end health cycles
   pct=$(battery_percentage)
   [[ -n $pct ]] || { echo "no battery"; exit 0; }
   state=$(report_state)
@@ -329,12 +477,28 @@ emit_shell() {
   printf 'size\t%sWh\n' "${size:-}"
   printf 'time\t%s\n' "$time"
   if [[ -n $end && $end -lt 100 ]]; then
-    if [[ -n $start && $start != "$end" ]]; then
+    if [[ -n $start && $start != "$end" && $start != "0" ]]; then
       printf 'threshold\t%s-%s%%\n' "$start" "$end"
     else
       printf 'threshold\t%s%%\n' "$end"
     fi
   fi
+
+  # 4.6 contract: health / cycle count / charge-limit control / last sleep.
+  health=$(battery_health)
+  [[ -n $health ]] && printf 'health\t%s%%\n' "$health"
+  cycles=$(battery_cycles)
+  [[ -n $cycles ]] && printf 'cycles\t%s\n' "$cycles"
+  read_charge_limit
+  printf 'limit_supported\t%s\n' "$LIMIT_SUPPORTED"
+  if (( LIMIT_SUPPORTED == 1 )); then
+    printf 'limit_state\t%s\n' "$LIMIT_STATE"
+    printf 'limit_mode\t%s\n' "$LIMIT_MODE"
+    [[ -n $LIMIT_END ]] && printf 'limit_end\t%s\n' "$LIMIT_END"
+    [[ -n $LIMIT_START ]] && printf 'limit_start\t%s\n' "$LIMIT_START"
+  fi
+  emit_sleep
+
   printf 'external-power\t%s\n' "$(external_power)"
 }
 
@@ -412,9 +576,9 @@ battery_fingerprint() {
   bat=$(battery_supply) || { printf 'no-battery\n'; return 0; }
 
   for f in status capacity power_now current_now voltage_now \
-           energy_full charge_full charge_control_start_threshold \
-           charge_control_end_threshold time_to_empty_now \
-           time_to_full_now; do
+           energy_full energy_full_design charge_full charge_full_design \
+           charge_control_start_threshold charge_control_end_threshold \
+           cycle_count time_to_empty_now time_to_full_now; do
     acc+="$f=$(_attr "$PS_ROOT/$bat/$f");"
   done
 

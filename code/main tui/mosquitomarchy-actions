@@ -71,6 +71,8 @@ fi
 source "$SETUP"
 # shellcheck source=../../lib/plugin-clone.bash
 source "$APP_DIR/code/lib/plugin-clone.bash"
+# shellcheck source=../../lib/webapp-browser.bash
+source "$APP_DIR/code/lib/webapp-browser.bash"
 
 # ── JSON helpers (single-line, no trailing comma, escaped) ────────────────
 #
@@ -606,7 +608,7 @@ cmd_theme_pick(){
   printf '%s\n' "${out:-}"
 }
 
-# cmd_theme_create <dir> <image> <name> [apply] [unlock on|off]
+# cmd_theme_create <dir> <image> <name> [apply]
 #
 # Runs the generator with --log so the TUI's "See log" row has a real file to
 # show. Without the apply flag create-theme.sh only BUILDS the theme: applying
@@ -621,12 +623,8 @@ cmd_theme_create(){
   local log="$HOME/.local/state/mosquitomarchy/theme-create.log"
   : > "$log"
 
-  # $5 = unlock (on|off). Defaults to on so an older caller keeps the complete
-  # theme; the TUI passes the toggle's own value.
-  local unlock="${5:-on}"
   local args=(--dir "$dir" --image "$image" --name "$name" --log "$log" --no-apply)
   [[ $apply == apply ]] && args+=(--apply)
-  if [[ $unlock == off ]]; then args+=(--no-unlock-style); else args+=(--unlock-style); fi
 
   YES=1 RESULTS=() MODULE_FAILURES=0
   # Not run_module: this is not a module of the plan, it is a one-off action
@@ -768,16 +766,26 @@ tree_fingerprint(){
     body="$(<"$f")"          # a redirect, no fork
     out+="|${f##*/}:${#body}"
   done < <(tui_scripts)
+  # The tree is built by THIS script: an edit here (a new folder, a changed
+  # row, a star) must invalidate a cached tree even when no TUI script moved.
+  local _acts=''
+  [[ -r $ACTIONS_DIR/mosquitomarchy-actions ]] && _acts="$(<"$ACTIONS_DIR/mosquitomarchy-actions")"
+  out+="|a${#_acts}"
   local _versions=''
   [[ -r "$SCRIPT_DIR/VERSIONS" ]] && _versions="$(<"$SCRIPT_DIR/VERSIONS")"
   out+="|v${REPO_VERSION:-}|vs${_versions//$'\n'/;}|f${#FIXES[@]}|t${#TWEAKS[@]}|c${#CATEGORIES[@]}|o${#MODULES[@]}"
   # The Setup/Uninstall trees embed the stock preinstall list (a "Preinstalls"
-  # folder with one row per package), so the list is an INPUT to the tree:
-  # without it, a cached tree from before the folder existed keeps being
-  # served. stock_preinstalls is a pure builtin printf — no external fork.
-  local _pre
-  _pre="$(stock_preinstalls)"
-  out+="|pre${#_pre}"
+  # folder with one row per app, package or shipped launcher), so the list is
+  # an INPUT to the tree: without it, a cached tree keeps being served. Setup
+  # also greys the ones present (Uninstall lists exactly those), so PRESENCE is
+  # an input too: installing a stock app outside the manager must not leave a
+  # greying/label behind until the next script edit.
+  local _pre _pp _pres=''
+  _pre="$(stock_preinstall_entries)"
+  while IFS= read -r _pp; do
+    preinstall_present "$_pp" && _pres+="$_pp;"
+  done <<< "$_pre"
+  out+="|pre${#_pre}:$_pres"
   # Whether a big installer is on disk is an INPUT to the tree, not a detail of
   # it: Setup greys out the module that needs it. Without this in the key, the
   # greying could not appear until the 30-minute reap, and — the part that
@@ -1077,32 +1085,28 @@ _setup_tree(){
   folders+=("audio-stack"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s,"bundle":%s}' \
     "$(json_str audio-stack)" "$(json_str audio-stack)" false "$(json_str mosquito)" true)")
 
-  # Preinstalls live in Setup too: every stock package as its own row,
-  # visible on unfold, nothing greyed. Ticking/installing never applies —
-  # the TUI routes these rows to removal and strips them from install
-  # plans (the install path below ignores them defensively too).
+  # Preinstalls live in Setup as the stock apps this machine is MISSING:
+  # a missing row is installable here (package or shipped launcher), and a row
+  # that is already there is greyed because Uninstall is where it goes. This is
+  # the mirror image of the Uninstall folder, which lists only what is present.
   {
-    local -a pre_seen=()
+    local -a pre_all=()
     local pp pl
     while read -r pp; do
       [[ -n $pp ]] || continue
-      pre_seen+=("$pp")
-    done < <(stock_preinstalls)
-    if ((${#pre_seen[@]})); then
+      pre_all+=("$pp")
+    done < <(stock_preinstall_entries)
+    if ((${#pre_all[@]})); then
       folders+=("Preinstalls"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s}' \
         "$(json_str preinstalls)" "$(json_str "Preinstalls")" false)")
-      for pp in "${pre_seen[@]}"; do
+      for pp in "${pre_all[@]}"; do
         pl="$(preinstall_label "$pp")"
-        # A stock preinstall that is already gone has nothing to remove. Keep
-        # the row (so the stock set is still visible) but grey it, with no
-        # blurb: selecting it used to reach a "Remove 1 preinstall?" confirm
-        # that freed 0 KiB.
-        if pkg_has "$pp"; then
-          items+=("preinstalls/$pp"$'\t'"$(printf '{"folder":%s,"key":%s,"label":%s}' \
+        if preinstall_present "$pp"; then
+          items+=("preinstalls/$pp"$'\t'"$(printf '{"folder":%s,"key":%s,"label":%s,"disabled":true}' \
             "$(json_str preinstalls)" "$(json_str "preinstall:$pp")" \
             "$(json_str "$pl")")")
         else
-          items+=("preinstalls/$pp"$'\t'"$(printf '{"folder":%s,"key":%s,"label":%s,"disabled":true}' \
+          items+=("preinstalls/$pp"$'\t'"$(printf '{"folder":%s,"key":%s,"label":%s}' \
             "$(json_str preinstalls)" "$(json_str "preinstall:$pp")" \
             "$(json_str "$pl")")")
         fi
@@ -1277,8 +1281,8 @@ uninstall_state_signature(){
   # Still-present stock preinstalls (input to the Preinstalls folder).
   while read -r pp; do
     [[ -n $pp ]] || continue
-    pkg_has "$pp" && sig+="pre:$pp|"
-  done < <(stock_preinstalls)
+    preinstall_present "$pp" && sig+="pre:$pp|"
+  done < <(stock_preinstall_entries)
   # Theme folders, so deleting/creating a theme invalidates the cached tree.
   while IFS= read -r mid; do [[ -n $mid ]] && sig+="utheme:$mid|"; done < <(theming_created_themes)
   achraf67_theme_present && sig+="utheme:achraf67|"
@@ -1513,9 +1517,9 @@ _uninstall_tree(){
     local pp
     while read -r pp; do
       [[ -n $pp ]] || continue
-      pkg_has "$pp" || continue
+      preinstall_present "$pp" || continue
       pre_have+=("$pp")
-    done < <(stock_preinstalls)
+    done < <(stock_preinstall_entries)
     if ((${#pre_have[@]})); then
       folders+=("Preinstalls"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s}' \
         "$(json_str preinstalls)" "$(json_str "Preinstalls")" false)")
@@ -1820,17 +1824,25 @@ cmd_backup_options(){
   tree+=$'\n'"$(printf '{"folder":%s,"key":%s,"label":%s,"info":%s}' \
     "$(json_str lame)" "$(json_str remove-ai)" \
     "$(json_str "remove omarchy's agentic stuff")" "$(json_str "")")"
-  tree+=$'\n'"$(printf '{"folder":%s,"label":%s,"accent":%s}' \
-    "$(json_str preinstalls)" \
-    "$(json_str "Preinstalls (uncheck what you don't want)")" false)"
+  local -a pre_present=()
   local pp pl
   while read -r pp; do
     [[ -n $pp ]] || continue
-    pl="$(preinstall_label "$pp")"
-    tree+=$'\n'"$(printf '{"folder":%s,"key":%s,"label":%s}' \
-      "$(json_str preinstalls)" "$(json_str "preinstall:$pp")" \
-      "$(json_str "$pl")")"
-  done < <(stock_preinstalls)
+    # Only what is on this machine: the restore exclusion list is about apps
+    # the next restore should remove, so an absent one has nothing to act on.
+    preinstall_present "$pp" && pre_present+=("$pp")
+  done < <(stock_preinstall_entries)
+  if ((${#pre_present[@]})); then
+    tree+=$'\n'"$(printf '{"folder":%s,"label":%s,"accent":%s}' \
+      "$(json_str preinstalls)" \
+      "$(json_str "Preinstalls (uncheck what you don't want)")" false)"
+    for pp in "${pre_present[@]}"; do
+      pl="$(preinstall_label "$pp")"
+      tree+=$'\n'"$(printf '{"folder":%s,"key":%s,"label":%s}' \
+        "$(json_str preinstalls)" "$(json_str "preinstall:$pp")" \
+        "$(json_str "$pl")")"
+    done
+  fi
 
   # A saved selection made against an older tree (before modules moved into
   # this screen) must not open the page with everything UNticked: if none of
@@ -3246,7 +3258,13 @@ cmd_backup_manifest(){
       first_item=1; first_label=1
       for item in "${keys[@]:-}"; do
         [[ -n $item ]] || continue
-        case $item in theme:*|stocktheme:*|omarchyplugin:*) continue ;; esac
+        case $item in
+          theme:*|stocktheme:*|omarchyplugin:*) continue ;;
+          # The preinstall group is a removal list. An app that is not on this
+          # machine has nothing to remove, so it does not appear in the
+          # restore tree either.
+          preinstall:*) preinstall_present "${item#preinstall:}" || continue ;;
+        esac
         ((first_item)) || items+=','
         first_item=0
         items+="$(json_str "$item")"
@@ -3444,21 +3462,56 @@ cmd_add_shortcut(){
 # module-sizes.tsv — and flags the rest unknown. The TUI only ever displays
 # this line; nothing blocks or refuses on it.
 _pkg_kb(){ # _pkg_kb S|Q <pkg> -> size in KiB on stdout, rc=1 when unknown
-  local out line val unit
+  local out
   if [[ $1 == S ]]; then
-    out=$(LC_ALL=C timeout 10 pacman -Si -- "$2" 2>/dev/null) || return 1
+    out=$(LC_ALL=C timeout 10 pacman -Si -- "$2" 2>/dev/null) || out=
   else
-    out=$(LC_ALL=C timeout 10 pacman -Qi -- "$2" 2>/dev/null) || return 1
+    out=$(LC_ALL=C timeout 10 pacman -Qi -- "$2" 2>/dev/null) || out=
   fi
-  [[ -n $out ]] || return 1
-  line=$(awk -F: '/^Installed Size[[:space:]]*:/ {gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}' <<<"$out")
+  if _size_text_kb "$out"; then
+    return 0
+  fi
+  # AUR packages have no sync DB row (a removed package has neither): the
+  # built package the AUR helper left in its cache is the last resort.
+  _aur_cache_kb "$2"
+}
+
+# _size_text_kb reads the "Installed Size" of any `pacman -Si/-Qi/-Qpi`
+# output and prints it in KiB. rc=1 when the line is absent or unreadable.
+_size_text_kb(){ # <pacman info text>
+  local line val unit
+  [[ -n $1 ]] || return 1
+  line=$(awk -F: '/^Installed Size[[:space:]]*:/ {gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}' <<<"$1")
   [[ -n $line ]] || return 1
   val=${line% *}; unit=${line##* }
   awk -v v="$val" -v u="$unit" 'BEGIN{
     if (u=="B") m=1/1024; else if (u=="KiB") m=1; else if (u=="MiB") m=1024;
     else if (u=="GiB") m=1048576; else exit 1
     printf "%d\n", v*m
-  }' || return 1
+  }'
+}
+
+# pacman cannot size an AUR package that is not installed, but yay/paru keep
+# the package they built, and `pacman -Qpi` reads its exact installed size.
+# Newest file first, so an older build in the cache does not win.
+_aur_cache_file(){ # pkg -> newest built package path, rc=1 when none
+  local d f
+  for d in "${XDG_CACHE_HOME:-$HOME/.cache}/yay/$1" \
+           "${XDG_CACHE_HOME:-$HOME/.cache}/paru/clone/$1"; do
+    [[ -d $d ]] || continue
+    f=$(find "$d" -maxdepth 1 -type f -name "$1-[0-9]*.pkg.tar.zst" -printf '%T@ %p\n' 2>/dev/null \
+      | sort -rn | head -n1 | cut -d' ' -f2-)
+    [[ -n $f ]] && { printf '%s\n' "$f"; return 0; }
+  done
+  return 1
+}
+
+_aur_cache_kb(){ # pkg -> installed size of its cached build, rc=1 when none
+  local f out
+  f=$(_aur_cache_file "$1") || return 1
+  [[ -n $f ]] || return 1
+  out=$(LC_ALL=C timeout 10 pacman -Qpi -- "$f" 2>/dev/null) || return 1
+  _size_text_kb "$out"
 }
 
 # Extra paths a module owns outside its packages (VM images, Wine prefixes,
@@ -3475,6 +3528,22 @@ _space_manifest_row(){ # key -> the TSV row, rc=1 when the key is not listed
   local f
   f="$(_space_manifest_file)" || return 1
   awk -F'|' -v k="$1" '!/^[[:space:]]*#/ && $1==k {print; exit}' "$f"
+}
+
+# A theme is a folder, not a package: the local copy when one exists,
+# otherwise Omarchy's stock copy it would be installed from.
+_space_theme_dir(){ # stocktheme:<slug> | theme:<slug> -> folder, rc=1 otherwise
+  local slug d
+  case "$1" in
+    stocktheme:*) slug="${1#stocktheme:}" ;;
+    theme:*) slug="${1#theme:}" ;;
+    *) return 1 ;;
+  esac
+  [[ -n $slug ]] || return 1
+  for d in "$HOME/.config/omarchy/themes/$slug" "/usr/share/omarchy/themes/$slug"; do
+    [[ -d $d ]] && { printf '%s\n' "$d"; return 0; }
+  done
+  return 1
 }
 
 # GPU-specific OpenCL package, using the same lspci mapping as
@@ -3510,6 +3579,14 @@ _space_davinci_temp_ok(){
 #   3 = known to install nothing, 1 = unknown.
 # TUI rows are package names by construction. Module
 # mappings stay narrow: only packages the module really adds/removes.
+_space_is_fix_or_tweak(){ # id -> rc 0 for a config-only quick fix/tweak
+  local e
+  for e in "${FIXES[@]:-}" "${TWEAKS[@]:-}"; do
+    [[ ${e%%:*} == "$1" ]] && return 0
+  done
+  return 1
+}
+
 _space_pkgs(){
   local op="$1" key="$2" url
   case "$key" in
@@ -3518,10 +3595,20 @@ _space_pkgs(){
       url="${key#*|}"; url="${url%%|*}"
       if [[ $url == native:* ]]; then printf '%s\n' "${url#native:}"; return 0; fi
       return 1 ;;
-    "PLUG "*|cat:*|item:*|theme) return 1 ;;
-    preinstall:*) printf '%s\n' "${key#preinstall:}"; return 0 ;;
+    "PLUG "*|cat:*|item:*) return 1 ;;
+    theme|theme:*|stocktheme:*)
+      # Themes are folders measured by cmd_space, never packages.
+      return 3 ;;
+    preinstall:*)
+      case "${key#preinstall:}" in
+        desktop:*) return 3 ;;
+        *) printf '%s\n' "${key#preinstall:}"; return 0 ;;
+      esac ;;
     *:*) key="${key##*:}" ;;
   esac
+  # A quick fix or a tweak edits settings/scripts only; its payload stays far
+  # below the bananas threshold, so "known, installs nothing" is honest.
+  if _space_is_fix_or_tweak "$key"; then return 3; fi
   case "$op:$key" in
     install:signal)      printf '%s\n' signal-desktop ;;
     install:betterbird)  printf '%s\n' betterbird-fr-bin ;;
@@ -3559,16 +3646,28 @@ _space_pkgs(){
         return 0
       fi
       return 2 ;;
+    install:strata|uninstall:strata) printf '%s\n' strata ;;
+    install:luciole|uninstall:luciole) printf '%s\n' luciole-git ;;
+    install:tidal|uninstall:tidal) printf '%s\n' tidal-hifi-tidaluna ;;
+    install:spektrafilm|uninstall:spektrafilm) printf '%s\n' spektrafilm-git ;;
+    install:douze) printf '%s\n' python-pyusb ;;
+    install:audio-plugin-manager)
+      # Same runtime deps setup-audio-plugin-manager.sh installs; the runtime
+      # itself is built from master into ~/.local/share/yabridge.
+      printf '%s\n' wine-staging yabridgectl realtime-privileges winetricks \
+        meson ninja git jq python python-numpy gcc pkgconf \
+        libxcb xcb-util xcb-util-wm xcb-util-cursor xcb-util-keysyms \
+        libxkbcommon tomlplusplus ;;
     install:windows-vm|install:omarchy-vm)
       return 1 ;;
     install:ableton-wires-wl|install:ableton-native|install:ableton-move-manager)
       return 3 ;;
     install:mixbay)
-      return 1 ;;
+      return 3 ;;
     install:zen|install:mosquitomarchy|install:pipewire-settings|\
     install:jamjamjam-plugin|install:remove-ai|\
     install:keybindings|install:battery|install:battery-management|\
-    install:better-pip|install:mega-caffeine|install:brightness|\
+    install:better-pip|install:mega-caffeine|\
     install:achraf67|install:touchpad|install:levels-guard|\
     install:mosquitomarchy-update)
       return 3 ;;
@@ -3583,7 +3682,7 @@ _space_pkgs(){
     uninstall:pipewire-settings|uninstall:jamjamjam-plugin|\
     uninstall:remove-ai|uninstall:keybindings|\
     uninstall:battery|uninstall:battery-management|uninstall:better-pip|\
-    uninstall:mega-caffeine|uninstall:brightness|uninstall:achraf67|\
+    uninstall:mega-caffeine|uninstall:achraf67|\
     uninstall:touchpad|uninstall:mx-master|uninstall:mixbay|\
     uninstall:ableton-wires-wl|uninstall:ableton-native|uninstall:ableton-move-manager|\
     uninstall:windows-vm|uninstall:omarchy-vm|\
@@ -3591,6 +3690,7 @@ _space_pkgs(){
     uninstall:davinci|uninstall:davinci-resolve)
       return 3 ;;
     uninstall:apps)      return 1 ;;
+    uninstall:audio-plugin-manager|uninstall:douze) return 3 ;;
     *) return 1 ;;
   esac
 }
@@ -3614,6 +3714,9 @@ _space_install_targets(){
     if out=$(LC_ALL=C timeout 15 pacman -S --print --print-format '%n' \
                --noconfirm --needed "$p" 2>/dev/null); then
       [[ -n $out ]] && found+=("$out")
+    elif _aur_cache_file "$p" >/dev/null; then
+      # AUR: pacman cannot see it, but the helper's built package can size it.
+      found+=("$p")
     else
       rc=1
     fi
@@ -3923,7 +4026,7 @@ cmd_space(){
   done
 
   local need_kb=0 freed_kb=0 need_unknown=false freed_unknown=false resolved=0
-  local pkgs rc pkg size targets trc row mkey ipaths upaths plist path key_known
+  local pkgs rc pkg size targets trc row mkey ipaths upaths plist path key_known d
   local ref_install_kb path_found path_missing temp_short=false
   local -a install_pkgs=()
   for k in "${keys[@]:-}"; do
@@ -3950,6 +4053,16 @@ cmd_space(){
     key_known=0
     path_found=0
     path_missing=0
+    # Themes are folders, not packages: measure the theme directory itself.
+    if d="$(_space_theme_dir "$k")"; then
+      if size=$(timeout 20 du -sk -- "$d" 2>/dev/null | awk '{print $1}') && [[ -n $size ]]; then
+        if [[ $op == install ]]; then need_kb=$((need_kb+size));
+        else freed_kb=$((freed_kb+size)); fi
+        key_known=1; resolved=$((resolved+1))
+      elif [[ $op == install ]]; then need_unknown=true
+      else freed_unknown=true; fi
+      continue
+    fi
     plist="$ipaths"
     [[ $op == uninstall ]] && plist="$upaths"
     if [[ -n $plist ]]; then
@@ -4055,7 +4168,7 @@ shift || true
 # launches (mq_elevate_once takes a flock around mq_sudo_prime). Read-only
 # queries must stay silent, so only mutating subcommands prime it.
 case $sub in
-  space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel) : ;;
+  space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|webapp-browsers|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel) : ;;
   *)
     if ! mq_elevate_once; then
       printf 'mosquitomarchy: elevation failed — sudo/polkit authentication was cancelled or could not be completed; no action was run.\n' >&2
@@ -4090,6 +4203,51 @@ cmd_crash_notify() {
     *) err "crash-notify <get|on|off>"; return 1 ;;
   esac
   printf '{"crashNotify": %s}\n' "$val"
+}
+
+# ─── Web app browser (Extras → Web app browser) ────────────────────────────
+# Every mosquito web app launches through the SAME resolver as this action
+# (code/lib/webapp-browser.bash), so the choice written here is the one they
+# really use. The profiles are plain Chromium profiles and are reused in
+# place, so a switch needs no data copy — only the windows that are already
+# open are closed, and the next launch picks the new browser up.
+cmd_webapp_browsers(){
+  local mode="${1:-list}" arg="${2:-}"
+  case "$mode" in
+    list)
+      local cur id label jc
+      cur="$(mq_webapp_browser_desktop)"
+      while IFS=$'\t' read -r id label; do
+        [[ -n $id ]] || continue
+        jc=false
+        [[ $id == "$cur" ]] && jc=true
+        printf '{"id":%s,"label":%s,"current":%s}\n' \
+          "$(json_str "$id")" "$(json_str "$label")" "$jc"
+      done < <(mq_webapp_browser_desktops)
+      ;;
+    set)
+      [[ -n $arg ]] || { err "webapp-browsers set needs a .desktop id"; return 1; }
+      mq_webapp_is_chromium "$arg" || { err "'$arg' is not a Chromium-based browser"; return 1; }
+      mq_webapp_desktop_exec "$arg" || { err "'$arg' is not installed"; return 1; }
+      local conf
+      conf="$(mq_webapp_browser_config)"
+      mkdir -p "$(dirname "$conf")" || { err "cannot create $(dirname "$conf")"; return 1; }
+      printf '%s\n' "$arg" > "$conf" || { err "cannot write $conf"; return 1; }
+      webapp_browser_stop_running
+      ok "Web app browser set to $arg"
+      ;;
+    *) err "webapp-browsers <list|set <desktop>>"; return 1 ;;
+  esac
+}
+
+# Close the mosquito web apps that are open so a switch is immediate.
+webapp_browser_stop_running(){
+  local prof
+  for prof in "$HOME/.cache/move-manager" "$HOME/.cache/schwung-manager" \
+              "${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomixbay/oscmix-webapp"; do
+    pkill -f -- "--user-data-dir=$prof" >/dev/null 2>&1 || true
+  done
+  pkill -f -- '--app=https://web.whatsapp.com/' >/dev/null 2>&1 || true
 }
 
 # ─── is any agentic piece of omarchy still missing? ─────────────────────────
@@ -4231,26 +4389,31 @@ open(path, "w", encoding="utf-8").writelines(lines)
 PYEOF
 }
 
-# Every stock preinstall with its state, so the picker can show the whole Omarchy
-# list (as asked) while rendering an already-uninstalled app greyed/unselectable
-# instead of silently dropping it from the list.
+# State of every stock preinstall for a picker/tool that wants the whole list:
+# installed/removable/protected. Setup itself lists the missing ones as
+# installable and greys the present ones, so this query stays a plain snapshot.
 cmd_preinstalls(){
   local p installed removable protected
   while read -r p; do
     [[ -n $p ]] || continue
     installed=false; removable=false; protected=false
-    pkg_has "$p" && installed=true
+    preinstall_present "$p" && installed=true
     preinstall_protected "$p" >/dev/null 2>&1 && protected=true
     preinstall_removable "$p" && removable=true
     printf '{"name":%s,"label":%s,"installed":%s,"protected":%s,"removable":%s}\n' \
       "$(json_str "$p")" "$(json_str "$(preinstall_label "$p")")" \
       "$installed" "$protected" "$removable"
-  done < <(stock_preinstalls)
+  done < <(stock_preinstall_entries)
 }
 
 cmd_preinstalls_remove(){
   (($#)) || { warn "preinstalls-remove needs the packages to remove."; return 1; }
   run_remove_preinstalls "$@"
+}
+
+cmd_preinstalls_install(){
+  (($#)) || { warn "preinstalls-install needs the entries to install."; return 1; }
+  install_preinstalls "$@"
 }
 
 cmd_menu_entries() {
@@ -4738,6 +4901,7 @@ case "$sub" in
   uninstall-tree)           ( set +e; cmd_uninstall_tree ) ;;
   preinstalls)              cmd_preinstalls ;;
   preinstalls-remove) mq_cache_clear; cmd_preinstalls_remove "$@" ;;
+  preinstalls-install) mq_cache_clear; cmd_preinstalls_install "$@" ;;
   backup-options)
     # Not mq_cached: the default ticks are "present on this machine", so a
     # 600 s cache would keep offering a package that was just removed. The
@@ -4802,6 +4966,7 @@ case "$sub" in
   # said off -- which is how the agentic row kept claiming there was something
   # to bring back after it had been taken away.
   crash-notify)             cmd_crash_notify "${1:-get}" ;;
+  webapp-browsers)          cmd_webapp_browsers "${1:-list}" "${2:-}" ;;
   ai-removed)               mq_cached ai-removed 30 cmd_ai_removed ;;
   menu-entries)             mq_cache_clear; cmd_menu_entries "$@" ;;
   restore) mq_cache_clear; cmd_restore "$@" ;;

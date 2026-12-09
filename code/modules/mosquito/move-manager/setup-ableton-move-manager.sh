@@ -14,7 +14,7 @@
 #   5. udev rule              (/etc/udev/rules.d/99-ableton-move.rules)
 #                             : warns on disconnect only while the Move
 #                               Manager webapp is actively in use
-#   6. Chromium policy        (/etc/chromium/policies/managed/ableton-move.json)
+#   6. browser policy         (Chromium/Chrome/Edge/Brave managed dirs)
 #                             : Move Manager downloads never ask the "Keep?"
 #                               prompt (that dialog is unreliable on Hyprland)
 #   7. Projects folders       (<projects>/{ablbundle,als,bwproject,bwproject/midi,Presets})
@@ -47,7 +47,7 @@
 #                  'move-session' module of mosquitomarchy-setup.sh once wired)
 #   • uninstall -> this script --uninstall, or the module of mosquitomarchy-setup.sh
 #
-# Optional udev rule + chromium policy + ydotool NOPASSWD rule require root
+# Optional udev rule + browser policy + ydotool NOPASSWD rule require root
 # (run: sudo bash $0).
 # =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
@@ -110,7 +110,22 @@ LEGACY_MENU_END2="// <<< Omarchy_Custom_Scripts - managed by setup-move-session.
 UDEV_SRC="$SCRIPT_DIR/99-ableton-move.rules"
 UDEV_DST="/etc/udev/rules.d/99-ableton-move.rules"
 CHROMIUM_POLICY_SRC="$SCRIPT_DIR/99-ableton-move-chromium-policy.json"
-CHROMIUM_POLICY_DST="/etc/chromium/policies/managed/ableton-move.json"
+# The web app can run in any Chromium-family browser (Extras → Web app
+# browser), so the download policy goes to every managed dir Omarchy supports;
+# otherwise switching browsers brings the "Keep?" prompt back.
+CHROMIUM_POLICY_DIRS=(
+  /etc/chromium/policies/managed
+  /etc/opt/chrome/policies/managed
+  /etc/opt/edge/policies/managed
+  /etc/brave/policies/managed
+)
+chromium_policy_installed(){
+  local d
+  for d in "${CHROMIUM_POLICY_DIRS[@]}"; do
+    [[ -f $d/ableton-move.json ]] && return 0
+  done
+  return 1
+}
 # NOPASSWD drop-in for the ydotool direct-open path (see
 # ensure_ydotoold_nopasswd): the Go TUI runs this over pipes with no terminal,
 # so an interactive sudo password prompt can never be answered.
@@ -139,11 +154,11 @@ Usage: $0 [options]
 
   (no option)          interactive menu (install / uninstall / status / quit)
   -y, --yes            non-interactive install (idempotent)
-  --uninstall, --remove  remove the menu entry + udev rule + chromium policy + ydotool NOPASSWD (binaries stay)
+  --uninstall, --remove  remove the menu entry + udev rule + browser policy + ydotool NOPASSWD (binaries stay)
   --status             show the current state, modify nothing
   -h, --help           this help
 
-  The udev rule + chromium policy + ydotool NOPASSWD rule require root: run with 'sudo bash $0' (or '$0' options).
+  The udev rule + browser policy + ydotool NOPASSWD rule require root: run with 'sudo bash $0' (or '$0' options).
 USAGE_EOF
 }
 while (($#)); do
@@ -190,10 +205,10 @@ do_status() {
   else
     warn "udev rule not installed (requires root: sudo bash $0)"
   fi
-  if [[ -f /etc/chromium/policies/managed/ableton-move.json ]]; then
-    ok "chromium policy installed: /etc/chromium/policies/managed/ableton-move.json (no 'Keep?' prompt on Move Manager downloads)"
+  if chromium_policy_installed; then
+    ok "browser policy installed (no 'Keep?' prompt on Move Manager downloads)"
   else
-    warn "chromium policy not installed (requires root: sudo bash $0)"
+    warn "browser policy not installed (requires root: sudo bash $0)"
   fi
   if [[ -f $SUDOERS_DST ]]; then
     ok "ydotoold NOPASSWD rule installed: $SUDOERS_DST (Bitwig direct-open works from the TUI)"
@@ -290,6 +305,20 @@ deploy_elevate() {
   cp "$src" "$dst"
   chmod 0644 "$dst"
   ok "elevate.bash deployed ($dst)"
+}
+
+# The webapp wrappers resolve their browser through this shared helper (the
+# manager module installs it too). Symlinked, so an Extras browser switch and a
+# repo update both take effect without a re-copy.
+deploy_webapp_browser(){
+  local exe="$SCRIPT_DIR/../../../lib/mosquitomarchy-webapp-browser" dst="$BIN_DIR/mosquitomarchy-webapp-browser"
+  if [[ ! -f $exe ]]; then
+    warn "webapp browser helper not found ($exe) — webapps fall back to Chrome."
+    return 0
+  fi
+  chmod +x "$exe"
+  ln -sfn "$exe" "$dst"
+  ok "webapp browser helper linked ($dst)"
 }
 
 # Deploys converter/resources the Python converter needs to FIND at runtime
@@ -488,9 +517,10 @@ ensure_webapp_float_windowrule() {
   # Floating it, exactly like the Omarchy shell does for its own helper
   # windows (o.window title matches in default/hypr/apps/*.lua), makes it a
   # properly centered panel distinct from a workspace grid of terminals.
-  # Matched on class (any Chromium) + title (the Move Manager page makes the
-  # window title "Move Manager" — curl move.local confirms it) so a normal
-  # Chromium window is never affected. Idempotent marked block, like above.
+  # Matched on class (any Chromium-based browser, which is what sets the
+  # "chrome-…" class) + title (the Move Manager page makes the window title
+  # "Move Manager" — curl move.local confirms it). Idempotent marked block,
+  # like above.
   local CONF="$REAL_HOME/.config/hypr/hyprland.lua"
   mkdir -p "$REAL_HOME/.config/hypr"
   touch "$CONF"
@@ -498,8 +528,8 @@ ensure_webapp_float_windowrule() {
   cat >>"$CONF" <<'EOF'
 -- >>> move-manager-webapp-setup >>> float & center the Move Manager webapp
 -- (a Chromium --app= window titled "Move Manager") instead of tiling it at
--- some small grid fraction. Matches any Chromium class with that page title,
--- so regular Chromium windows are unaffected. Monitor-relative size, so the
+-- some small grid fraction. Matches the Chromium family class with that page
+-- title, so normal browser windows are unaffected. Monitor-relative size, so the
 -- panel keeps the same footprint on any screen.
 o.window({ class = "[cC]hrom.*", title = "^Move Manager" }, { float = true, center = true, size = { "monitor_w*0.72", "monitor_h*0.75" } })
 -- <<< move-manager-webapp-setup <<<
@@ -910,18 +940,22 @@ remove_udev() {
 }
 
 install_chromium_policy() {
-  # Chromium managed policy: exempt the Move host from the safe-browsing
+  # Chromium-family managed policy: exempt the Move host from the safe-browsing
   # "This type of file can harm your computer. Keep?" download dialog, which is
-  # unreliable on Hyprland. The webapp always runs through chromium (the
-  # omarchy Launcher falls back to chromium.desktop), so this is enough.
+  # unreliable on Hyprland. Installed for every supported Chromium browser the
+  # web app may be switched to.
   if [[ ! -f $CHROMIUM_POLICY_SRC ]]; then
-    warn "chromium policy not found ($CHROMIUM_POLICY_SRC) — the 'Keep?' prompt stays."
+    warn "browser policy not found ($CHROMIUM_POLICY_SRC) — the 'Keep?' prompt stays."
     return 0
   fi
-  if mq_sudo install -D -o root -g root -m 0644 "$CHROMIUM_POLICY_SRC" "$CHROMIUM_POLICY_DST"; then
-    ok "chromium policy installed ($CHROMIUM_POLICY_DST)"
+  local d failed=0
+  for d in "${CHROMIUM_POLICY_DIRS[@]}"; do
+    mq_sudo install -D -o root -g root -m 0644 "$CHROMIUM_POLICY_SRC" "$d/ableton-move.json" || failed=1
+  done
+  if ((failed)); then
+    warn "browser policy not installed in every browser directory."
   else
-    warn "chromium policy not installed."
+    ok "browser policy installed (${CHROMIUM_POLICY_DIRS[*]})"
   fi
 }
 
@@ -1047,14 +1081,18 @@ remove_webapp_icon() {
 }
 
 remove_chromium_policy() {
-  if [[ -f $CHROMIUM_POLICY_DST ]]; then
-    if mq_sudo rm -f "$CHROMIUM_POLICY_DST"; then
-      ok "chromium policy removed ($CHROMIUM_POLICY_DST)"
-    else
-      warn "chromium policy kept."
-    fi
+  if ! chromium_policy_installed; then
+    ok "browser policy absent, nothing to do."
+    return 0
+  fi
+  local d failed=0
+  for d in "${CHROMIUM_POLICY_DIRS[@]}"; do
+    mq_sudo rm -f "$d/ableton-move.json" || failed=1
+  done
+  if ((failed)); then
+    warn "browser policy kept."
   else
-    ok "chromium policy absent, nothing to do."
+    ok "browser policy removed"
   fi
 }
 
@@ -1088,6 +1126,7 @@ else
   remove_stale_binary
   deploy_bin "lib-move-manager-core.sh"
   deploy_elevate
+  deploy_webapp_browser
   deploy_bin "lib-move-manager-features.sh"
   deploy_bin "mosquito-move-manager-actions"
   build_and_deploy_tui
@@ -1140,7 +1179,7 @@ else
   echo "  • Bitwig preset     -> $BIN_DIR/bwpreset-converter/ (Bitwig .bwpreset → Move preset; output in <working-dir>/Presets)"
   echo "  • Schwung Manager  -> $BIN_DIR/schwung-manager-webapp (dedicated Chromium profile, http://move[N].local:7700)"
   echo "  • Bitwig Move      -> .local/share/mosquito-move-manager/{move-bitwig,native-bitwig} (both controller routes)"
-  echo "  • Chromium policy  -> no 'Keep?' prompt on Move Manager downloads (as root)"
+  echo "  • browser policy    -> no 'Keep?' prompt on Move Manager downloads (as root)"
   echo "  • ydotool NOPASSWD -> /etc/sudoers.d/mosquito-move-manager-ydotoold (as root; lets the TUI open the .als in Bitwig)"
   echo "  • Webapp icon      -> $WEBAPP_ICON_DST (custom Move Manager icon)"
   echo "  • Disconnect warn  -> udev rule (notifies only while the Move Manager webapp is actively in use)"

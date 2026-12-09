@@ -23,10 +23,7 @@ broken state, a *tweak* is a taste. See `../Fixes/README.md` for the repairs.
 
 ## Opt-in only
 
-`tweak-replace-evince-with-papers.sh` swaps the system document viewer for Papers. It is
-deliberately **not** a quick tweak and never offered automatically: changing the default PDF
-handler is a system-wide decision. `--status` and `--uninstall` are supported, and Evince
-stays installed as an invisible backend so previews keep working.
+A tweak absent from the `TWEAKS` array is opt-in by design, and stays out of the automatic pass.
 
 ## Notes
 

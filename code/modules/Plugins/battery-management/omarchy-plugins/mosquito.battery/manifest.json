@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "mosquito.battery",
   "name": "Mosquito Battery",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "Mosquito",
   "description": "Battery service (real charger only), power-profile bar widget and the module's own confirm dialog",
   "kinds": [

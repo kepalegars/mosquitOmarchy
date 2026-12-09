@@ -95,7 +95,8 @@ restart_shell(){
 }
 
 # ensure_bar_widget [--no-restart] — adopt the stock audio entry in place, or
-# append the guard widget to the right section when the bar has neither.
+# put the guard widget (omarchy bar) when the bar has neither; the offline
+# append only runs when the shell cannot place it.
 ensure_bar_widget(){
   local no_restart=0 changed=""
   [[ ${1:-} == --no-restart ]] && no_restart=1
@@ -105,7 +106,16 @@ ensure_bar_widget(){
     [[ $changed == changed ]] && (( ! no_restart )) && restart_shell
     return 0
   }
-  changed+="$(python3 - "$SHELL_JSON" "$PLUGIN_ID" <<'PY'
+  # No entry to adopt: ask the shell to put the widget, so placement and the
+  # live config stay the shell's job. The append below is the offline fallback
+  # for a machine where the shell is not running yet (omarchy bar then answers
+  # 0 without placing anything).
+  if command -v omarchy-bar >/dev/null 2>&1; then
+    omarchy-bar put "$PLUGIN_ID" right >/dev/null 2>&1 || true
+    bar_widget_present && changed+="changed"
+  fi
+  if ! bar_widget_present; then
+    changed+="$(python3 - "$SHELL_JSON" "$PLUGIN_ID" <<'PY'
 import json, os, sys
 path, wid = sys.argv[1], sys.argv[2]
 try:
@@ -129,6 +139,7 @@ os.replace(tmp, path)
 print("changed")
 PY
 )"
+  fi
   [[ $changed == *changed* ]] && (( ! no_restart )) && restart_shell
   return 0
 }

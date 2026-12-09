@@ -30,6 +30,9 @@ const (
 	scrBackupRestore
 	scrMenuEntries
 	scrSettings
+	// scrWebappBrowser is Extras → Web app browser: the Chromium-based
+	// browser every mosquito web app launches with.
+	scrWebappBrowser
 	// scrCleanup is Extras → Cleanup temporary files: toggles for each
 	// independent clean, then "Cleanup now!" and Back.
 	scrCleanup
@@ -65,11 +68,6 @@ const (
 	scrThemeImage
 	scrThemeInput
 	scrThemeName
-	// scrThemeUnlock is the last step before the build: the lock/boot screen
-	// toggle. It sits AFTER the name on purpose — that is the point of the
-	// request, and it is also where the information is best: once the theme has
-	// a name, "create its boot screen too?" is a question about THAT theme.
-	scrThemeUnlock
 	scrThemeDone
 	// scrThemeUninstall and scrThemeRestore are the two theme-management
 	// screens reachable from Theming: remove the user's themes (multi-select),
@@ -339,8 +337,12 @@ type model struct {
 	// only the checked ones are re-applied.
 	healthPicker navPicker
 	// pickPicker backs the TOP-LEVEL "Extras" screen (plugin toggles).
-	pickPicker    navPicker
-	cleanupPicker navPicker
+	pickPicker navPicker
+	// webappPicker drives Extras → Web app browser; webappBrowsers is the
+	// last backend listing (nil until the first fetch).
+	webappPicker   navPicker
+	webappBrowsers []WebappBrowserRec
+	cleanupPicker  navPicker
 	// cleanupOpts is the Cleanup screen's working set: id → will-clean. All
 	// on by default except the Wine drive letters (potential reference risk).
 	cleanupOpts  map[string]bool
@@ -479,8 +481,11 @@ type model struct {
 	uninstallWait []string
 	uninstallMsg  string
 	// pendingInstallPlan holds an install plan waiting behind a preinstall
-	// removal confirm (mixed selection). Empty = no install pending.
+	// confirm (mixed selection). Empty = no install pending.
 	pendingInstallPlan []string
+	// preinstallOp says which confirm the preinstallsMsg belongs to:
+	// "install" from Setup's missing stock apps, "remove" from Uninstall.
+	preinstallOp string
 	// installStageQueue holds the special app stages (DaVinci, Guitar Pro,
 	// Ableton) that run AFTER everything else, one prompt+install at a time.
 	// Ableton is last by construction.
@@ -562,12 +567,6 @@ type model struct {
 	themeFolderPicker  navPicker
 	themeImagePicker   navPicker
 	themeDonePicker    navPicker
-	// themeUnlockStyle is the "also build the lock/boot screen" toggle. It rides
-	// in front of the name screen so it is decided BEFORE the theme is built,
-	// rather than discovered afterwards — the boot screen needs a password, and
-	// discovering that after a five-step flow is a bad way to find out.
-	themeUnlockStyle     bool
-	themeUnlockPicker    navPicker
 	themeList            []ThemeRec
 	themeChecked         map[string]bool
 	themeStock           map[string]bool
@@ -671,10 +670,6 @@ type model struct {
 func initialModel() model {
 	m := model{
 		nav: []screen{scrMain},
-		// A new theme builds the lock/boot screen too: that is what makes it a
-		// complete Omarchy theme rather than a wallpaper. The toggle in the flow
-		// turns it off for the ones who do not want it.
-		themeUnlockStyle: true,
 		updateChecking:   true,
 		healthChecking:   true,
 		selected:         map[string]bool{},

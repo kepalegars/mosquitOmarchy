@@ -29,8 +29,8 @@ import json, os, sys
 path, home, widget_id, native_id = sys.argv[1:5]
 rel_id = ("../../" * 16 + home.strip("/") + "/.config/omarchy/plugins/"
           + widget_id + "/MegaCaffeine")
-NATIVE_DEFAULT = ["PasswordlessSudo", "ScreenRecording", "RemoteSession",
-                  "Reminder", "NightLight", "Dnd", "StayAwake"]
+NATIVE_DEFAULT = ["PasswordlessSudo", "PasswordlessLogin", "ScreenRecording",
+                  "RemoteSession", "Reminder", "NightLight", "Dnd", "StayAwake"]
 
 try:
     with open(path, encoding="utf-8") as f:

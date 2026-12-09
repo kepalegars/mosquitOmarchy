@@ -11,6 +11,9 @@ _fixture_root=""
 fixture() { # name is documentation only; the tree is what matters
   _fixture_root="$(mktemp -d /tmp/opencode/batfix.XXXXXX)"
   export OMARCHY_POWER_SUPPLY_PATH="$_fixture_root"
+  # Keep the 4.6 state/sleep keys out of the real machine's files.
+  export XDG_STATE_HOME="$_fixture_root/state"
+  export OMARCHY_SLEEP_RUN_DIR="$_fixture_root/run"
 }
 
 # add_battery <capacity%> <status> [power_now_uW] [energy_full_uWh] [start] [end]
@@ -39,6 +42,11 @@ add_battery() {
   fi
   return 0
 }
+
+# add_design <energy_full_design_uWh> — health needs design capacity
+add_design() { echo "$1" >"$_fixture_root/BAT0/energy_full_design"; }
+# add_cycles <count>
+add_cycles() { echo "$1" >"$_fixture_root/BAT0/cycle_count"; }
 
 # add_mains <online 0|1>
 add_mains() {
@@ -127,6 +135,35 @@ fixture; add_battery 47 Discharging 13841000 42000000 0 100 5760; add_mains 0; a
 expect_eq "rate = 13.8W" "13.8W" "$(run --shell | awk -F'\t' '/^rate/{print $2}')"
 expect_eq "state = discharging" "discharging" "$(run --shell | awk -F'\t' '/^state/{print $2}')"
 expect_eq "external-power = false" "false" "$(run --shell | awk -F'\t' '/^external-power/{print $2}')"
+
+echo "== cas 7c: clés 4.6 — santé, cycles, limite de charge =="
+fixture; add_battery 47 Discharging 13841000 42000000 60 80 5760; add_mains 0; add_usb 0
+add_design 50000000; add_cycles 321
+expect_eq "health = 84% (42/50)" "84%" "$(run --shell | awk -F'\t' '/^health/{print $2}')"
+expect_eq "cycles = 321" "321" "$(run --shell | awk -F'\t' '/^cycles/{print $2}')"
+expect_eq "limit_supported = 1" "1" "$(run --shell | awk -F'\t' '/^limit_supported/{print $2}')"
+expect_eq "limit_state = on (seuil 80)" "on" "$(run --shell | awk -F'\t' '/^limit_state/{print $2}')"
+expect_eq "limit_mode = threshold" "threshold" "$(run --shell | awk -F'\t' '/^limit_mode/{print $2}')"
+expect_eq "limit_end = 80" "80" "$(run --shell | awk -F'\t' '/^limit_end/{print $2}')"
+expect_eq "limit_start = 60" "60" "$(run --shell | awk -F'\t' '/^limit_start/{print $2}')"
+
+echo "== cas 7d: limite désactivée (seuil 100) =="
+fixture; add_battery 47 Discharging 13841000 42000000 0 100 5760; add_mains 0; add_usb 0
+expect_eq "limit_state = off" "off" "$(run --shell | awk -F'\t' '/^limit_state/{print $2}')"
+expect_eq "pas de clé threshold" "0" "$(run --shell | grep -c '^threshold' || true)"
+
+echo "== cas 7e: télémétrie de veille =="
+fixture; add_battery 47 Discharging 13841000 42000000 0 100 5760; add_mains 0; add_usb 0
+mkdir -p "$OMARCHY_SLEEP_RUN_DIR"
+printf 'mode\ts2idle\nduration_s\t1800\nac_plugged\t0\ndelta_pct\t3.5\ndrain_pct_hr\t7.0\ndrain_w\t4.2\ns0ix_pct\t92\n' \
+  >"$OMARCHY_SLEEP_RUN_DIR/last-sleep"
+expect_eq "sleep_duration = 30m" "30m" "$(run --shell | awk -F'\t' '/^sleep_duration/{print $2}')"
+expect_eq "sleep_drain_pct = 3.5%" "3.5%" "$(run --shell | awk -F'\t' '$1=="sleep_drain_pct"{print $2}')"
+expect_eq "sleep_drain_w = 4.2W" "4.2W" "$(run --shell | awk -F'\t' '/^sleep_drain_w/{print $2}')"
+expect_eq "sleep_s0ix = 92%" "92%" "$(run --shell | awk -F'\t' '/^sleep_s0ix/{print $2}')"
+expect_eq "sleep_mode = s2idle" "s2idle" "$(run --shell | awk -F'\t' '/^sleep_mode/{print $2}')"
+printf 'mode\ts2idle\nduration_s\t1800\nac_plugged\t1\n' >"$OMARCHY_SLEEP_RUN_DIR/last-sleep"
+expect_eq "pas de veille sur AC" "0" "$(run --shell | grep -c '^sleep_' || true)"
 
 echo "== cas 8: pas de batterie =="
 fixture; add_mains 1

@@ -744,7 +744,7 @@ normalize_webapp_name() {
 }
 
 ensure_webapp() {
-  # The Move Manager runs in a dedicated Chromium profile (move-manager-webapp)
+  # The Move Manager runs in a dedicated Chrome profile (move-manager-webapp)
   # so its downloads land straight into <projects>/ablbundle — no per-origin
   # control possible with a shared profile. The .desktop entry points at that
   # launcher when deployed, else falls back to omarchy-launch-webapp.
@@ -829,7 +829,7 @@ open_webapp() {
 }
 
 manager_running() {
-  # Matches on the dedicated Chromium profile path — the same identifier
+  # Matches on the dedicated Chrome profile path — the same identifier
   # move-manager-webapp's own close_existing_instance() uses — rather than
   # the URL/host: that string only reliably survives in the *launching*
   # process's argv, and a false-negative here was found to dismiss the

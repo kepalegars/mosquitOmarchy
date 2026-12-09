@@ -64,6 +64,43 @@ func TestFolderSquareNeedsFullTick(t *testing.T) {
 	}
 }
 
+// TestParentFolderSquareFillsWhenNestedFoldersTicked: Themes owns no rows of
+// its own (user/defaults hold the themes), so its square has to be filled from
+// the aggregated child counts rather than BuildFolderTree's empty row list.
+func TestParentFolderSquareFillsWhenNestedFoldersTicked(t *testing.T) {
+	m := model{
+		setupFolders: []FolderRec{
+			{Folder: "themes", Label: "Themes"},
+			{Folder: "user", Label: "user", Parent: "themes"},
+			{Folder: "defaults", Label: "defaults", Parent: "themes"},
+		},
+		setupItems: []SetupItemRec{
+			{Folder: "user", Key: "achraf67", Label: "achraf67"},
+			{Folder: "defaults", Key: "stocktheme:nord", Label: "nord"},
+		},
+		selected: map[string]bool{
+			setupValue("user", "achraf67"):            true,
+			setupValue("defaults", "stocktheme:nord"): true,
+		},
+	}
+	filled := func() bool {
+		for _, r := range m.buildSetupRows(false, allFoldersOpen(m), m.setupIndex(false)) {
+			if r.Value == "cat:themes" {
+				return r.Filled
+			}
+		}
+		t.Fatal("themes folder row missing")
+		return false
+	}
+	if !filled() {
+		t.Fatalf("themes square empty although every nested theme is ticked")
+	}
+	delete(m.selected, setupValue("defaults", "stocktheme:nord"))
+	if filled() {
+		t.Fatalf("themes square filled on a partial tick")
+	}
+}
+
 // TestEnterOnItemInstallsWholeTickedFolder: after Tab ticks a folder, Enter on
 // any row must install the WHOLE ticked set, not just the row under the cursor.
 func TestEnterOnItemInstallsWholeTickedFolder(t *testing.T) {

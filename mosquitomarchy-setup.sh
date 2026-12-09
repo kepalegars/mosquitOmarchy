@@ -785,12 +785,6 @@ st_mega_caffeine(){
   [[ -n $miss ]] && { echo "partial:missing $miss (rerun setup-mega-caffeine.sh)"; return; }
   echo ok
 }
-st_brightness(){
-  [[ -x "$HOME/.local/bin/brightness-0" ]] || { echo missing; return; }
-  [[ -f "$HOME/.config/hypr/bindings.lua" ]] \
-    && grep -qF -- "Omarchy_Custom_Scripts_Brightness" "$HOME/.config/hypr/bindings.lua" \
-    && echo ok || echo partial
-}
 st_achraf67(){
   # achraf67 theme: files present. Whether it is the CURRENT theme is the
   # user's choice, not a health defect — switching to another theme must not
@@ -1034,6 +1028,7 @@ st_mosquitomarchy(){
   # + desktop entry + float rule + post-boot update hook.
   [[ -x "$HOME/.local/bin/mosquitomarchy" ]] || { echo missing; return; }
   [[ -x "$HOME/.local/bin/mosquitomarchy-tui" ]] || { echo missing; return; }
+  [[ -x "$HOME/.local/bin/mosquitomarchy-webapp-browser" ]] || { echo partial; return; }
   local miss=0
   grep -qF -e "mosquitomarchy-tui-floating" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null || miss=$((miss+1))
   [[ -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] || miss=$((miss+1))
@@ -1164,7 +1159,6 @@ MODULES=(
   "better-pip:Mosquito Better PiP — picture-in-picture windows as plain floating windows (never pinned, stays on its workspace): aspect ratio kept, grabbable border, idle inhibitor while open"
   "reboot-into-windows:Reboot into Windows — System menu entry: finds the UEFI Windows Boot Manager, 15 s yes/no countdown, arms BootNext for the next boot only, then reboots"
   "mega-caffeine:Coffee mode (mega-caffeine) — laptop closed without sleeping, red tint, natural-language durations"
-  "brightness:Display brightness — Omarchy default step, 0% = screen off, and a silent 1% ramp on held keys for smoother steps (no run-on beyond the current step)"
   "achraf67:'Achraf67' visual theme (colors, icons, wallpaper)"
   "touchpad:Touchpad (pointer acceleration, sensitivity + kinetic scrolling — external mouse is not affected)"
   "mx-master:MX Master (any model) — DPI/ratchet scroll via logiops, no SUPER remap (avoids stuck Windows key)"
@@ -1329,7 +1323,7 @@ run_addons(){
 tweaks_need_sudo(){
   local id
   for id in "${TWEAKS_SELECTED[@]:-}"; do
-    case $id in amdgpu-compute-timeout|replace-evince-with-papers|nautilus-audio) return 0 ;; esac
+    case $id in amdgpu-compute-timeout|nautilus-audio) return 0 ;; esac
   done
   return 1
 }
@@ -1367,7 +1361,6 @@ handbrake) st_handbrake ;;
     process-killer) st_omarchy_plugin io.github.beresn.process-killer ;;
     better-pip) st_better_pip ;;
     mega-caffeine) st_mega_caffeine ;;
-    brightness) st_brightness ;;
     touchpad) st_touchpad ;;
     mx-master) st_mx_master ;;
     keybindings) st_keybindings ;;
@@ -1431,7 +1424,6 @@ module_of_path(){
     code/modules/Plugins/battery-management/*) echo battery-management ;;
     code/modules/Plugins/omaskpinpass/*)       echo omaskpinpass ;;
     code/modules/Plugins/omarchy-downloads/*)  echo downloads ;;
-    code/modules/Plugins/brightness/*)         echo brightness ;;
     code/modules/Plugins/better-pip/*)         echo better-pip ;;
     code/modules/Plugins/reboot-into-windows/*) echo reboot-into-windows ;;
     code/modules/Plugins/touchpad/*)           echo touchpad ;;
@@ -3821,6 +3813,13 @@ ensure_mosquitomarchy_tui(){
     chmod +x "$MOSQUITOMARCHY_APP_DIR/mosquitomarchy-agent-crash"
     ln -sf "$MOSQUITOMARCHY_APP_DIR/mosquitomarchy-agent-crash" "$BIN_DIR/mosquitomarchy-agent-crash"
   fi
+  # The shared web-app browser resolver: every mosquito web app launches
+  # through it, so a browser chosen in Extras really applies to all of them.
+  local webapp_browser="$SCRIPT_DIR/code/lib/mosquitomarchy-webapp-browser"
+  if [[ -f $webapp_browser ]]; then
+    chmod +x "$webapp_browser"
+    ln -sf "$webapp_browser" "$BIN_DIR/mosquitomarchy-webapp-browser"
+  fi
   if [[ -d $MOSQUITOMARCHY_APP_DIR/skills/mosquitomarchy-crash ]]; then
     mkdir -p "$HOME/.agents/skills"
     ln -sfn "$MOSQUITOMARCHY_APP_DIR/skills/mosquitomarchy-crash" "$HOME/.agents/skills/mosquitomarchy-crash"
@@ -4544,24 +4543,6 @@ un_mega_caffeine(){
   ok "mega-caffeine binary + state + menu entry removed"
 }
 
-un_brightness(){
-  info "Uninstalling brightness (brightness-0 helper + bindings)"
-  rm -f "$BIN_DIR/brightness-0"
-  if [[ -f $BINDINGS ]] && grep -qF -- 'Omarchy_Custom_Scripts_Brightness' "$BINDINGS"; then
-    local tmp=$(mktemp)
-    awk '
-      /-- >>> Omarchy_Custom_Scripts_Brightness/ {skip=1; next}
-      /-- <<< Omarchy_Custom_Scripts_Brightness/ {skip=0; next}
-      !skip {print}
-    ' "$BINDINGS" > "$tmp" && mv "$tmp" "$BINDINGS"
-    ok "Brightness block removed from bindings.lua (Omarchy gets its default bindings back)"
-  else
-    ok "no Brightness block in bindings.lua"
-  fi
-  [[ -f "$BINDINGS" ]] && hyprctl reload >/dev/null 2>&1 || true
-}
-
-
 un_touchpad(){
   info "Uninstalling touchpad config (per-device)"
   [[ -f "$HYPR_DIR/touchpad.lua" ]] && { rm -f "$HYPR_DIR/touchpad.lua"; ok "touchpad.lua deleted"; } \
@@ -4614,9 +4595,10 @@ un_superfile(){
   fi
 }
 un_luciole(){
-  info "Uninstalling Luciole (defaults + theme hook, keeps settings)"
+  info "Uninstalling Luciole (defaults + theme hook + package; settings kept)"
   if [[ -f "$LUCIOLE_DIR/setup-luciole.sh" ]]; then
-    bash "$LUCIOLE_DIR/setup-luciole.sh" --remove
+    bash "$LUCIOLE_DIR/setup-luciole.sh" --uninstall \
+      || { warn "setup-luciole.sh --uninstall reported a problem"; return 1; }
   else
     warn "$LUCIOLE_DIR/setup-luciole.sh not found — nothing to revert."
   fi
@@ -4732,8 +4714,7 @@ un_keepassxc(){
 }
 
 un_keybindings(){
-  # SUPER keybindings managed by mosquitOmarchy: removes the whole marker block
-  # (same block format as the brightness module).
+  # SUPER keybindings managed by mosquitOmarchy: removes the whole marker block.
   info "Uninstalling the SUPER keybindings (mosquitOmarchy block)"
   if [[ -f "$BINDINGS" ]] && grep -qE -- 'mosquitOmarchy_Keybindings|Omarchy_Custom_Scripts_Keys' "$BINDINGS"; then
     local tmp=$(mktemp)
@@ -5003,7 +4984,6 @@ handbrake) un_handbrake ;;
     taskq) un_taskq ;;
     process-killer) un_process_killer ;;
     mega-caffeine) un_mega_caffeine ;;
-    brightness) un_brightness ;;
     better-pip) un_better_pip ;;
     reboot-into-windows) un_reboot_windows ;;
     achraf67) un_achraf67 ;;
@@ -5139,7 +5119,6 @@ BATTERY_DIR="$SCRIPTS/Plugins/battery-management"
 BETTER_PIP_DIR="$SCRIPTS/Plugins/better-pip"
 REBOOT_WINDOWS_DIR="$SCRIPTS/Plugins/reboot-into-windows"
 MEGA_CAFFEINE_DIR="$SCRIPTS/mosquito/mega-caffeine"
-BRIGHTNESS_DIR="$SCRIPTS/Plugins/brightness"
 TOUCHPAD_DIR="$SCRIPTS/Plugins/touchpad"
 MXMASTER_DIR="$SCRIPTS/Plugins/mx-master"
 SUPERFILE_DIR="$SCRIPTS/Apps/superfile"
@@ -5420,21 +5399,84 @@ PROTECT_OMARCHY_PKGS=(omacut omacalc omawrite)   # Omarchy core utilities, never
 # disagree: the remover swept 13 packages (including omacut/omacalc/omawrite)
 # while the predicate only looked at 9, so a machine with only omacut installed
 # was reported as having nothing to remove while omacut was removable.
+#
+# Two kinds of entry, both shipped by a fresh Omarchy 4.6:
+#   • a package name        — the apps omarchy-remove-preinstalls removes
+#   • desktop:<launcher>    — a web app / TUI / Game Vibes launcher the
+#                             region's applications list installs
+# Anything a fresh install does not ship stays out (moonlight-qt, for one,
+# left the ISO in 4.6).
 stock_preinstalls(){
-  # Mirrors `omarchy-remove-preinstalls` (Omarchy 4.5): both track
-  # omarchy-base.packages. Keep this list in sync with upstream.
-  printf '%s\n' aether cliamp libreoffice-fresh pinta obsidian moonlight-qt \
-                  omacut monologue omacalc omawrite hype signed
+  # Mirrors `omarchy-remove-preinstalls` (Omarchy 4.6). fantasi and flowtunes
+  # replaced moonlight-qt there; omarchy-base.packages is the source.
+  printf '%s\n' aether cliamp fantasi flowtunes libreoffice-fresh pinta \
+                  obsidian omacut monologue omacalc omawrite hype signed
+}
+
+# Launchers this region gets on a fresh install. Classified from each launcher's
+# own Exec line, so China's Amap/Bilibili never appear on a global machine;
+# core launchers (foot, omarchy-browser/-terminal/-editor, omarchy-agent) are
+# not removable and are left out.
+stock_preinstall_launchers(){
+  local root="${OMARCHY_PATH:-/usr/share/omarchy}" dir region="" region_file
+  region_file="${OMARCHY_REGION_FILE:-/etc/omarchy/region}"
+  [[ -f $region_file ]] && region="$(<"$region_file")"
+  dir="$root/default/regions/${region:-global}/applications"
+  [[ -f $dir ]] || dir="$root/default/regions/global/applications"
+  [[ -f $dir ]] || return 0
+  awk -v apps="$root/applications" '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    {
+      name = $0
+      sub(/^[[:space:]]+/, "", name)
+      sub(/[[:space:]]+$/, "", name)
+      exec = ""
+      file = apps "/" name ".desktop"
+      while ((getline line < file) > 0)
+        if (line ~ /^Exec=/) { exec = substr(line, 6); break }
+      close(file)
+      if (exec ~ /^omarchy-(launch-webapp|webapp-handler|launch-tui|launch-terminal-herdr|games-vibes-launch)/)
+        print name
+    }' "$dir"
+}
+
+stock_preinstall_entries(){
+  stock_preinstalls
+  local name
+  while IFS= read -r name; do
+    [[ -n $name ]] && printf 'desktop:%s\n' "$name"
+  done < <(stock_preinstall_launchers)
+}
+
+preinstall_present(){
+  case "$1" in
+    desktop:*)
+      # A launcher a module replaced in place (whatsapp-native writes the same
+      # WhatsApp.desktop over the stock one) is not the stock app any more, so
+      # it is neither present nor removable.
+      local file="${XDG_DATA_HOME:-$HOME/.local/share}/applications/${1#desktop:}.desktop" line
+      [[ -f $file ]] || return 1
+      while IFS= read -r line; do
+        case $line in
+          Exec=omarchy-launch-webapp*|Exec=omarchy-webapp-handler*|Exec=omarchy-launch-tui*|Exec=omarchy-launch-terminal-herdr*|Exec=omarchy-games-vibes-launch*) return 0 ;;
+          Exec=*) return 1 ;;
+        esac
+      done <"$file"
+      return 1 ;;
+    *) pkg_has "$1" ;;
+  esac
 }
 
 preinstall_label(){
   case "$1" in
+    desktop:*)         printf '%s' "${1#desktop:}" ;;
     aether)            printf 'Aether' ;;
     cliamp)            printf 'Cliamp' ;;
+    fantasi)           printf 'Fantasi' ;;
+    flowtunes)         printf 'Flowtunes' ;;
     libreoffice-fresh) printf 'LibreOffice' ;;
     pinta)             printf 'Pinta' ;;
     obsidian)          printf 'Obsidian' ;;
-    moonlight-qt)      printf 'Moonlight' ;;
     omacut)            printf 'omarchy-cut' ;;
     monologue)         printf 'Monologue' ;;
     omacalc)           printf 'omarchy-calc' ;;
@@ -5471,36 +5513,43 @@ preinstall_protected(){
 # entry grey out once everything is gone, and what makes an already-removed app
 # render greyed and unselectable in the picker.
 preinstall_removable(){
-  pkg_has "$1" || return 1
+  preinstall_present "$1" || return 1
   preinstall_protected "$1" >/dev/null 2>&1 && return 1
   return 0
 }
 
 preinstalls_removable(){
+  local -a all=()
   local p
-  while read -r p; do
+  while IFS= read -r p; do
+    [[ -n $p ]] && all+=("$p")
+  done < <(stock_preinstall_entries)
+  for p in "${all[@]:-}"; do
     [[ -n $p ]] || continue
     preinstall_removable "$p" && return 0
-  done < <(stock_preinstalls)
+  done
   return 1
 }
 
-# Removes exactly the packages given (already filtered by the picker), or every
-# removable stock preinstall when called with no argument.
+# Removes exactly the entries given (already filtered by the picker), or every
+# removable stock preinstall when called with no argument. `desktop:` entries
+# are launchers: their .desktop is deleted, the packaged icon stays where the
+# package put it.
 run_remove_preinstalls(){
-  local -a drop=() keep_note=() p
-  local -A asked=()
+  local -a packages=() launchers=() keep_note=() drop=() p
+  local -A asked=() stock=()
+  local q
+  while IFS= read -r q; do
+    [[ -n $q ]] && stock["$q"]=1
+  done < <(stock_preinstall_entries)
   if (($#)); then
     for p in "$@"; do asked["$p"]=1; done
   fi
   while read -r p; do
     [[ -n $p ]] || continue
-    # Only stock packages: an argument naming something else is refused rather
-    # than handed to pacman, so this can never remove a non-preinstall.
-    local is_stock=false
-    local q
-    while read -r q; do [[ $q == "$p" ]] && { is_stock=true; break; }; done < <(stock_preinstalls)
-    $is_stock || { warn "not a stock preinstall, ignored: $p"; continue; }
+    # Only stock entries: an argument naming something else is refused rather
+    # than handed to pacman or to rm, so this can never remove a non-preinstall.
+    [[ -n ${stock["$p"]:-} ]] || { warn "not a stock preinstall, ignored: $p"; continue; }
     # An explicit list wins over the protection rule only in the sense that the
     # picker already showed the user what it would keep; a protected package is
     # still refused, because it belongs to the apps module.
@@ -5508,9 +5557,13 @@ run_remove_preinstalls(){
       keep_note+=("$p"); continue
     fi
     if (($#)) && [[ -z ${asked["$p"]:-} ]]; then continue; fi
-    pkg_has "$p" || continue
+    preinstall_present "$p" || continue
     drop+=("$p")
-  done < <(stock_preinstalls)
+    case $p in
+      desktop:*) launchers+=("${p#desktop:}") ;;
+      *)         packages+=("$p") ;;
+    esac
+  done < <(stock_preinstall_entries)
   if ((${#drop[@]} == 0)); then
     warn "No stock preinstall to remove (or all protected: ${keep_note[*]:-none})."
     return 0
@@ -5518,9 +5571,68 @@ run_remove_preinstalls(){
 
   msg "Removing Omarchy preinstalls (stock): ${drop[*]}"
   ((${#keep_note[@]})) && msg "  Kept (your own apps): ${keep_note[*]}"
-  mq_sudo pacman -Rns --noconfirm "${drop[@]}" \
-    && ok "Preinstalls removed: ${drop[*]}" \
-    || { err "Failed to remove preinstalls."; return 1; }
+  local failed=0 name
+  if ((${#packages[@]})); then
+    mq_sudo pacman -Rns --noconfirm "${packages[@]}" || failed=1
+  fi
+  if ((${#launchers[@]})); then
+    local app_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    for name in "${launchers[@]}"; do
+      rm -f "$app_dir/$name.desktop" || failed=1
+    done
+    command -v update-desktop-database >/dev/null 2>&1 \
+      && update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+  fi
+  if ((failed)); then
+    err "Failed to remove some preinstalls."
+    return 1
+  fi
+  ok "Preinstalls removed: ${drop[*]}"
+}
+
+# Installs exactly the entries given (already filtered by the picker): packages
+# through pacman, shipped launchers by restoring their .desktop from Omarchy's
+# own applications folder. Anything not stock is refused, so this can never
+# install an arbitrary package named by a stale row.
+install_preinstalls(){
+  local -a packages=() launchers=() p
+  local -A stock=() asked=()
+  local q
+  (($#)) || { warn "install_preinstalls needs the entries to install."; return 1; }
+  while IFS= read -r q; do [[ -n $q ]] && stock["$q"]=1; done < <(stock_preinstall_entries)
+  for p in "$@"; do asked["$p"]=1; done
+  while read -r p; do
+    [[ -n $p && -n ${asked["$p"]:-} ]] || continue
+    [[ -n ${stock["$p"]:-} ]] || { warn "not a stock preinstall, ignored: $p"; continue; }
+    preinstall_present "$p" && continue
+    case $p in
+      desktop:*) launchers+=("${p#desktop:}") ;;
+      *)         packages+=("$p") ;;
+    esac
+  done < <(stock_preinstall_entries)
+  if ((${#packages[@]} == 0 && ${#launchers[@]} == 0)); then
+    warn "Nothing to install: those stock preinstalls are already present."
+    return 0
+  fi
+  local failed=0 name
+  if ((${#packages[@]})); then
+    msg "Installing Omarchy preinstalls (stock): ${packages[*]}"
+    mq_sudo pacman -S --needed --noconfirm "${packages[@]}" || failed=1
+  fi
+  if ((${#launchers[@]})); then
+    local root="${OMARCHY_PATH:-/usr/share/omarchy}" src
+    local app_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$app_dir"
+    for name in "${launchers[@]}"; do
+      src="$root/applications/$name.desktop"
+      if [[ -f $src ]]; then cp -f "$src" "$app_dir/$name.desktop" || failed=1
+      else warn "launcher not in this Omarchy install: $name"; failed=1; fi
+    done
+    command -v update-desktop-database >/dev/null 2>&1 \
+      && update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+  fi
+  ((failed)) && { err "Failed to install some preinstalls."; return 1; }
+  ok "Preinstalls installed: ${packages[*]:-}${packages[*]:+ }${launchers[*]:-}"
 }
 
 run_battery_management(){ bash "$BATTERY_DIR/setup-battery-management.sh"; }
@@ -5539,8 +5651,7 @@ run_process_killer(){ ensure_shell_plugin io.github.beresn.process-killer https:
 run_better_pip(){ bash "$BETTER_PIP_DIR/setup-better-pip.sh"; }
 run_reboot_windows(){ bash "$REBOOT_WINDOWS_DIR/setup-reboot-into-windows.sh"; }
 run_mega_caffeine(){ bash "$MEGA_CAFFEINE_DIR/setup-mega-caffeine.sh"; }
-run_brightness(){ bash "$BRIGHTNESS_DIR/optimized-brightness.sh"; }
-run_achraf67(){ bash "$THEME_DIR/create-theme.sh" --apply --no-unlock-style "$THEME_DIR/Wallpapers/achraf67.png"; }
+run_achraf67(){ bash "$THEME_DIR/create-theme.sh" --apply "$THEME_DIR/Wallpapers/achraf67.png"; }
 run_touchpad(){ bash "$TOUCHPAD_DIR/touchpad.sh" $([[ $YES == 1 ]] && echo -y); }
 run_superfile(){ bash "$SUPERFILE_DIR/setup-superfile.sh" $([[ $YES == 1 ]] && echo -y); }
 run_luciole(){ bash "$LUCIOLE_DIR/setup-luciole.sh" $([[ $YES == 1 ]] && echo -y); }
@@ -5731,7 +5842,6 @@ exec_modules(){
       better-pip) run_module better-pip run_better_pip ;;
       reboot-into-windows) run_module reboot-into-windows run_reboot_windows ;;
       mega-caffeine) run_module mega-caffeine run_mega_caffeine ;;
-      brightness) run_module brightness run_brightness ;;
       achraf67) run_module achraf67 run_achraf67 ;;
       touchpad) run_module touchpad run_touchpad ;;
       mx-master) run_module mx-master run_mx_master ;;
@@ -5786,7 +5896,7 @@ CATEGORIES=(
   # including the deployer, i.e. installed and updatable but reachable from
   # neither Setup nor Uninstall. `mega-caffeine` is deliberately absent: it is a
   # mosquito tool and lives in the mosquito row.
-  "plugins|Plugins|battery-management omaskpinpass downloads taskq process-killer better-pip reboot-into-windows brightness touchpad mx-master"
+  "plugins|Plugins|battery-management omaskpinpass downloads taskq process-killer better-pip reboot-into-windows touchpad mx-master"
   "fixes|Fixes|"
   "tweaks|Tweaks|"
   "mosquito|mosquito|"

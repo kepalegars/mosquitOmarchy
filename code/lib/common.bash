@@ -1,7 +1,7 @@
 # lib/common.bash — small shared helpers for standalone scripts.
 #
-# Sourced by Tweaks/tweak-replace-evince-with-papers.sh (the old apps-module
-# dispatchers are gone: apps and TUIs are one folder + setup script per entry).
+# Sourced by Tweaks/tweak-nautilus-audio.sh (the old apps-module dispatchers
+# are gone: apps and TUIs are one folder + setup script per entry).
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/elevate.bash"  # mq_sudo
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; D='\033[2m'; N='\033[0m'

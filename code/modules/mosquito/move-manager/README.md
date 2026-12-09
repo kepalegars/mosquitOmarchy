@@ -14,7 +14,7 @@ off the Move, convert it, and get a project open in Bitwig.
 | `mosquito-move-manager-tui` | the compiled Go/Bubble Tea interface — the only interface |
 | `mosquito-move-manager-actions` | the non-interactive backend the TUI calls once a decision is made |
 | `move-bundle-to-midi` / `move-bundle-to-als` | the converters, also usable standalone |
-| `move-manager-webapp` | the Move Manager in a dedicated Chromium profile, downloading straight into `ablbundle` |
+| `move-manager-webapp` | the Move Manager in a dedicated Chromium profile (browser chosen in Extras → Web app browser), downloading straight into `ablbundle` |
 | `move-udev-refresh` | the udev helper |
 
 All the workflow logic lives in `lib-move-manager-core.sh` and is shared, so the TUI and the
@@ -200,7 +200,7 @@ interact; use **Refresh connection status**. Checking is a USB check plus a boun
 can never stall the menu.
 
 A udev rule (`99-ableton-move.rules`) fires `move-udev-refresh` on **disconnect** only, and only
-warns when the Move Manager's Chromium profile is running — the one case where losing the
+warns when the Move Manager's web app browser profile is running — the one case where losing the
 connection actually blocks what you are doing.
 
 ## Install
@@ -213,14 +213,14 @@ code/modules/mosquito/move-manager/setup-ableton-move-manager.sh --status
 sudo bash code/modules/mosquito/move-manager/setup-ableton-move-manager.sh  # adds the root steps
 ```
 
-Uninstall removes the udev rule, the Chromium policy and the menu entry; the binaries stay
+Uninstall removes the udev rule, the browser policy and the menu entry; the binaries stay
 unless you remove them. `--purge` also drops `~/.config/move-session` and
 `~/.local/state/move-session` — prefs, log and state are kept by default.
 
 Deploys the binaries, the four project folders, **one** menu entry under
 **Trigger ▸ Music ▸ mosquito Move Manager**, a custom Move Manager icon (rather than the
 device's unreliable favicon), a Tracker exclusion for the projects folder, and — as root — the
-udev rule and a Chromium policy exempting `move.local` downloads from the safe-browsing
+udev rule and a browser policy exempting `move.local` downloads from the safe-browsing
 "Keep?" dialog, which is unreliable to click under Hyprland.
 
 ## In the orchestrator

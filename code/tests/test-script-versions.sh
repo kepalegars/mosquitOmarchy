@@ -11,14 +11,19 @@ mkdir -p "$HOME"
 
 source "$ROOT/mosquitomarchy-setup.sh"
 
-[[ "$(cat "$ROOT/VERSION")" == 2.0.0 ]]
-[[ $(module_version mosquitomarchy) == 2.0.0 ]]
-[[ $(module_version mixbay) == 1.4.0 ]]
-[[ $(module_version touchpad) == 0.0.2 ]]
-[[ $(module_version aria2) == 1.0.0 ]]
+# Compare against the files themselves, not a frozen copy: a bump of VERSION or
+# VERSIONS must not fail this test, only a lookup that reads the wrong source
+# must. The completeness loop below is what guards the map.
+ver() { awk -F= -v id="$1" '$1 == id { print $2; exit }' "$ROOT/VERSIONS"; }
+
+[[ "$(cat "$ROOT/VERSION")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $(module_version mosquitomarchy) == "$(cat "$ROOT/VERSION")" ]]
+[[ $(module_version mixbay) == "$(ver mixbay)" ]]
+[[ $(module_version touchpad) == "$(ver touchpad)" ]]
+[[ $(module_version aria2) == "$(ver aria2)" ]]
 # Non-script rows and unknown ids fall back to `default`, not the manager.
 [[ $(module_version some-stock-theme) == 1.0.0 ]]
-module_version_into live-mode; [[ $MV == 0.9.0 ]]
+module_version_into live-mode; [[ $MV == "$(ver live-mode)" ]]
 
 # One entry per exposed id, no duplicates, all values semver.
 declare -A seen=()

@@ -33,6 +33,9 @@ type scanCard struct {
 	// USB is device.product.name, the string the reverse harness matches on.
 	// Match stays the ALSA card name, which is what the card spec stores.
 	USB string
+	// VID/PID are device.vendor.id/device.product.id without the 0x prefix:
+	// the identity a profile matches on when the display names disagree.
+	VID, PID string
 }
 
 // usbCardsFromPactl extracts the connected USB interfaces from
@@ -68,6 +71,8 @@ func usbCardsFromPactl(raw []byte) ([]scanCard, error) {
 		out = append(out, scanCard{
 			Key: c.Name, Name: desc, Match: match,
 			USB: c.Properties["device.product.name"],
+			VID: strings.TrimPrefix(strings.ToLower(c.Properties["device.vendor.id"]), "0x"),
+			PID: strings.TrimPrefix(strings.ToLower(c.Properties["device.product.id"]), "0x"),
 		})
 	}
 	return out, nil

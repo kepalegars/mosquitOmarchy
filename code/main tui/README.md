@@ -42,7 +42,7 @@ burying either under Setup would only add a hop. **Theming** leads to a four-ste
 image, name, create — and never applies the theme on its own; see
 [code/modules/Themes/README.md](../modules/Themes/README.md).
 
-The folder screen carries three shortcuts around that flow, because the only real decision in a
+The folder screen carries two shortcuts around that flow, because the only real decision in a
 theme is which image it comes from:
 
 - **Select Image…** runs the whole flow in one row: an image chooser opens, and the flow continues
@@ -50,12 +50,6 @@ theme is which image it comes from:
 - **Make this the default folder** remembers that folder, so the next Theming visit opens there
   instead of asking again. A stored preference, so it survives a restart. The default is
   `~/Pictures/Wallpapers`, created if missing.
-- **Also create the unlock / boot screen** is **on** by default, since a new theme is meant to be a
-  complete Omarchy theme. It is named before the build starts because it is the one step that asks
-  for a password; turning it off skips that entirely.
-
-The lock/boot screen asks for that password through the same themed graphical dialog Setup and
-Uninstall use, rather than printing a command to copy.
 
 ## Setup
 
@@ -202,6 +196,17 @@ mosquitomarchy-crash <logfile> [tool]   # what the notification clicks
 Every non-install script sources `code/lib/crash.bash` and calls `mq_crash_guard "<tool>"`;
 `setup-*.sh` installers are exempt because the orchestrator reports their failures itself. The
 skill is symlinked into `~/.agents/skills/`, so any agent that reads skills finds it.
+
+## Web app browser
+
+**Extras → Web app browser** picks the Chromium-based browser every mosquito web app
+launches with (Move Manager, Schwung Manager, OscMix Web, WhatsApp). With no explicit
+choice the resolver follows Omarchy's own `omarchy-launch-webapp` rule: the default
+browser when it is Chromium-based, otherwise Chrome. Changing the choice closes the
+web-app windows that are already open; their dedicated profiles are plain Chromium
+profiles, so they are reused in place rather than copied. The rule lives in
+`code/lib/webapp-browser.bash` and is shared by the launchers and the backend — there
+is no second browser list to keep in sync.
 
 ## Addons
 

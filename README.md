@@ -6,10 +6,10 @@ the local tooling around them.
 
 Re-running any script on a configured machine is safe.
 
-> **Requirements.** Omarchy **4.5** or newer is required, and this is the version the
-> modules are written against: plugin ids (`omarchy.power`, `omarchy.audio`,
-> `omarchy.indicators`), the stock preinstall list, and the Lua config layout are
-> those of Omarchy 4.5. Older releases are not tested and will only partially work.
+> **Requirements.** Omarchy **4.6** is required, and this is the version the modules are
+> written against: the 4.6 plugin API (shell plugins, `ShellIpc`), the 4.6 stock
+> preinstall list, and the Lua config layout are those of Omarchy 4.6. Older releases
+> are not supported: there is no migration path from them.
 
 > **Scope.** Every module is built exclusively for Omarchy and is only tested on the
 > author's own machine. The scripts assume Omarchy's `omarchy-*` commands and its
@@ -61,7 +61,10 @@ Once installed, `mosquitOmarchy` is the interface for everything here — run it
 - **Status** — every module and its state.
 - **Update** — pull the scripts repo, then re-apply the changed installed modules.
 - **Setup** — the module tree. `tab` selects, `←/→` expand a folder, `i` explains the
-  highlighted entry, `enter` installs the selection.
+  highlighted entry, `enter` installs the selection. Its *Preinstalls* folder is the
+  mirror of Uninstall's: it lists the stock Omarchy apps this machine is **missing**
+  (tick one to install the package or restore the shipped launcher), while the ones
+  already there are greyed.
 - **Backup / Restore** — a dated archive in `mosquitomarchy-backups/` (next to the repo), optionally
   AES-256 encrypted. The filename carries the installed Omarchy version and the
   mosquitOmarchy channel (`-v4.0.6-1-stable`, `-rc`, …).
@@ -145,7 +148,6 @@ The project's own layer: the manager itself, and the desktop-hardware modules.
 | `better-pip` | Mosquito Better PiP — picture-in-picture windows as plain floating windows: aspect ratio kept, grabbable border, idle inhibitor while open | [installer](code/modules/Plugins/better-pip/setup-better-pip.sh) |
 | `mosquitomarchy` | This TUI (built from the Go sources in the repo), its dispatcher, menu entry, float rule and post-boot hook; first launch offers the optional `SUPER+ALT+M` shortcut | [README](code/main%20tui/README.md) |
 | `mosquitomarchy-update` | The update watchdog (scripts repo first, then Omarchy) | [README](code/main%20tui/update/README.md) |
-| `brightness` | Omarchy default brightness plus 0% screen-off and a 1% hold ramp | [notes](code/modules/Plugins/brightness/display-fixes.md) |
 | `touchpad` | Touchpad acceleration, sensitivity, scroll factor, and optional kinetic scrolling | [notes](code/modules/Plugins/touchpad/touchpad.md) |
 | `mx-master` | MX Master DPI + ratchet scroll (no `SUPER` remap — avoids stuck Windows key) | [notes](code/modules/Plugins/mx-master/mx-master.md) |
 | `reboot-into-windows` | System menu entry: find the UEFI Windows Boot Manager, 15 s yes/no countdown, arm BootNext for the next boot only, reboot | [README](code/modules/Plugins/reboot-into-windows/README.md) |
@@ -226,8 +228,11 @@ In the interactive backup, KeePassXC, Zen and REAPER settings are included only 
 corresponding app is selected in *Packages, Themes & tweaks*; deselecting an app removes its
 settings from that backup, and reselecting it restores its saved setting choice. VST *full files*
 is available only while the Audio Plugin Manager is selected; otherwise VST offers list-only or
-no backup. *Preinstalls* are listed as an exclusion list: untick a stock package and a restore
-removes it (already-absent ones are skipped). The *remove omarchy's agentic stuff* row strips
+no backup. *Preinstalls* mirror the stock Omarchy apps: Uninstall lists the ones present (it
+is where they are removed), and this page lists only the present ones too, as an exclusion
+list — untick a stock app (a package, or a launcher a fresh install ships — Game Vibes,
+Google, ChatGPT, Discord, …) and a restore removes it. Absent ones are not listed: there is
+nothing for a restore to remove. The *remove omarchy's agentic stuff* row strips
 Omarchy's agents and AI-diagnosis toasts when the backup is restored.
 
 **Uninstall** removes wrappers, menu entries, `omarchy-menu.jsonc` blocks, user units, custom
@@ -325,7 +330,7 @@ mosquitOmarchy/
     ├── modules/
     │   ├── Apps/             # one folder per desktop app
     │   ├── TUIs/             # one setup-<name>.sh per terminal tool
-    │   ├── Plugins/          # shell plugins: battery-management, brightness, touchpad, ...
+    │   ├── Plugins/          # shell plugins: battery-management, touchpad, ...
     │   ├── Fixes/            # small idempotent repairs
     │   ├── Tweaks/           # optional preference changes (never auto-applied)
     │   ├── Themes/           # theme generator + wallpapers
@@ -339,6 +344,16 @@ mosquitOmarchy/
 
 Each script resolves its resources from its own directory, so moving a whole directory does
 not break its paths.
+
+## Web app browser
+
+The mosquito web apps (Move Manager, Schwung Manager, OscMix Web, WhatsApp) run in a
+Chromium-based browser. **Extras → Web app browser** picks which one; with no explicit choice
+they follow Omarchy's own rule — the default browser when it is Chromium-based, otherwise
+Chrome. The choice is one file (`~/.config/mosquitomarchy/webapp-browser`) read by the shared
+resolver in [`code/lib/webapp-browser.bash`](code/lib/webapp-browser.bash), so switching a
+browser needs no profile copy: the dedicated profiles are plain Chromium profiles and are
+reused in place.
 
 ## Addons
 

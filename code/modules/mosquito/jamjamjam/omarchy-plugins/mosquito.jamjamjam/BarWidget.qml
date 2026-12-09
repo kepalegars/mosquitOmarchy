@@ -57,7 +57,10 @@ BarWidget {
   onSettingsChanged: injectPanel()
   onServiceChanged: injectPanel()
 
-  IpcHandler {
+  // ShellIpc, not a bare IpcHandler: Omarchy 4.6 answers plugin calls over its
+  // own socket, and the registry keeps one live copy per target (this widget
+  // exists once per monitor). qs ipc still reaches it as before.
+  ShellIpc {
     target: root.moduleName + ".panel"
     function open(): string { root.open(); return "ok" }
     function close(): string { root.close(); return "ok" }

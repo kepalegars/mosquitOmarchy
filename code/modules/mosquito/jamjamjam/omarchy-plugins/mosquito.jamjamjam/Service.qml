@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 
 Item {
   id: root
@@ -177,7 +178,10 @@ Item {
     onTriggered: if (!root.expectedStop && !backend.running) backend.running = true
   }
 
-  IpcHandler {
+  // ShellIpc, not a bare IpcHandler: Omarchy 4.6 answers plugin calls over its
+  // own socket too (omarchy-shell), and the registry keeps one live copy per
+  // target. qs ipc (jamjamjam-analyze) still reaches it as before.
+  ShellIpc {
     target: root.moduleName
 
     function status(): string { return JSON.stringify(root.snapshot) }

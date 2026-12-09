@@ -540,7 +540,7 @@ func TestPreinstallsNeedConfirm(t *testing.T) {
 		t.Fatalf("Enter did not ask for confirmation (top=%d)", m2.top())
 	}
 	txt := m2.confirm.View()
-	for _, want := range []string{"obsidian", "pacman -Rns"} {
+	for _, want := range []string{"Obsidian", "pacman -Rns"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("confirmation missing %q: %q", want, txt)
 		}

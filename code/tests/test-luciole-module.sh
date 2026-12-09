@@ -12,7 +12,7 @@ for pat in \
   '"luciole:Luciole' 'luciole) st_luciole' 'st_luciole()' \
   'code/modules/Apps/luciole/*)' 'luciole) un_luciole' \
   'LUCIOLE_DIR=' 'luciole) run_module luciole' \
-  'superfile luciole strata flea' ; do
+  'superfile luciole strata flea' 'setup-luciole.sh" --uninstall'; do
   grep -qF "$pat" mosquitomarchy-setup.sh || { echo "fail: dispatcher missing $pat" >&2; exit 1; }
 done
 grep -q '^luciole=' VERSIONS

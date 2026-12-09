@@ -223,9 +223,11 @@ install_browser_manifests(){
 EOF
   ok "Firefox/Zen native-messaging manifest: $ff/org.keepassxc.keepassxc_browser.json"
 
-  # Chromium (and Chromium-based: Brave, Vivaldi, …) keep per-browser dirs.
+  # Chromium-family browsers keep per-browser dirs (Chrome and Chromium do not
+  # share one; Brave/Vivaldi are the same family).
   local nm
   for nm in \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/chromium/NativeMessagingHosts" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/BraveSoftware/Brave-Browser/NativeMessagingHosts" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/vivaldi/NativeMessagingHosts"; do
@@ -243,7 +245,7 @@ EOF
 }
 EOF
   done
-  ok "Chromium native-messaging manifest installed (chromium/Brave/Vivaldi)."
+  ok "Chromium-family native-messaging manifest installed (Chrome/Chromium/Brave/Vivaldi)."
   set_browser_enabled
   ok "keepassxc.ini: [Browser] Enabled=true"
 }
@@ -252,6 +254,7 @@ remove_browser_manifests(){
   local f
   for f in \
     "$HOME/.mozilla/native-messaging-hosts/org.keepassxc.keepassxc_browser.json" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/chromium/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/BraveSoftware/Brave-Browser/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json" \
     "${XDG_CONFIG_HOME:-$HOME/.config}/vivaldi/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json"; do
@@ -389,6 +392,7 @@ c = configparser.ConfigParser(); c.read(sys.argv[1])
 print("yes" if c.getboolean("Browser", "Enabled", fallback=False) else "no")
 PY
 )"
+  echo "chrome link    : $([[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json" ]] && echo manifest-present || echo absent)"
   echo "chromium link  : $([[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/chromium/NativeMessagingHosts/org.keepassxc.keepassxc_browser.json" ]] && echo manifest-present || echo absent)"
   echo "firefox link   : $([[ -f "$HOME/.mozilla/native-messaging-hosts/org.keepassxc.keepassxc_browser.json" ]] && echo manifest-present || echo absent)"
   echo "tray on close  : $(tray_on_close)"

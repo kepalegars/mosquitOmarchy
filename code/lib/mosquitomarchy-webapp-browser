@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Prints the browser binary every mosquito web app launches with. Symlinked
+# into ~/.local/bin by the manager module, so the webapp wrappers call this
+# instead of hardcoding a browser. The rule lives in webapp-browser.bash.
+set -euo pipefail
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/webapp-browser.bash"
+mq_webapp_browser

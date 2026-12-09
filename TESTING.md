@@ -226,6 +226,12 @@ did, with the same user-visible result.
       achraf67 reference); every TUI (mosquitomarchy, APM, live-mode, move,
       mixbay, jamjamjam) must follow the active palette, with no hardcoded
       colors.
+- [ ] **3.11 Disk estimates** — the install/uninstall confirms show a size or
+      the bananas stand-in (a known payload under 1 MiB is bananas too, never
+      `0 KiB`). `code/dev/space-coverage.sh` lists the rows whose size is still
+      unknown. AUR packages are sized from `pacman -Qi` when installed and from
+      the built package yay/paru left in its cache otherwise; with no cache the
+      AUR payload stays unknown on purpose (no guessed number).
 - [ ] **General** — `bash -n` (and `shellcheck` if available) on changed
       scripts; `hyprctl configerrors` empty; `go test ./...` in the TUI modules.
       Known: the full `code/main tui/go` suite exceeds 120 s,

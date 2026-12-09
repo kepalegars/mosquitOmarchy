@@ -347,7 +347,7 @@ else
     if (( NO_RESTART )); then
       info "PipeWire not restarted (--no-restart). Restart it later to activate the split."
     elif (( YES )) || ask "Restart PipeWire now? Every playing app will glitch for a second." y; then
-      systemctl --user restart pipewire pipewire-pulse wireplumber \
+      omarchy restart audio \
         && systemctl --user restart douze \
         && ok "PipeWire and douze restarted" \
         || warn "PipeWire restart failed — restart it by hand"

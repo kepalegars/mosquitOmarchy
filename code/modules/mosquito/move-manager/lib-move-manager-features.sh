@@ -9,7 +9,7 @@
 #     module-local bwpreset-converter/convert_bw_kit.py + template_blocks.pkl).
 #   · Schwung                 — the Move device's community module system:
 #     status / install / update / uninstall, plus its webapp manager
-#     (dedicated Chromium profile, exactly like the Move Manager webapp).
+#     (dedicated Chrome profile, exactly like the Move Manager webapp).
 #   · Bitwig Move integration — vendored move-bitwig: controller scripts for
 #     Bitwig Studio + the on-device module (schwung route), build/install/
 #     uninstall + the "add controller" tip.

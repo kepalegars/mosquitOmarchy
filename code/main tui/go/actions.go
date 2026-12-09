@@ -155,6 +155,46 @@ func boolWord(on bool) string {
 	return "off"
 }
 
+// WebappBrowserRec is one Chromium-based browser offered in Extras → Web app
+// browser. Current marks the one the mosquito web apps already launch with.
+type WebappBrowserRec struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Current bool   `json:"current"`
+}
+
+func fetchWebappBrowsersCmd() tea.Cmd {
+	return func() tea.Msg {
+		out, err := runQuick("webapp-browsers", "list")
+		if err != nil {
+			return webappBrowsersMsg{err: err}
+		}
+		rows, err := decodeJSONLines[WebappBrowserRec](out)
+		return webappBrowsersMsg{rows: rows, err: err}
+	}
+}
+
+type webappBrowsersMsg struct {
+	rows []WebappBrowserRec
+	err  error
+}
+
+// webappBrowserSetCmd switches every mosquito web app to one browser. The
+// backend writes the choice and closes the windows already open.
+func webappBrowserSetCmd(id, label string) tea.Cmd {
+	return func() tea.Msg {
+		if _, err := runQuick("webapp-browsers", "set", id); err != nil {
+			return webappBrowserSetMsg{err: err}
+		}
+		return webappBrowserSetMsg{label: label}
+	}
+}
+
+type webappBrowserSetMsg struct {
+	label string
+	err   error
+}
+
 // menuEntriesApplyCmd strips or restores one menu entry by name.
 func menuEntriesApplyCmd(name string, restore bool) tea.Cmd {
 	verb := "strip"
@@ -202,7 +242,7 @@ func fetchPreinstallsCmd() tea.Cmd {
 
 type preinstallsMsg struct {
 	rows []PreinstallRec
-	done string // backend output of a removal, shown in the runner
+	done string // backend output of an install/removal, shown in the runner
 	err  error
 }
 
@@ -214,6 +254,22 @@ func preinstallsRemoveCmd(pkgs []string) tea.Cmd {
 			return preinstallsMsg{err: fmt.Errorf("nothing selected — every stock preinstall is kept")}
 		}
 		args := append([]string{"preinstalls-remove"}, pkgs...)
+		out, err := runQuick(args...)
+		if err != nil {
+			return preinstallsMsg{err: err}
+		}
+		return preinstallsMsg{done: strings.TrimSpace(string(out))}
+	}
+}
+
+// preinstallsInstallCmd brings back the stock entries Setup lists as missing:
+// packages through pacman, shipped launchers through their stored .desktop.
+func preinstallsInstallCmd(entries []string) tea.Cmd {
+	return func() tea.Msg {
+		if len(entries) == 0 {
+			return preinstallsMsg{err: fmt.Errorf("nothing selected — no stock preinstall to install")}
+		}
+		args := append([]string{"preinstalls-install"}, entries...)
 		out, err := runQuick(args...)
 		if err != nil {
 			return preinstallsMsg{err: err}

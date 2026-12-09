@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
-# mosquitOmarchy - WhatsApp (Chromium web app + tray supervisor)
+# mosquitOmarchy - WhatsApp (Chrome web app + tray supervisor)
 # =============================================================================
-# The visible app is Chromium in web-app mode (`--app=https://web.whatsapp.com`),
-# the same mechanism Omarchy uses for its web apps. There is no Electron window,
-# so the old wrapper's blank first paint cannot happen.
+# The visible app is the desktop's default browser in web-app mode
+# (`--app=https://web.whatsapp.com`) when that browser is Chromium-based, else
+# Chromium, the same mechanism Omarchy uses for its web apps. There is no
+# Electron window, so the old wrapper's blank first paint cannot happen.
 #
 # A tiny Electron process owns ONLY the tray icon and the lifecycle:
 #   * starts Chromium on the hidden special:whatsapp workspace at login;
@@ -73,12 +74,16 @@ find_electron() {
   return 1
 }
 
-find_chromium() {
-  local c
-  for c in /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome-stable /usr/bin/brave; do
-    [[ -x $c ]] && { echo "$c"; return 0; }
-  done
-  command -v chromium 2>/dev/null || return 1
+# Any Chromium-based browser works: the shared resolver decides which one
+# (Extras → Web app browser, else Omarchy's rule: Chromium-based default, else
+# Chrome), exactly like the other mosquito web apps. The profile stays a plain
+# Chromium profile, so switching browsers reuses it in place.
+find_chrome() {
+  local b
+  b="$(mosquitomarchy-webapp-browser 2>/dev/null || true)"
+  [[ -x $b ]] || b="$(command -v google-chrome-stable 2>/dev/null || true)"
+  [[ -x $b ]] || b="$(command -v chromium 2>/dev/null || true)"
+  [[ -x $b ]] && printf '%s\n' "$b"
 }
 
 st() {
@@ -88,7 +93,7 @@ st() {
   [[ -f "$EXT_DIR/manifest.json" ]] || missing=1
   [[ -f "$NEW_DESKTOP" ]] || missing=1
   [[ -f "$AUTOSTART" ]] && grep -qF -- "$AUTOSTART_MARK" "$AUTOSTART" || missing=1
-  find_chromium >/dev/null || missing=1
+  find_chrome >/dev/null || missing=1
   if ((missing)); then echo missing; else echo ok; fi
 }
 
@@ -133,15 +138,15 @@ if $REMOVE; then
   exit 0
 fi
 
-info "1/5 Chromium and Electron runtime"
-CHROMIUM_BIN="$(find_chromium || true)"
+info "1/5 Chromium-based browser and Electron runtime"
+CHROMIUM_BIN="$(find_chrome || true)"
 if [[ -z $CHROMIUM_BIN ]]; then
-  info "Installing chromium (pacman, official repo)"
-  mq_sudo pacman -S --needed --noconfirm chromium || { err "pacman install failed"; exit 1; }
-  CHROMIUM_BIN="$(find_chromium || true)"
-  [[ -n $CHROMIUM_BIN ]] || { err "chromium still not found after install"; exit 1; }
+  info "No Chromium-based browser found — installing Google Chrome (pacman, official repo)"
+  mq_sudo pacman -S --needed --noconfirm google-chrome || { err "pacman install failed"; exit 1; }
+  CHROMIUM_BIN="$(find_chrome || true)"
+  [[ -n $CHROMIUM_BIN ]] || { err "no Chromium-based browser found after install"; exit 1; }
 fi
-ok "chromium: $CHROMIUM_BIN"
+ok "browser: $CHROMIUM_BIN"
 
 ELECTRON_BIN="$(find_electron || true)"
 if [[ -z $ELECTRON_BIN ]]; then
@@ -193,6 +198,8 @@ if [[ -n \$pid ]] && kill -0 "\$pid" 2>/dev/null && \\
 fi
 rm -f "\$PID"
 if [[ \${1:-} == --start-in-tray ]]; then export WHATSAPP_START_HIDDEN=1; else export WHATSAPP_START_HIDDEN=0; fi
+# No browser baked in: the tray resolves it at every start, so a browser
+# chosen in Extras applies to WhatsApp too.
 ELECTRON="$ELECTRON_BIN"
 if [[ ! -x \$ELECTRON ]]; then
   for c in /usr/lib/electron43/electron /usr/lib/electron[0-9]*/electron /usr/lib/electron/electron /usr/bin/electron; do
@@ -221,7 +228,7 @@ if [[ ! -f $NEW_DESKTOP ]]; then
 [Desktop Entry]
 Version=1.0
 Name=WhatsApp
-Comment=WhatsApp Web (Chromium)
+Comment=WhatsApp Web (Chrome)
 Exec=$LAUNCHER %U
 Terminal=false
 Type=Application

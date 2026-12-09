@@ -267,6 +267,10 @@ func (m model) View() string {
 		title = screenTitle("Extras", w)
 		body = m.pickPicker.View()
 		bar = barLine(m.pickPicker.ShortcutsHint())
+	case scrWebappBrowser:
+		title = screenTitle("Extras — web app browser", w)
+		body = m.webappPicker.View()
+		bar = barLine(m.webappPicker.ShortcutsHint())
 	case scrAddons:
 		title = screenTitle("Addons", w)
 		body = m.addonsPicker.View()
@@ -302,10 +306,6 @@ func (m model) View() string {
 		title = screenTitle("Create a theme from an image", w)
 		body = m.themeDonePicker.View()
 		bar = barLine(m.themeDonePicker.ShortcutsHint())
-	case scrThemeUnlock:
-		title = screenTitle("Theming", w)
-		body = m.themeUnlockPicker.View()
-		bar = barLine(m.themeUnlockPicker.ShortcutsHint())
 	case scrThemeUninstall:
 		title = screenTitle("Uninstall themes", w)
 		body = m.themeUninstallPicker.View()

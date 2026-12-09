@@ -81,6 +81,18 @@ mixbay_open(){
   pgrep -f -- "${BIN}/mosquito-mixbay-tui" >/dev/null 2>&1
 }
 
+# mixbay_refresh: ask a running Mixbay to re-read the interface list, so its
+# home page (online badge, "connected only" list) follows a plug or an unplug
+# without a manual "r". SIGUSR1 is the wake-up Mixbay already handles for
+# notification clicks. Quiet when Mixbay is closed: it probes at startup.
+mixbay_refresh(){
+  local pidfile="${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid" pid
+  pid="$(cat "$pidfile" 2>/dev/null || true)"
+  [[ -n $pid ]] || return 0
+  kill -0 "$pid" 2>/dev/null || return 0
+  kill -USR1 "$pid" 2>/dev/null || true
+}
+
 # Icons follow the desktop's Nerd Font: a speaker for a card that appeared,
 # the same speaker crossed out when it goes away. Monochrome, so the shell
 # tints them with the active Omarchy theme like its own bar icons.
@@ -297,8 +309,10 @@ announce(){
   [[ "$(pref detect_cards true)" == true ]] || return 0
   open=false; mixbay_open && open=true
   [[ $mode == only_open && $open == false ]] && return 0
-  # Detection (not the notice): keep the foundation's connection history
-  # current even when Mixbay is closed.
+  # Only a card appearing or going away changes the home page. Detection (not
+  # the notice): the foundation's connection history also stays current while
+  # Mixbay is closed.
+  if [[ $new != '[]' || $gone != '[]' ]]; then mixbay_refresh; fi
   "$FOUNDATION" --track >/dev/null 2>&1 || true
 
   if [[ -n $new && $new != '[]' && "$(pref notify_cards true)" == true ]]; then
@@ -527,6 +541,24 @@ self_test(){
   printf '0\n' > "$tmp_at"
   move_fresh && fail=1
   rm -f "$tmp_at"
+  # mixbay_refresh: SIGUSR1 reaches the TUI named by its pidfile, and a stale
+  # pidfile is a quiet no-op rather than an error.
+  local rt_home rt_got rt_pid rt_xdg i
+  rt_xdg="${XDG_RUNTIME_DIR-}"
+  rt_home="$(mktemp -d)"; rt_got="$rt_home/got"
+  bash -c 'trap "printf ok > \"$1\"" USR1; while :; do sleep 0.05; done' _ "$rt_got" &
+  rt_pid=$!
+  printf '%s\n' "$rt_pid" > "$rt_home/mosquito-mixbay-tui.pid"
+  sleep 0.3   # let the child install its trap before the signal arrives
+  XDG_RUNTIME_DIR="$rt_home"
+  mixbay_refresh
+  for i in {1..20}; do [[ -f $rt_got ]] && break; sleep 0.05; done
+  [[ -f $rt_got ]] || fail=1
+  kill "$rt_pid" 2>/dev/null || true
+  wait "$rt_pid" 2>/dev/null || true
+  mixbay_refresh   # stale pidfile
+  XDG_RUNTIME_DIR="$rt_xdg"
+  rm -rf "$rt_home"
   # One notice per connection: title, state line, buttons and timeout. A card
   # with a profile gets two buttons; an unplug closes itself.
   if command -v omarchy-notification-send >/dev/null 2>&1; then

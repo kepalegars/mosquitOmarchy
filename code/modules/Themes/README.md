@@ -2,9 +2,10 @@
 
 Generates a complete Omarchy theme from an image: colours derived from the image
 itself (accent + contrasting background/text), then everything downstream —
-`colors.toml`, `icons.theme`, `keyboard.rgb`, the wallpaper, two previews, and
-the Plymouth unlock logo. **The lock screen is untouched** (it stays the stock
-Omarchy lock).
+`colors.toml`, `keyboard.rgb`, the wallpaper and a preview. Applying it runs
+`omarchy theme set`, which also derives the boot splash and app icons from the
+theme colours. **The lock screen is untouched** (it stays the stock Omarchy
+lock).
 
 ## The theme is not applied automatically
 
@@ -34,7 +35,7 @@ install, so it does not live under Setup. Four steps, all decided in the TUI:
    if it does not exist.
 2. **Image** — every `.png/.jpg/.jpeg/.webp` in that folder.
 3. **Name** — pre-filled with the image's own name; Enter twice is a complete
-   theme. The name becomes the slug, the unlock logo text and both previews.
+   theme. The name becomes the slug and the preview.
 4. **Create** — confirmed, then streamed in the runner.
 
 Then a success prompt with three exits: **See log**, **OK — back to the menu**,
@@ -52,15 +53,13 @@ file. Given `--image` and `--name`, the script never prompts.
 | `--image IMG` | force that image, no prompt |
 | `--name NAME` | force that name, no prompt |
 | `--apply` / `--no-apply` | apply the theme after building it (default: no) |
-| `--log FILE` | tee the whole run into `FILE`, pkexec prompt included |
+| `--log FILE` | tee the whole run into `FILE` |
 
-The Plymouth boot splash needs sudo, which the TUI's runner cannot prompt for, so
-from there it is skipped with the command to run by hand. **It never fails the
-run** — the theme itself is already built and Plymouth is only the boot screen.
+Applying runs every Omarchy theme hook, including the boot splash and icons, so
+the theme is built first and only applied when you ask for it.
 
 ## "Achraf67" mode
 
 `achraf67.png` produces the frozen reference theme `achraf67`: lime
-`#b5e61d`/red palette and `Yaru-olive` icons. The name is locked and does not
-vary. The `achraf67` module of `mosquitomarchy-setup.sh` runs it with
-`--apply --no-unlock-style`, so it installs the theme only — no Plymouth.
+`#b5e61d`/red palette and the name locked so it does not vary. The `achraf67`
+module of `mosquitomarchy-setup.sh` builds and applies it.

@@ -426,7 +426,7 @@ func fireToast(what string, action string) tea.Cmd {
 }
 
 // openSchwungManagerCmd fires the open-schwung-manager action (dedicated
-// Chromium profile, exactly like the Move Manager webapp) and reports back
+// Chrome profile, exactly like the Move Manager webapp) and reports back
 // as a toast without touching the nav stack.
 func openSchwungManagerCmd() tea.Cmd {
 	return func() tea.Msg {

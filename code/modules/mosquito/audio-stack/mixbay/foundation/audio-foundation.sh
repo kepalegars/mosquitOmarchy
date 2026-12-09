@@ -325,7 +325,9 @@ connlog_write(){
   fi
 }
 seed_log_once(){
-  [[ -f $CONNLOG ]] && return 0
+  # --s/-s, not --f/-f: an interrupted write can leave a zero-byte file, and
+  # jq then fails every connlog_write silently. Empty is the same as absent.
+  [[ -s $CONNLOG ]] && return 0
   mkdir -p "$(dirname "$CONNLOG")"
   printf '[]\n' > "$CONNLOG"
   local id name match version
@@ -955,7 +957,7 @@ EOF
 
 restart_audio(){
   info "Restarting PipeWire + WirePlumber"
-  systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null \
+  omarchy restart audio 2>/dev/null \
     && ok "audio graph restarted" || warn "audio graph restart failed"
   # The split sink only exists once the watchdog has re-created it, so give it
   # a moment before pointing the default sink at evo8_main_output.

@@ -66,7 +66,7 @@ first="$(find "$IMAGES" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' 
 
 info "Building theme '$NAME' from $(basename "$first")"
 bash "$CREATE" --dir "$IMAGES" --image "$(basename "$first")" --name "$NAME" \
-  --no-apply --no-unlock-style
+  --no-apply
 
 slug="$(printf '%s\n' "$NAME" | tr '[:upper:]' '[:lower:]' \
   | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"

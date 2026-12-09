@@ -243,8 +243,17 @@ gen_cfg() {
         name: "$n";
         // Genuine DPI (a real desktop default: 1000, not the 4000 max)
         dpi: $MM_DPI;
-        // No buttons block: mapping the gesture button to a modifier (Super)
-        // triggers logiops#172 — the key stays logically pressed after gestures.
+        // Thumb gesture button: "None" makes logid divert cid 0xc3 and emit
+        // NOTHING on press/release. Merely omitting the block left the mouse's
+        // own mapping active, which is what stuck Super (logiops#172).
+        buttons: (
+          {
+            cid: 0xc3;
+            action = {
+              type: "None";
+            };
+          }
+        );
         // SMART-SHIFT OFF: the auto free-wheel mode legit *bugs* everywhere:
         // on Hyprland it reads as a noisy accidental scroll, sudden ZOOM
         // gestures, pauses without a detent. Force the ratchet wheel.

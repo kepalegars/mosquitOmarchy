@@ -608,6 +608,11 @@ scan_prefixes() {
   for p in "$HOME"/.wine*; do
     [[ -d "$p/drive_c" ]] && printf '%s\n' "$p"
   done
+  # Wires-hosted DAWs (Ableton X11/WL…) keep their prefix under the runtime
+  # root instead of ~/.wine*, so the sonible runtime never reached them.
+  for p in "$HOME"/.local/share/mosquitomarchy/runtime/wires/root/Works/*/environment; do
+    [[ -d "$p/drive_c" ]] && printf '%s\n' "$p"
+  done
 }
 
 WINE_PREFIXES=()
@@ -871,7 +876,7 @@ is_runtime_dep_dll() {
   low="${1##*/}"
   low="${low,,}"
   case "$low" in
-    sonible_*.dll|*onnx*.dll|*openxr*.dll|*openal32.dll|*msvcp*.dll|*vcruntime*.dll|\
+    sonible_*.dll|iz*.dll|*onnx*.dll|*openxr*.dll|*openal32.dll|*msvcp*.dll|*vcruntime*.dll|\
     *vc_redist*.dll|*api-ms-win-*.dll|*ucrtbase.dll|*crashpad*.dll|*libmmd.dll|\
     *mfc*.dll|*concrt*.dll|*vcomp*.dll|*firewall*.dll) return 0 ;;
   esac
@@ -3154,6 +3159,57 @@ post_install() {
     apm_yabridge_sync
   fi
   return 0
+}
+
+# Installers write .lnk / .desktop shortcuts into the Wine user's Desktop
+# (which Wine maps to ~/ here) and into the Start Menu (all-users ProgramData
+# and per-user AppData — "Uninstall X.lnk", "Manual.lnk", the standalone app).
+# The manager owns its own menu entries and does not need a second, unmanaged
+# launcher per plugin. Snapshot before/after so only files THIS install created
+# are removed.
+apm_shortcuts_snapshot() {
+  local prefix="$1" d
+  {
+    for d in "$prefix"/drive_c/users/*/Desktop "$HOME/Desktop"; do
+      [[ -d $d ]] || continue
+      find -L "$d" -maxdepth 1 -type f \
+        \( -iname '*.lnk' -o -iname '*.desktop' -o -iname '*.url' \) -printf '%p\n' 2>/dev/null
+    done
+    # Start Menu shortcuts sit in vendor subfolders (Programs/<Vendor>/), hence
+    # the recursive find (no maxdepth).
+    for d in "$prefix"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/'Start Menu' \
+             "$prefix"/drive_c/ProgramData/Microsoft/Windows/'Start Menu'; do
+      [[ -d $d ]] || continue
+      find -L "$d" -type f \
+        \( -iname '*.lnk' -o -iname '*.desktop' -o -iname '*.url' \) -printf '%p\n' 2>/dev/null
+    done
+    # ONE sort for the whole output: comm in the removal needs a globally
+    # sorted list, and two per-loop sorts made it see pre-existing files as
+    # new (and delete them).
+  } | sort -u
+}
+
+# $1 = prefix, $2/$3 = before/after snapshots (strings, not temp files —
+# nothing to clean up on the error paths that way).
+apm_remove_new_shortcuts() {
+  local prefix="$1" before="$2" after="$3" f d
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    if rm -f -- "$f"; then
+      ok "installer shortcut removed: $(basename "$f")"
+    else
+      warn "could not remove installer shortcut: $f"
+    fi
+  done < <(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") 2>/dev/null)
+  # A vendor Start Menu folder emptied by the removal is litter, not a menu.
+  # Real directories only (no -L: a symlinked/shared folder is never touched),
+  # and -mindepth 2 so the standard Start Menu/Programs skeleton survives even
+  # when a sweep empties it.
+  for d in "$prefix"/drive_c/users/*/AppData/Roaming/Microsoft/Windows/'Start Menu' \
+           "$prefix"/drive_c/ProgramData/Microsoft/Windows/'Start Menu'; do
+    [[ -d $d ]] || continue
+    find "$d" -mindepth 2 -type d -empty -delete 2>/dev/null || true
+  done
 }
 
 # A Windows plugin installer drops its Start-Menu shortcuts in the prefix, and

@@ -167,8 +167,16 @@ reload_session_bus() {
 }
 
 install_filemanager1() {
-  [[ -f $FM1_SRC ]] || { warn "$FM1_SRC missing (package too old?)"; return 0; }
-  install -Dm644 "$FM1_SRC" "$FM1_SERVICE"
+  if [[ -f $FM1_SRC ]]; then
+    install -Dm644 "$FM1_SRC" "$FM1_SERVICE"
+  else
+    # A package that stopped shipping the unit (or a checkout without it) must
+    # not silently lose "Open file location": write the unit ourselves.
+    local exe
+    exe="$(command -v luciole 2>/dev/null || printf '/usr/bin/luciole')"
+    printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s --gapplication-service\n' \
+      "$exe" | install -Dm644 /dev/stdin "$FM1_SERVICE"
+  fi
   reload_session_bus
   ok "Luciole handles \"Open file location\""
 }
@@ -470,24 +478,29 @@ remove_integrations() {
 }
 
 uninstall() {
+  local rc=0
   remove_integrations
   if pkg_has; then
     info "Removing the luciole package"
     if pacman -Q luciole-git >/dev/null 2>&1; then
-      mq_sudo pacman -Rns --noconfirm luciole-git || warn "luciole-git removal failed"
+      mq_sudo pacman -Rns --noconfirm luciole-git || { warn "luciole-git removal failed"; rc=1; }
     else
-      mq_sudo pacman -Rns --noconfirm luciole || warn "luciole removal failed"
+      mq_sudo pacman -Rns --noconfirm luciole || { warn "luciole removal failed"; rc=1; }
     fi
   fi
-  ok "Luciole uninstalled (settings under $LUCIOLE_CONFIG_DIR kept)"
+  if ((rc == 0)); then
+    ok "Luciole uninstalled (settings under $LUCIOLE_CONFIG_DIR kept)"
+  fi
+  return $rc
 }
 
 if $STATUS; then status; exit 0; fi
 if $APPLY_THEME; then apply_omarchy_theme; exit 0; fi
 if $REMOVE || $UNINSTALL; then
-  if $UNINSTALL; then uninstall; else remove_integrations; fi
+  rc=0
+  if $UNINSTALL; then uninstall || rc=1; else remove_integrations; fi
   rmdir "$STATE_DIR" 2>/dev/null || true
-  exit 0
+  exit $rc
 fi
 
 info "Setting up Luciole (native Wayland file manager, default everywhere)"

@@ -21,6 +21,11 @@ const notEnough = "NOT enough free space"
 // prove. It keeps the confirm honest without sounding like an error.
 const spaceBananas = "a bunch of bananas"
 
+// spaceTinyKB is where a known size stops being worth a number: "0 KiB" (or
+// "~0 MiB") reads like a failed measurement, so a payload under 1 MiB gets the
+// bananas stand-in instead. Raise it if config-only changes need a real figure.
+const spaceTinyKB = 1024
+
 // withSpace appends the placeholder to a confirm message and returns the
 // command that will fill it in. Best effort by design: the answer only ever
 // displays, it never blocks or refuses an action.
@@ -54,21 +59,30 @@ func spaceLine(op string, r DiskRec) string {
 	if op == "install" {
 		need := spaceBananas
 		if !r.NeedUnknown {
-			need = "~" + formatKiB(r.NeedKB)
-		} else if r.NeedKB > 0 {
+			need = sizePhrase(r.NeedKB)
+		} else if r.NeedKB >= spaceTinyKB {
 			need = "~" + formatKiB(r.NeedKB) + " and some bananas"
 		}
 		return fmt.Sprintf("Disk: %s free · needs %s", free, need)
 	}
 	freed := spaceBananas
 	if !r.FreedUnknown {
-		freed = "~" + formatKiB(r.FreedKB)
-	} else if r.FreedKB > 0 {
+		freed = sizePhrase(r.FreedKB)
+	} else if r.FreedKB >= spaceTinyKB {
 		freed = "~" + formatKiB(r.FreedKB) + " and some bananas"
 	}
 	// An uninstall has no useful "free" half: the only number that matters is
 	// what the removal gives back.
 	return fmt.Sprintf("Disk: frees %s", freed)
+}
+
+// sizePhrase renders a known payload size, falling back to the bananas
+// stand-in below spaceTinyKB so a trivial payload never shows "0 KiB".
+func sizePhrase(kb int64) string {
+	if kb < spaceTinyKB {
+		return spaceBananas
+	}
+	return "~" + formatKiB(kb)
 }
 
 func spaceWarning(r DiskRec) bool {

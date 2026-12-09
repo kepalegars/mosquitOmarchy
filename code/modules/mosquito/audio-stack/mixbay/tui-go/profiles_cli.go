@@ -279,7 +279,31 @@ func cliCardsConnected(args []string) int {
 		Supported bool   `json:"supported"`
 	}
 	rows := []row{}
+	// resolvedRow turns the profile a connected card matched into a row: its
+	// index/embedded version when it is not installed, the on-disk version
+	// otherwise, and "update" when the index is ahead.
+	resolvedRow := func(key, id, display, version string) row {
+		r := row{Key: key, ID: id, Display: display, Version: version, Kind: "install", Supported: true}
+		if inst, _, err := profiles.Effective(id); err == nil {
+			r.Version = inst.Spec.Version
+			r.Kind = "installed"
+			if ic, ok := ix.Card(id); ok && profiles.VersionLess(inst.Spec.Version, ic.Version) {
+				r.Version = ic.Version
+				r.Kind = "update"
+			}
+		}
+		return r
+	}
 	for _, c := range usb {
+		// USB identity first: Pactl names the card after the ALSA model
+		// ("Fireface UCX II (24060185)") while the profiles say "RME Fireface
+		// UCX II", so a name lookup alone reports a supported card as
+		// unsupported. The wildcard product id of a family still needs the
+		// name to pick the model, which usbMatch does.
+		if m, found := usbMatch(c); found {
+			rows = append(rows, resolvedRow(c.Key, m.Spec.ID, m.Spec.Display, m.Spec.Version))
+			continue
+		}
 		ic, ok := profiles.MatchEntry(ix, profiles.ConnEntry{Name: c.Name, Match: c.Match})
 		if !ok {
 			if m, found := installedByName(c.Name + " " + c.Match); found {
@@ -295,17 +319,20 @@ func cliCardsConnected(args []string) int {
 			}
 			continue
 		}
-		r := row{Key: c.Key, ID: ic.ID, Display: ic.Display, Version: ic.Version, Kind: "install", Supported: true}
-		if inst, _, err := profiles.Effective(ic.ID); err == nil {
-			r.Kind = "installed"
-			if profiles.VersionLess(inst.Spec.Version, ic.Version) {
-				r.Kind = "update"
-			}
-		}
-		rows = append(rows, r)
+		rows = append(rows, resolvedRow(c.Key, ic.ID, ic.Display, ic.Version))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 	return printJSON(rows)
+}
+
+// usbMatch resolves a connected card by its USB identity, then by name inside
+// that family. Nil when the profile carries no ids, so the name lookups below
+// still cover every older card.
+func usbMatch(c scanCard) (profiles.Card, bool) {
+	if c.VID == "" || c.PID == "" {
+		return profiles.Card{}, false
+	}
+	return profiles.PickUSBCard(profiles.USBCards(c.VID, c.PID), c.Name+" "+c.Match)
 }
 
 // nativeMatch resolves a connected card against the cards embedded in the

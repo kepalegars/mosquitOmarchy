@@ -43,6 +43,27 @@ func TestSpaceLineUnknownParts(t *testing.T) {
 	}
 }
 
+// A known but tiny payload must never read "0 KiB": it gets the bananas
+// stand-in on both halves, exactly like an unknown size.
+func TestSpaceLineTinyPayloadIsBananas(t *testing.T) {
+	for _, kb := range []int64{0, 512, spaceTinyKB - 1} {
+		line := spaceLine("install", DiskRec{FreeKB: 10 * 1024 * 1024, NeedKB: kb})
+		if !strings.Contains(line, "needs a bunch of bananas") || strings.Contains(line, "KiB") {
+			t.Fatalf("need %d KiB rendered as %q, want bananas and no KiB", kb, line)
+		}
+	}
+	for _, kb := range []int64{0, 512, spaceTinyKB - 1} {
+		line := spaceLine("uninstall", DiskRec{FreeKB: 2048, FreedKB: kb})
+		if line != "Disk: frees a bunch of bananas" {
+			t.Fatalf("freed %d KiB rendered as %q, want bananas", kb, line)
+		}
+	}
+	// The threshold itself is a real size, not a stand-in.
+	if line := spaceLine("uninstall", DiskRec{FreedKB: spaceTinyKB}); line != "Disk: frees ~1 MiB" {
+		t.Fatalf("threshold rendered as %q", line)
+	}
+}
+
 func TestSpaceLineShowsPartialEstimate(t *testing.T) {
 	line := spaceLine("install", DiskRec{FreeKB: 10 * 1024 * 1024, NeedKB: 1024 * 1024, NeedUnknown: true})
 	if !strings.Contains(line, "needs ~1.0 GiB and some bananas") {

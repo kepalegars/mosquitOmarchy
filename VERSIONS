@@ -9,36 +9,35 @@
 # awaiting real-hardware/user verification, 0.0/0.1/0.2 = beta or new.
 
 # manager / watchdog
-mosquitomarchy=2.0.5
+mosquitomarchy=2.0.8
 mosquitomarchy-update=1.1.0
 
 # modules — stable
-audio=1.0.0
+audio=1.0.1
 audio-plugin-manager=1.6.0
 ableton-wires-wl=1.0.0
 ableton-wires-x11=1.6.0
-ableton-move-manager=0.6.0
+ableton-move-manager=0.6.1
 ableton-native=0.2.0
-achraf67=1.1.0
+achraf67=1.2.0
 apps=1.0.0
-battery-management=1.2.0
+battery-management=2.0.0
 better-pip=1.1.0
 betterbird=1.0.1
 bitwig=1.0.1
-brightness=1.0.1
 davinci-resolve=1.2.0
 downloads=1.0.1
-douze=0.9.0
+douze=0.9.1
 extracto=1.0.1
 flea=1.0.1
 guitarpro=1.0.2
 handbrake=1.0.1
 jamjamjam-plugin=1.1.0
 keepassxc=1.2.0
-levels-guard=1.1.0
-luciole=0.1.0
+levels-guard=1.2.0
+luciole=0.1.2
 live-mode=0.9.0
-mega-caffeine=1.2.0
+mega-caffeine=1.2.1
 mixbay=1.5.0
 mx-master=0.0.2
 omarchy-vm=1.3.0
@@ -55,7 +54,7 @@ superfile=1.1.0
 taskq=1.0.0
 tidal=1.0.1
 touchpad=0.0.2
-whatsapp-native=1.1.0
+whatsapp-native=1.2.1
 windows-vm=1.1.0
 zen=1.1.0
 

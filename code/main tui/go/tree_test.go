@@ -838,9 +838,8 @@ func TestUninstallSelectionRunsAfterThePreinstallsStep(t *testing.T) {
 	}
 }
 
-// Confirming the removal resumes the held uninstall; declining it carries
-// on to the uninstall too (keeping the apps was a decision about the apps,
-// not about the uninstall).
+// A mixed uninstall was confirmed ONCE, so once the removal is done the held
+// module uninstall starts immediately instead of asking a second time.
 func TestPreinstallsAreRemovedBeforeTheUninstallRuns(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -848,8 +847,8 @@ func TestPreinstallsAreRemovedBeforeTheUninstallRuns(t *testing.T) {
 	m.uninstallMsg = "Uninstall reaper?"
 	m.nav = []screen{scrMain, scrSetup}
 	m, _ = m.update(preinstallsMsg{done: "obsidian removed"})
-	if m.top() != scrConfirm {
-		t.Fatalf("the uninstall was not confirmed after the removal (top=%d)", m.top())
+	if m.top() == scrConfirm {
+		t.Fatal("the already-confirmed uninstall asked a second question")
 	}
 	if m.pendingAction != "uninstall" || len(m.pendingArgs) != 1 || m.pendingArgs[0] != "reaper" {
 		t.Fatalf("pendingAction=%q pendingArgs=%q, want uninstall [reaper]", m.pendingAction, m.pendingArgs)

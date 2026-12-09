@@ -78,8 +78,6 @@ var kbCatalog = []struct {
 		{"KeePassXC", "keepassxc", "launch"},
 	}},
 	{"funcs", "quick function", []KbCatItem{
-		{"Brightness maximum", "$HOME/.local/bin/brightness-0 100%", "cmd"},
-		{"Brightness minimum", "$HOME/.local/bin/brightness-0 0%", "cmd"},
 		{"Mega-caffeine toggle", "mega-caffeine toggle", "cmd"},
 		{"SuperFile", "foot -e spf", "cmd"},
 	}},
@@ -90,7 +88,7 @@ var kbCatalog = []struct {
 	}},
 	// Its own category, right above "Custom command" — mosquitomarchy is the
 	// one thing this TUI exists for, so burying its launcher under a list of
-	// brightness presets made it undiscoverable. One row per opener, through
+	// handy commands made it undiscoverable. One row per opener, through
 	// the same entry points as the Omarchy menu (the dispatcher opens a
 	// terminal itself when there is none, which a bare TUI binary cannot).
 	{"mosquito", "mosquito", []KbCatItem{

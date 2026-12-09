@@ -1139,6 +1139,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(3*time.Second, func(time.Time) tea.Msg { return cardsChangedMsg{} })
 		}
 		cmds := []tea.Cmd{cardEventCmd()}
+		// The home page reads Probe() when it is built, so a plug or an unplug
+		// only shows (badge, "connected only" list) if the list is rebuilt
+		// now: no manual "r" needed.
+		if m.top() == scrDevices {
+			m.syncPicker()
+		}
 		if m.ui.detects() {
 			if m.modalOpen() {
 				m.hotplugPending = true
@@ -1151,6 +1157,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cardRequestedMsg:
 		// The notification click found Mixbay already running.
 		cmds := []tea.Cmd{cardSignalCmd()}
+		if m.top() == scrDevices {
+			m.syncPicker()
+		}
 		if id := takePendingInstall(); id != "" {
 			cmds = append(cmds, func() tea.Msg { return installRequestMsg{id: id} })
 		}

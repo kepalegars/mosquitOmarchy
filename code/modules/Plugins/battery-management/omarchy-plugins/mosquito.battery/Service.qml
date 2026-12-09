@@ -2,29 +2,43 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import qs.Commons
 import "BatteryModel.js" as BatteryModel
 
-// Mosquito battery service — a clone of Omarchy's battery service whose ONLY
-// behavioural change is how it decides "AC or battery" before switching the
-// power profile.
-//
-// Upstream uses UPower.onBattery. UPower treats every online power supply as
-// external power, including a bus-powered USB-C disk/hub: plugging an external
-// HDD could flip onBattery to false for a moment and switch the machine to the
-// AC power profile even though the battery was still discharging.
-//
-// battery-status is our corrected detector: a USB supply only counts when the
-// battery is actually charging (or holding a threshold). The service asks it
-// with --external (exit 0 = real external power) and switches on that answer.
+// Mosquito fork of Omarchy's battery service. The ONLY behavioural change is
+// how applyPowerProfile() decides "AC or battery": it asks the corrected
+// battery-status --external instead of trusting UPower.onBattery, which calls
+// any online USB supply external power. Everything else (usage tallies, charge
+// limit re-arm, profile reads) is upstream 4.6.
 Item {
   id: root
 
   property var shell: null
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
+  // Mosquito: the corrected external-power detector lives beside this plugin.
   property string batteryStatusBin: Quickshell.env("HOME") + "/.local/bin/battery-status"
 
   readonly property int batteryThreshold: 10
   property string pendingPowerSource: ""
+  // Follows power-profiles-daemon's change signals, so nothing polls it.
+  // Quickshell never attaches that listener if the daemon failed when the
+  // shell started, so a one-off read on startup, on a power source change and
+  // after omarchy-powerprofiles-set (which asks for it over IPC) recovers.
+  property string activePowerProfile: ""
+  property bool powerProfileReadPending: false
+  property int powerProfileSignals: 0
+  property int powerProfileReadSignals: 0
+  property int chargeLimitSignals: 0
+  property bool lastOnBattery: UPower.onBattery
+
+  readonly property string stateDir: {
+    var stateHome = Quickshell.env("XDG_STATE_HOME")
+    if (!stateHome) stateHome = Quickshell.env("HOME") + "/.local/state"
+    return stateHome + "/omarchy/battery"
+  }
+  readonly property string topUpOncePath: stateDir + "/top-up-once"
+  readonly property bool topUpOnce: topUpOnceFile.text.trim().length > 0
+  onTopUpOnceChanged: if (topUpOnce) checkTopUpOnceRearm()
 
   PersistentProperties {
     id: persisted
@@ -32,16 +46,56 @@ Item {
     property bool notifiedLowBattery: false
   }
 
+  WatchedFile {
+    id: topUpOnceFile
+    path: root.topUpOncePath
+  }
+
+  // Hourly screen-on, plugged-in and battery level tallies for the power
+  // panel's last 24 hours (BatteryModel.recordUsage). Tallied in memory on the
+  // battery check below and saved when the hour, the power source or the
+  // screen changes, so the disk is written a few times an hour at most.
+  // omarchy-brightness-display reports the screen turning off and on.
+  property var usage: ({})
+  property var usageHeld: null
+  property bool screenOn: true
+
+  FileView {
+    id: usageFile
+    path: root.stateDir + "/usage.json"
+    blockLoading: true
+    atomicWrites: true
+    printErrors: false
+  }
+
+  function recordUsage(save) {
+    if (batteryPercentage() < 0) return
+    var level = Math.round(UPower.displayDevice.percentage * 1000) / 10
+    if (!usageHeld) usage = BatteryModel.parseUsage(usageFile.text())
+
+    var now = { at: Math.floor(Date.now() / 1000), plugged: !UPower.onBattery, screenOn: screenOn, level: level }
+    var newHour = !usageHeld || Math.floor(now.at / 3600) !== Math.floor(usageHeld.at / 3600)
+    usage = BatteryModel.recordUsage(usage, usageHeld, now, 90)
+    usageHeld = now
+    if (save || newHour) usageFile.setText(JSON.stringify(usage) + "\n")
+  }
+
+  function setScreenOn(on) {
+    if (screenOn === on) return
+    screenOn = on
+    recordUsage(true)
+  }
+
   function batteryPercentage() {
     return BatteryModel.batteryPercentage(UPower.displayDevice)
   }
 
   function isDischarging() {
-    return BatteryModel.isDischarging(UPower.displayDevice, UPower.onBattery, UPowerDeviceState.Discharging)
+    return BatteryModel.isDischarging(UPower.displayDevice, UPowerDeviceState.Discharging)
   }
 
   function checkBattery() {
-    var state = BatteryModel.shouldWarnLowBattery(UPower.displayDevice, UPower.onBattery, UPowerDeviceState.Discharging, batteryThreshold, persisted.notifiedLowBattery)
+    var state = BatteryModel.shouldWarnLowBattery(UPower.displayDevice, UPowerDeviceState.Discharging, batteryThreshold, persisted.notifiedLowBattery)
     persisted.notifiedLowBattery = state.notifiedLowBattery
     if (state.notify) sendLowBatteryWarning(state.level)
   }
@@ -55,9 +109,11 @@ Item {
     warningProcess.running = true
   }
 
-  // Ask the corrected detector, never UPower.onBattery. A false AC event (an
-  // external disk, a USB-C hub) then leaves the profile alone.
   function applyPowerProfile() {
+    // Mosquito: ask the corrected detector, never UPower.onBattery. Upstream
+    // treats every online USB supply as external power, so plugging a
+    // bus-powered USB-C disk or hub could switch the machine to the AC power
+    // profile while the battery was still draining.
     if (externalPowerProcess.running) return
     externalPowerProcess.running = true
   }
@@ -66,6 +122,44 @@ Item {
     powerProfileProcess.command = ["omarchy-powerprofiles-set", pendingPowerSource]
     pendingPowerSource = ""
     powerProfileProcess.running = true
+  }
+
+  function refreshPowerProfile() {
+    // A read already running may have sampled the profile before the change
+    // this refresh is for, so run another once it finishes.
+    if (powerProfileReadProcess.running) {
+      powerProfileReadPending = true
+      return
+    }
+    powerProfileReadPending = false
+    powerProfileReadSignals = powerProfileSignals
+    powerProfileReadProcess.running = true
+  }
+
+  function refreshChargeLimit() {
+    topUpOnceFile.reread()
+    chargeLimitSignals++
+    checkTopUpOnceRearm()
+  }
+
+  function rearmChargeLimit() {
+    if (chargeLimitProcess.running) return
+    chargeLimitProcess.command = ["omarchy-battery-limit", "on"]
+    chargeLimitProcess.running = true
+  }
+
+  function checkTopUpOnceRearm() {
+    if (!topUpOnce) return
+    if (BatteryModel.shouldRearmChargeLimit(topUpOnce, UPower.displayDevice, UPower.onBattery, UPower.onBattery, UPowerDeviceState.FullyCharged))
+      rearmChargeLimit()
+  }
+
+  function profileName(profile) {
+    switch (profile) {
+      case PowerProfile.PowerSaver: return "power-saver"
+      case PowerProfile.Performance: return "performance"
+      default: return "balanced"
+    }
   }
 
   Process { id: warningProcess }
@@ -80,8 +174,60 @@ Item {
   }
 
   Process {
+    id: chargeLimitProcess
+    onExited: root.refreshChargeLimit()
+  }
+
+  // Wait briefly on unplug before re-arming a one-time top-up so USB-C PD
+  // power-role renegotiation glitches don't cancel a charge early.
+  Timer {
+    id: topUpRearmDebounce
+    interval: 2000
+    onTriggered: {
+      if (root.topUpOnce && UPower.onBattery) root.rearmChargeLimit()
+    }
+  }
+
+  Process {
     id: powerProfileProcess
-    onExited: if (root.pendingPowerSource !== "") root.runPendingPowerProfile()
+    onExited: {
+      if (root.pendingPowerSource !== "") root.runPendingPowerProfile()
+      root.refreshPowerProfile()
+    }
+  }
+
+  Process {
+    id: powerProfileReadProcess
+    // Read the property straight from the daemon rather than via
+    // `powerprofilesctl get`. That is a PyGObject script, and spawning a Python
+    // interpreter for it trips a CPython 3.14 shutdown race
+    // (python/cpython#124619): the GLib D-Bus worker thread re-enters the
+    // interpreter after finalization and the process dies with SIGSEGV.
+    command: ["busctl", "--json=short", "get-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.activePowerProfile = BatteryModel.profileAfterRead(root.activePowerProfile, text, root.powerProfileReadSignals, root.powerProfileSignals)
+    }
+    onExited: {
+      // Deferred: the process still reports running while it signals exit.
+      if (root.powerProfileReadPending) Qt.callLater(root.refreshPowerProfile)
+    }
+  }
+
+  Connections {
+    target: PowerProfiles
+    function onProfileChanged() {
+      root.powerProfileSignals++
+      root.activePowerProfile = root.profileName(PowerProfiles.profile)
+    }
+  }
+
+  ShellIpc {
+    target: "battery"
+
+    function refreshPowerProfile(): void { root.refreshPowerProfile() }
+    function refreshChargeLimit(): void { root.refreshChargeLimit() }
+    function screen(state: string): void { root.setScreenOn(state !== "off") }
   }
 
   Timer {
@@ -89,14 +235,44 @@ Item {
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.checkBattery()
+    onTriggered: {
+      root.checkBattery()
+      root.recordUsage(false)
+    }
   }
 
   Connections {
     target: UPower
     function onOnBatteryChanged() {
+      var wasOnBattery = root.lastOnBattery
+      root.lastOnBattery = UPower.onBattery
+      root.recordUsage(true)
       root.checkBattery()
       root.applyPowerProfile()
+      root.refreshPowerProfile()
+      if (root.topUpOnce) {
+        if (!wasOnBattery && UPower.onBattery) topUpRearmDebounce.restart()
+        else if (!UPower.onBattery) {
+          topUpRearmDebounce.stop()
+          root.checkTopUpOnceRearm()
+        }
+      }
     }
   }
+
+  Connections {
+    target: UPower.displayDevice
+    function onStateChanged() { root.checkTopUpOnceRearm() }
+    function onPercentageChanged() {
+      root.checkTopUpOnceRearm()
+      root.recordUsage(false)
+    }
+  }
+
+  Component.onCompleted: {
+    root.refreshPowerProfile()
+    root.checkTopUpOnceRearm()
+  }
+
+  Component.onDestruction: root.recordUsage(true)
 }
