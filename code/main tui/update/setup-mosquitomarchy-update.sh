@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # setup-mosquitomarchy-update.sh — update watchdog (module "mosquitomarchy-update").
 #
-# Installs a POST-BOOT Omarchy hook (~/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check).
-# At each desktop start it checks, in order:
+# Installs two Omarchy hooks:
+#
+#   ~/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check
+#     POST-BOOT. At each desktop start it checks, in order:
 #
 #   1. the mosquitOmarchy GITHUB repo: is there a newer version than
 #      the local checkout? → notification, and the "update zone" rules apply:
@@ -24,8 +26,14 @@
 # repo check uses `git ls-remote` (github.com, 15 s timeout), skipped if git or
 # the checkout is missing.
 #
+#   ~/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones
+#     POST-UPDATE. After `omarchy update` upgraded Omarchy, rebuilds the plugin
+#     clones (Levels Guard, Battery) whose upstream source moved, and only when
+#     the clone was not edited by hand (see the hook's header). Never installs
+#     anything, never uses sudo, always exits 0.
+#
 # Usage:
-#   ./setup-mosquitomarchy-update.sh    # install the hook
+#   ./setup-mosquitomarchy-update.sh    # install both hooks
 #   ./setup-mosquitomarchy-update.sh -y # install without confirmation
 #   ./setup-mosquitomarchy-update.sh -h # help
 #
@@ -38,11 +46,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOKS_DIR="$HOME/.config/omarchy/hooks"
 DEST_DIR="$HOOKS_DIR/post-boot.d"
 DEST="$DEST_DIR/zzz-mosquitomarchy-update-check"
+POST_DIR="$HOOKS_DIR/post-update.d"
+POST_DEST="$POST_DIR/zzz-mosquitomarchy-plugin-clones"
+POST_SRC="$SCRIPT_DIR/zzz-mosquitomarchy-plugin-clones"
 
 YES=0
 for a in "$@"; do case "$a" in
   -y|--yes) YES=1 ;;
-  -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
   *) echo "Unknown option: $a (supported: -y)" >&2; exit 1 ;;
 esac; done
 
@@ -198,19 +209,31 @@ HOOK
 }
 
 hr
-msg "Update watchdog (scripts repo first, then Omarchy updates)"
+msg "Update watchdog (scripts repo first, then Omarchy updates) + plugin clones"
+mkdir -p "$DEST_DIR"
 if [[ -f "$DEST" ]] && rg -q -e 'mosquitomarchy' "$DEST"; then
-  warn "The hook is already installed: $DEST"
-  ask "Re-install it (refresh the hook code)?" n || { ok "Kept as-is."; hr; exit 0; }
-fi
-
-if [[ -d "$DEST_DIR" ]] || mkdir -p "$DEST_DIR"; then
+  warn "The post-boot hook is already installed: $DEST"
+  if ask "Re-install it (refresh the hook code)?" n; then write_hook; else ok "Kept as-is."; fi
+else
   write_hook
 fi
 
-ok "Hook installed: $DEST"
+# The post-update hook is a repo file (kept separate so it can be tested on its
+# own); it is copied, not linked, so it survives a repo removal.
+if [[ ! -f $POST_SRC ]]; then
+  warn "post-update hook source missing: $POST_SRC"
+else
+  mkdir -p "$POST_DIR"
+  install -m 755 "$POST_SRC" "$POST_DEST"
+fi
+
+ok "Hooks installed:"
+ok "  $DEST"
+ok "  $POST_DEST"
 ok "At each boot: scripts-repo update check first, then pending Omarchy update → persistent notification + opencode review action."
+ok "After each 'omarchy update': drifted plugin clones are rebuilt (only untouched ones)."
 echo
 echo "  Debug/state (transient): ~/.local/state/omarchy-update-check/"
+echo "  Clone refresh log:       ~/.local/state/mosquitomarchy/plugin-clones.log"
 echo "  Uninstall:                ./mosquitomarchy-setup.sh --uninstall  (module: mosquitomarchy-update)"
 hr

@@ -89,6 +89,21 @@ plugin_clone_state(){
   if [[ $old_inst == "$now" ]]; then echo ok; else echo locally-modified; fi
 }
 
+# True when the clone's files still match the installed hash recorded in its
+# stamp, i.e. nothing was edited outside mosquitOmarchy since it was built.
+# plugin_clone_state says "upstream-changed" even when the clone was ALSO
+# edited by hand; only a rebuild that checks this may run automatically,
+# because the module refresh discards whatever is in the clone.
+plugin_clone_untouched(){
+  local dir="$1" stamp old_inst now
+  stamp="$(plugin_clone_stamp_file "$dir")"
+  [[ -f $stamp ]] || return 1
+  old_inst="$(sed -n '2p' "$stamp" 2>/dev/null)"
+  [[ -n $old_inst ]] || return 1
+  now="$(plugin_clone_tree_hash "$dir")" || return 1
+  [[ $old_inst == "$now" ]]
+}
+
 plugin_clone_write_stamp(){
   local dir="$1" upstream="$2" stamp installed
   [[ -d $dir && -n $upstream ]] || return 1

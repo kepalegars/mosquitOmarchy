@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Self-check for the post-update plugin-clone hook: only an untouched clone
+# whose upstream moved may be rebuilt automatically; every other state is
+# reported and left alone; the hook always exits 0 so an update is never
+# blocked.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+hook="$here/zzz-mosquitomarchy-plugin-clones"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+check(){ # description expected actual
+  if [[ $3 == "$2" ]]; then
+    echo "  ✓ $1"
+  else
+    echo "  ✗ $1: got '$3', want '$2'" >&2
+    fail=1
+  fi
+}
+
+repo="$tmp/repo"
+mkdir -p "$repo/code/main tui" "$tmp/state" "$tmp/bin"
+states="$tmp/states"
+calls="$tmp/calls"
+notes="$tmp/notes"
+: >"$states"; : >"$calls"; : >"$notes"
+
+# Fake actions: serve the states for this case, record any rebuild request.
+cat >"$repo/code/main tui/mosquitomarchy-actions" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  clones) cat "$states" ;;
+  refresh-clone) echo "\$2" >>"$calls" ;;
+  *) exit 9 ;;
+esac
+EOF
+chmod +x "$repo/code/main tui/mosquitomarchy-actions"
+
+# Keep the test silent: shadow both notifiers with recorders.
+for n in notify-send omarchy-notification-send; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$notes" >"$tmp/bin/$n"
+  chmod +x "$tmp/bin/$n"
+done
+
+run(){
+  : >"$calls"; : >"$notes"
+  rc=0
+  XDG_STATE_HOME="$tmp/state" OMARCHY_SCRIPTS_REPO="$repo" \
+    PATH="$tmp/bin:$PATH" bash "$hook" || rc=$?
+  check "hook exits 0" 0 "$rc"
+  check "rebuilt clones" "$1" "$(sort "$calls" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+}
+
+printf 'levels-guard\tok\nbattery\tok\n' >"$states"
+run ""
+check "nothing rebuilt when both are ok" 0 "$(wc -l <"$notes")"
+
+printf 'levels-guard\tok\nbattery\tupstream-changed\n' >"$states"
+run "battery"
+check "untouched upstream change is rebuilt" 1 "$(wc -l <"$calls")"
+check "successful rebuild is silent" 0 "$(wc -l <"$notes")"
+
+printf 'levels-guard\tupstream-changed+edits\nbattery\tok\n' >"$states"
+run ""
+check "edited clone is never rebuilt" 1 "$(wc -l <"$notes")"
+
+printf 'levels-guard\tlocally-modified\nbattery\tunstamped\n' >"$states"
+run ""
+check "modified and unstamped clones are never rebuilt" 2 "$(wc -l <"$notes")"
+
+printf 'battery\tmissing\n' >"$states"
+run ""
+check "missing clone is never rebuilt" 1 "$(wc -l <"$notes")"
+
+# No checkout: hook must do nothing and still exit 0.
+: >"$calls"
+rc=0
+XDG_STATE_HOME="$tmp/state" OMARCHY_SCRIPTS_REPO="$tmp/nope" \
+  PATH="$tmp/bin:$PATH" bash "$hook" || rc=$?
+check "missing checkout exits 0" 0 "$rc"
+check "missing checkout rebuilds nothing" 0 "$(wc -l <"$calls")"
+
+if ((fail)); then
+  echo "plugin-clones-hook-test: FAILED" >&2
+  exit 1
+fi
+echo "plugin-clones-hook-test: ok"

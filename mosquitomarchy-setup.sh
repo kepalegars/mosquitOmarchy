@@ -850,10 +850,14 @@ st_keybindings(){
     && echo ok || echo partial
 }
 st_mosquitomarchy_update(){
-  # Update watchdog: post-boot hook installed + review banner available
+  # Update watchdog: post-boot hook + post-update plugin-clone hook
   [[ -d "$HOME/.config/omarchy/hooks/post-boot.d" ]] || { echo missing; return; }
-  grep -rlq -e "mosquitomarchy" "$HOME/.config/omarchy/hooks/post-boot.d" 2>/dev/null \
-    && echo ok || echo partial
+  if grep -rlq -e "mosquitomarchy" "$HOME/.config/omarchy/hooks/post-boot.d" 2>/dev/null \
+     && [[ -x "$HOME/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones" ]]; then
+    echo ok
+  else
+    echo partial
+  fi
 }
 st_superfile(){
   # SuperFile is now an app you launch (menu entry), no longer a system
@@ -4731,7 +4735,7 @@ un_keybindings(){
 }
 
 un_mosquitomarchy_update(){
-  info "Uninstalling the update watchdog (post-boot hook)"
+  info "Uninstalling the update watchdog (post-boot + post-update hooks)"
   local hookd="$HOME/.config/omarchy/hooks/post-boot.d" removed=0 h
   for h in "$hookd"/*; do
     [[ -f $h ]] || continue
@@ -4739,8 +4743,13 @@ un_mosquitomarchy_update(){
       rm -f "$h" && { ok "Hook removed: $(basename "$h")"; removed=1; }
     fi
   done
-  ((removed)) || warn "No mosquitomarchy post-boot hook found."
+  local clone_hook="$HOME/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones"
+  if [[ -f $clone_hook ]]; then
+    rm -f "$clone_hook" && { ok "Hook removed: $(basename "$clone_hook")"; removed=1; }
+  fi
+  ((removed)) || warn "No mosquitomarchy hook found."
   rm -rf "$HOME/.local/state/omarchy-update-check" 2>/dev/null || true
+  rm -f "$HOME/.local/state/mosquitomarchy/plugin-clones.log" 2>/dev/null || true
 }
 
 un_achraf67(){

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# mosquitOmarchy — keep the Omarchy plugin clones on the current Omarchy source.
+# Installed by setup-mosquitomarchy-update.sh and run by `omarchy update`
+# (omarchy-hook post-update). Safe to delete.
+#
+# A clone in ~/.config/omarchy/plugins keeps the files it was built from, so an
+# Omarchy update changes /usr/share/omarchy without touching it. This hook
+# rebuilds a clone ONLY when its state is exactly "upstream-changed", which the
+# stamp logic only reports when the clone files still match the stamp — i.e.
+# nothing was edited by hand. Every other state (locally-modified,
+# upstream-changed+edits, unstamped, missing) is reported, never written to.
+#
+# No sudo, no network, no package change. A failed rebuild leaves the previous
+# clone in place: the refresh scripts stage the new one and swap on success.
+#
+# shortcut: only `omarchy update` triggers this. After a manual pacman -S omarchy
+# the clones stay stale until the Health check / heal is run.
+set -u
+
+REPO="${OMARCHY_SCRIPTS_REPO:-$HOME/mosquitOmarchy}"
+ACTIONS="$REPO/code/main tui/mosquitomarchy-actions"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy"
+LOG="$STATE_DIR/plugin-clones.log"
+mkdir -p "$STATE_DIR"
+
+log(){ printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+
+# Audit trail, not history: keep the last ~2000 lines.
+if [[ -f $LOG ]] && (( $(stat -c %s "$LOG" 2>/dev/null || echo 0) > 262144 )); then
+  tail -n 2000 "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
+
+notify(){ # title body [urgency]
+  if command -v omarchy-notification-send >/dev/null 2>&1; then
+    omarchy-notification-send --app-name="mosquitOmarchy" --urgency="${3:-normal}" "$1" "$2" >/dev/null 2>&1 || true
+  elif command -v notify-send >/dev/null 2>&1; then
+    notify-send --app-name="mosquitOmarchy" --urgency="${3:-normal}" "$1" "$2" >/dev/null 2>&1 || true
+  fi
+}
+
+if [[ ! -f $ACTIONS ]]; then
+  log "skipped: $ACTIONS not found"
+  exit 0
+fi
+
+count=0
+while IFS=$'\t' read -r key state; do
+  [[ -n $key ]] || continue
+  count=$((count + 1))
+  case $state in
+    ok) ;;
+    upstream-changed)
+      log "$key: upstream changed, clone untouched — rebuilding"
+      if timeout 300 bash "$ACTIONS" refresh-clone "$key" >>"$LOG" 2>&1; then
+        log "$key: rebuilt"
+      else
+        log "$key: rebuild FAILED — installed clone left as it was"
+        notify "Plugin clone not rebuilt" \
+          "Omarchy changed the $key source but the rebuild failed. Run the Health check." critical
+      fi ;;
+    *)
+      log "$key: $state — not touched"
+      notify "Plugin clone needs review" \
+        "$key: $state. Nothing was changed automatically; run the Health check." normal ;;
+  esac
+done < <(bash "$ACTIONS" clones 2>>"$LOG")
+log "checked $count clone(s)"
+
+# A post-update hook must never fail the update.
+exit 0

@@ -196,11 +196,17 @@ plugin_drift_status(){
   old_inst="$(sed -n '2p' "$stamp" 2>/dev/null)"
   [[ -n $old_up && -n $old_inst ]] || { echo "unstamped:no upstream baseline recorded"; return 0; }
   up_now="$(audio_upstream_hash)"
+  cur_inst="$(audio_installed_hash "$PLUGIN_DIR")"
   if [[ -n $up_now && $old_up != "$up_now" ]]; then
-    echo "upstream-changed:Omarchy's audio panel changed since this clone was built"
+    # Only an untouched clone may be rebuilt automatically: `--refresh`
+    # replaces the whole plugin dir, so local edits would be lost.
+    if [[ $old_inst == "$cur_inst" ]]; then
+      echo "upstream-changed:Omarchy's audio panel changed since this clone was built"
+    else
+      echo "upstream-changed+edits:Omarchy changed its audio panel AND this clone was edited outside mosquitOmarchy — rebuild it manually"
+    fi
     return 0
   fi
-  cur_inst="$(audio_installed_hash "$PLUGIN_DIR")"
   if [[ $old_inst == "$cur_inst" ]]; then echo ok
   else echo "locally-modified:plugin files were edited outside mosquitOmarchy"; fi
 }

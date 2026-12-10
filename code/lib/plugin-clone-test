@@ -29,12 +29,15 @@ cp -a "$src/." "$clone/"
 up="$(plugin_clone_source_hash_at "$src" "$src/manifest.json")"
 plugin_clone_write_stamp "$clone" "$up"
 check "fresh clone is ok" ok "$(plugin_clone_state "$clone" "$up")"
+check "fresh clone is untouched" yes "$(plugin_clone_untouched "$clone" && echo yes || echo no)"
 
 printf 'edited\n' >>"$clone/Panel.qml"
 check "local edit is reported" locally-modified "$(plugin_clone_state "$clone" "$up")"
+check "local edit is not untouched" no "$(plugin_clone_untouched "$clone" && echo yes || echo no)"
 
 plugin_clone_update_stamp "$clone"
 check "stamp update accepts overlay changes" ok "$(plugin_clone_state "$clone" "$up")"
+check "stamp update accepts the files" yes "$(plugin_clone_untouched "$clone" && echo yes || echo no)"
 check "stamp update keeps upstream hash" "$up" "$(sed -n '1p' "$(plugin_clone_stamp_file "$clone")")"
 
 printf 'panel v2\n' >"$src/Panel.qml"

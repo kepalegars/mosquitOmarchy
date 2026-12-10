@@ -2257,11 +2257,19 @@ cmd_patches(){
 # stamps written by the owning module let Health tell an upstream change from
 # a local edit, and the heal action rebuilds the clone from the current source.
 _plugin_clone_drift(){
-  local id="$1" source_id="$2" dir="$HOME/.config/omarchy/plugins/$1" up
+  local id="$1" source_id="$2" dir="$HOME/.config/omarchy/plugins/$1" up state
   [[ -d $dir ]] || { echo missing; return 0; }
   up="$(plugin_clone_source_hash "$source_id" 2>/dev/null || true)"
   [[ -n $up ]] || { echo missing; return 0; }
-  plugin_clone_state "$dir" "$up"
+  state="$(plugin_clone_state "$dir" "$up")"
+  # plugin_clone_state reports "upstream-changed" even when the clone was also
+  # edited by hand. The module refresh replaces the whole clone, so the
+  # post-update hook must see the difference before it rebuilds anything.
+  if [[ $state == upstream-changed ]] && ! plugin_clone_untouched "$dir"; then
+    printf 'upstream-changed+edits:Omarchy changed %s AND this clone was edited outside mosquitOmarchy — rebuild it manually\n' "$source_id"
+    return 0
+  fi
+  printf '%s\n' "$state"
 }
 
 _plugin_drift(){
@@ -2292,6 +2300,26 @@ _plugin_health_record(){
   [[ -n $detail ]] || return 0
   printf '{"kind":"plugin","id":%s,"label":%s,"detail":%s}\n' \
     "$(json_str "plugin-$key")" "$(json_str "$label")" "$(json_str "$detail")"
+}
+
+# ─── Automatic clone upkeep (post-update hook) ─────────────────────────────
+# Prints one "<key>\t<state>" line per clone mosquitOmarchy keeps. Only
+# "upstream-changed" may be rebuilt without a human: it means Omarchy moved
+# and the clone files still match their stamp, so a refresh discards nothing.
+cmd_clones(){
+  local key raw
+  for key in levels-guard battery; do
+    raw="$(_plugin_drift "$key")"
+    printf '%s\t%s\n' "$key" "${raw%%:*}"
+  done
+}
+
+cmd_refresh_clone(){
+  case "${1:-}" in
+    levels-guard) bash "$LEVELS_GUARD_DIR/setup-levels-guard.sh" --refresh -y ;;
+    battery)      bash "$BATTERY_DIR/setup-battery-management.sh" --refresh-plugin battery ;;
+    *) err "refresh-clone needs levels-guard or battery"; return 2 ;;
+  esac
 }
 
 # ─── Hyprland config health ────────────────────────────────────────────────
@@ -2405,9 +2433,11 @@ cmd_health(){
     printf '{"kind":"infra","id":%s,"label":%s,"detail":%s}\n' \
       "$(json_str shortcut)" "$(json_str "Keyboard shortcut")" "$(json_str "SUPER + ALT + M missing")"
   fi
-  [[ -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] || \
+  if [[ ! -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] \
+     || [[ ! -x "$HOME/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones" ]]; then
     printf '{"kind":"infra","id":%s,"label":%s,"detail":%s}\n' \
-      "$(json_str hook)" "$(json_str "Update-check hook")" "$(json_str "post-boot hook missing")"
+      "$(json_str hook)" "$(json_str "Update-check hook")" "$(json_str "a mosquitomarchy hook is missing")"
+  fi
   [[ -e "$HOME/.agents/skills/mosquitomarchy-crash" ]] || \
     printf '{"kind":"infra","id":%s,"label":%s,"detail":%s}\n' \
       "$(json_str skill)" "$(json_str "Crash skill")" "$(json_str "skill symlink missing")"
@@ -2475,10 +2505,12 @@ cmd_heal(){
       kb_reload || warn "Shortcut re-add reported an issue."
     fi
   fi
-  # 4. Update-check hook.
+  # 4. Update-check + plugin-clone hooks.
   if in_want hook; then
-    [[ -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] \
-      || run_mosquitomarchy_update >/dev/null 2>&1 || true
+    if [[ ! -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] \
+       || [[ ! -x "$HOME/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones" ]]; then
+      run_mosquitomarchy_update >/dev/null 2>&1 || true
+    fi
   fi
   # 5. Crash skill symlink (the codebase `mosquitomarchy-crash` skill the agent reads).
   # NOTE: the source lives next to THIS script (code/main tui/),
@@ -4168,7 +4200,7 @@ shift || true
 # launches (mq_elevate_once takes a flock around mq_sudo_prime). Read-only
 # queries must stay silent, so only mutating subcommands prime it.
 case $sub in
-  space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|webapp-browsers|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel) : ;;
+  space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|webapp-browsers|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel|clones) : ;;
   *)
     if ! mq_elevate_once; then
       printf 'mosquitomarchy: elevation failed — sudo/polkit authentication was cancelled or could not be completed; no action was run.\n' >&2
@@ -4885,6 +4917,8 @@ case "$sub" in
   missing-assets)           cmd_missing_assets "${1:-}" "${@:2}" ;;
   patches)                  cmd_patches "${1:-}" "${@:2}" ;;
   health)                   mq_cached "health-$(health_cache_variant)" 20 cmd_health ;;
+  clones)                   cmd_clones ;;
+  refresh-clone)            cmd_refresh_clone "${1:-}" ;;
   cleanup)                  cmd_cleanup "${1:-}" ;;
   cleanup-preview)          cmd_cleanup_preview "${1:-}" ;;
   heal) mq_cache_clear; cmd_heal "$@" ;;
