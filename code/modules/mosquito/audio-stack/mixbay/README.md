@@ -641,8 +641,9 @@ dans le graphe vivant.
   lancer une seconde.
 - **Let Mixbay handle external windows** : actif par défaut. Quand Mixbay
   ouvre une GUI externe (GTK/Qt/web d'oscmix) : si la TUI est dans le
-  scratchpad, la nouvelle fenêtre part sur le plus petit workspace vide et
-  prend le focus ; sinon Mixbay est parqué dans le scratchpad **avant** le
+  scratchpad, la nouvelle fenêtre part sur le plus petit workspace vide de
+  l'écran qui a le focus (Omarchy donne un bloc de dix par écran) et prend le
+  focus ; sinon Mixbay est parqué dans le scratchpad **avant** le
   lancement, silencieusement : la GUI se tile normalement sur le workspace
   actif et garde le focus, avec une notification rappelant `SUPER + S`.
   Désactivé, Mixbay lance la GUI sans toucher aux fenêtres.

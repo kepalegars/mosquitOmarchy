@@ -25,6 +25,7 @@ HOME_DIR="${HOME}"
 CONF="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
 UI="$CONF/mosquitomixbay/ui.json"
 AUTOSTART="$CONF/hypr/autostart.lua"
+MONITOR_BLOCKS="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/omarchy/monitors/workspaces"
 BIN="$HOME_DIR/.local/bin/mixbay-startup"
 FOUNDATION="$HOME_DIR/.local/bin/mixbay-audio-foundation"
 MOVE_AUDIO="$HOME_DIR/.local/bin/move-audio"
@@ -208,10 +209,27 @@ on_scratchpad(){
     >/dev/null 2>&1
 }
 
-# empty_workspace — lowest positive workspace with no window on it.
+# empty_workspace — lowest workspace with no window on the focused monitor.
+# Omarchy gives each monitor its own block of ten (the laptop keeps 1-10, the
+# second screen gets 31-40 here), so the lowest empty global id can be on
+# another screen: the mixer used to land on eDP's workspace 3 instead of the
+# secondary's 33.
 empty_workspace(){
-  local occupied n
+  local occupied n conn block base
   occupied="$(hyprctl clients -j 2>/dev/null | jq -r '.[].workspace.id' 2>/dev/null || true)"
+  conn="$(hyprctl monitors -j 2>/dev/null | jq -r '.[]|select(.focused)|.name' 2>/dev/null || true)"
+  block=""
+  if [[ -n $conn && -f $MONITOR_BLOCKS ]]; then
+    block="$(awk -F'\t' -v c="$conn" '$2 == c { print $1; exit }' "$MONITOR_BLOCKS" 2>/dev/null || true)"
+  fi
+  if [[ $block =~ ^[0-9]+$ ]]; then
+    base=$((block * 10))
+    for n in $(seq $((base + 1)) $((base + 10))); do
+      grep -qx -- "$n" <<<"$occupied" || { printf '%s\n' "$n"; return 0; }
+    done
+  fi
+  # No block known (plain Hyprland, or Omarchy has not written the state file
+  # yet): the global lowest empty workspace is all there is to go on.
   for n in $(seq 1 50); do
     grep -qx -- "$n" <<<"$occupied" || { printf '%s\n' "$n"; return 0; }
   done
