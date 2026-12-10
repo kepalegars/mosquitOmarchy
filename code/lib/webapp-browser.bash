@@ -70,11 +70,15 @@ mq_webapp_browser_desktop(){
 }
 
 # Prints the binary path the web apps launch with (empty when none is installed).
+# Always an absolute path: .desktop Exec= is usually a bare command name
+# ("chromium"), and a launcher testing `-x` on that name would silently fall
+# back to Chrome.
 mq_webapp_browser(){
   local d
   d="$(mq_webapp_browser_desktop)"
   [[ -n $d ]] || return 1
-  mq_webapp_desktop_exec "$d" && printf '%s\n' "$MQ_WEBAPP_EXEC"
+  mq_webapp_desktop_exec "$d" || return 1
+  command -v "$MQ_WEBAPP_EXEC" 2>/dev/null || return 1
 }
 
 # One installed Chromium-based browser per launchable binary, "id<TAB>label".
