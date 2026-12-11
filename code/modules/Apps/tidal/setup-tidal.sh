@@ -13,6 +13,11 @@
 #   menuBar = false             no permanent menu bar
 #   disableAltMenuBar = true    Alt no longer pops it up either
 #
+# TIDAL's web bundle now uses import.meta, which hangs TidaLuna 1.24.0-beta on
+# "Waiting for tidal scripts to load..." (upstream PR Inrixia/TidaLuna#356,
+# unmerged as of 2026-12). luna.mjs is patched in /opt after every install,
+# because a package update overwrites it. The original is kept next to it.
+#
 # Usage: setup-tidal.sh --install|--remove|--uninstall|--status
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +39,43 @@ remove_pkg(){
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/tidal-hifi/config.json"
 BINDINGS="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua"
+LUNA=/opt/tidal-hifi/resources/app/luna.mjs
+LUNA_BAK="$LUNA.bak"
+
+# TidaLuna 1.24.0-beta treats `import.meta` as an import of the module itself
+# and waits on it forever. Inline it with the module's real URL, like upstream
+# PR #356 does. Idempotent: a patched or unrecognised file is left alone.
+patch_luna(){
+  [[ -f $LUNA ]] || { echo "  !  $LUNA absent"; return 0; }
+  local tmp rc=0
+  tmp=$(mktemp)
+  python3 - "$LUNA" "$tmp" <<'PY' || rc=$?
+import pathlib
+import sys
+
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+text = src.read_text(encoding="utf-8")
+marker = "IM=JSON.stringify(new URL(e,location.href).href)"
+buggy = "$n=async e=>`${await(await fetch(e)).text()}\n//# sourceURL=${e}`"
+fixed = "$n=async e=>{const t=await(await fetch(e)).text(),IM=JSON.stringify(new URL(e,location.href).href);return t.replace(/\\bimport\\.meta\\b/g,`({url:${IM},resolve:e=>new URL(e,${IM}).href})`)+`\n//# sourceURL=${e}`}"
+
+if marker in text:
+    print("  ok TidaLuna import.meta fix already applied")
+    raise SystemExit(3)
+if buggy not in text:
+    print("  !  luna.mjs unrecognised (TidaLuna updated?) — left untouched")
+    raise SystemExit(4)
+dst.write_text(text.replace(buggy, fixed, 1), encoding="utf-8")
+PY
+  case $rc in
+    0) mq_sudo test -f "$LUNA_BAK" || mq_sudo install -D -m 0644 "$LUNA" "$LUNA_BAK"
+       mq_sudo install -m 0644 "$tmp" "$LUNA"
+       echo "  ok TidaLuna import.meta fix applied to luna.mjs" ;;
+    3|4) ;;
+    *) rm -f "$tmp"; echo "  xx could not patch luna.mjs" >&2; return 1 ;;
+  esac
+  rm -f "$tmp"
+}
 
 patch_config(){
   python3 - "$CONFIG" <<'PY'
@@ -180,9 +222,29 @@ print(f"  {'ok' if alt is True else '! '} disableAltMenuBar={alt}")
 PY
 }
 
+status_luna(){
+  python3 - "$LUNA" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+if not path.is_file():
+    print(f"  !  {path} absent")
+    raise SystemExit(0)
+text = path.read_text(encoding="utf-8")
+if "IM=JSON.stringify(new URL(e,location.href).href)" in text:
+    print("  ok TidaLuna import.meta fix applied")
+elif "$n=async e=>`${await(await fetch(e)).text()}" in text:
+    print("  !  TidaLuna import.meta fix missing — rerun --install")
+else:
+    print("  !  luna.mjs unrecognised (TidaLuna updated?)")
+PY
+}
+
 case "${1:-}" in
   --install)
     install_pkg || exit 1
+    patch_luna
     patch_config
     patch_bindings install
     reload_hypr
@@ -203,6 +265,6 @@ case "${1:-}" in
     ;;
   --status)
     if pkg_has; then echo ok; else echo missing; fi
-    status_config; status_bindings ;;
+    status_config; status_bindings; status_luna ;;
   *) echo "Usage: $0 --install|--remove|--uninstall|--status" >&2; exit 1 ;;
 esac
