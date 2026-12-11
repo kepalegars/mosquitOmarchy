@@ -265,6 +265,8 @@ tweak_applied(){
       [[ -f "$HOME/.local/state/mosquitomarchy/wine-theme/mode" ]] ;;
     wine-apps)
       [[ -f "$HOME/.config/systemd/user/mosquitomarchy-wine-apps.path" ]] ;;
+    wine-bg)
+      [[ -f "$HOME/.config/systemd/user/mosquitomarchy-wine-bg.service" ]] ;;
     amdgpu-compute-timeout)
       grep -qF -- "mosquitOmarchy-amdgpu-compute-timeout" /etc/default/limine 2>/dev/null ;;
     nautilus-audio)

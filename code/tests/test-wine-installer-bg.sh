@@ -67,3 +67,28 @@ for deny in 0x2 0x4 0x5 0x6 0x8 0xa 0xb 0xc; do
   fi
 done
 echo "ok: Wine installer background windows are isolated, real windows untouched"
+
+# Desktop-wide mode (the tweak's systemd service): no stop file, keep scanning
+# while Wine is alive. A fake pgrep reports a Wine process.
+cat > "$TMP/pgrep" <<'FAKE'
+#!/usr/bin/env bash
+exit 0
+FAKE
+chmod +x "$TMP/pgrep"
+: > "$FAKE_LOG"
+"$HELPER" &
+pid=$!
+sleep 1.2
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+moves="$(cat "$FAKE_LOG" 2>/dev/null || true)"
+for want in 0x1 0x3 0x7 0x9; do
+  grep -q "address:$want" <<<"$moves" || { echo "FAIL: daemon did not move blank window $want"; exit 1; }
+done
+for deny in 0x2 0x4 0x5 0x6 0x8 0xa 0xb 0xc; do
+  if grep -q "address:$deny" <<<"$moves"; then
+    echo "FAIL: daemon moved unrelated/real window $deny"; exit 1
+  fi
+done
+echo "ok: desktop-wide mode hides the same blanks and nothing else"

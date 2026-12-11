@@ -1210,6 +1210,7 @@ TWEAKS=(
   "terminal-padding:Omarchy pads every terminal by 14px and paints that padding with the theme background (near-black on the dark themes), so the text block reads as a dark slab floating inside a light window with a heavy frame between the two — keep the padding, make it take the terminal's own background"
   "wine-menu:'Uninstall'/'Manual' entries cluttering the launcher: a Windows installer (smartEQ, FabFilter, CrispyTuner, Guitar Pro…) published its Start-Menu shortcuts and Wine turned each one into an app-menu entry — drop the ones belonging to the prefixes mosquitomarchy manages (idempotent; the file associations are kept)"
   "wine-apps:Promote the real apps a Windows/Wine installer publishes into the Omarchy Apps menu: read each Wine .desktop, copy its icon, write a clean entry and move the original to the trash. A path-unit watcher runs only while a Wine process is alive; APM installs are left alone (APM removes its own entries)"
+  "wine-bg:Hide the blank 'Setup' window Wine/Inno Setup maps next to the real installer wizard — the APM's helper, installed as a systemd user service so every Wine installer gets it, not only the APM's own. It scans only while an installer runs, and never hides a lone 'Setup' window, an error dialog or an unrelated app"
   "wine-theme:Make every native Windows (Wine/XWayland) window follow the Omarchy theme — dark title bars and controls on a dark theme, light on a light one (per-prefix registry + a theme-watch hook that re-applies on every theme change)"
   "colors-unifier:Make GTK4/GTK3 (and Qt via qgtk3) apps follow the active Omarchy theme with guaranteed-readable text, and offer to refresh Nautilus immediately (hardened fork of Accord; replaces its plugin)"
   "amdgpu-compute-timeout:Give the AMDGPU compute rings a 90 s watchdog instead of 2 s so a heavy Vulkan/OpenCL job on an integrated GPU (SpektraFilm OFX in DaVinci Resolve, Blender, …) stops dying with VK_ERROR_DEVICE_LOST. Adds one marked amdgpu.lockup_timeout=2000,90000,2000,2000 line to Omarchy's Limine config (GFX, Compute, SDMA, Video) and regenerates the boot entry. GPU-WIDE, not per-app: every compute job on this AMD GPU gets the longer watchdog, so a real hang can freeze the desktop or that app for up to 90 s before the queue resets; graphics/DMA/video stay at 2 s. It works around a too-short watchdog, not a real driver/shader hang. FULL REBOOT required (a logout or session restart does not reload amdgpu); --remove also needs a reboot."
@@ -1236,6 +1237,7 @@ fix_category(){
     ableton-fullscreen) echo "Windows & input" ;;
     wine-menu)          echo "Windows & input" ;;
     wine-apps)          echo "Windows & input" ;;
+    wine-bg)            echo "Windows & input" ;;
     wine-theme)         echo "Appearance" ;;
     colors-unifier)     echo "Appearance" ;;
     1px-seam)           echo "Appearance" ;;
@@ -1271,6 +1273,7 @@ run_tweak(){ # single tweak by id
     tui-theme) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-tui-theme.sh" ;;
     wine-menu) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-menu.sh" ;;
     wine-apps) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-apps.sh" ;;
+    wine-bg) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-bg.sh" ;;
     terminal-padding) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-terminal-padding.sh" ;;
     wine-theme) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-theme.sh" ;;
     colors-unifier) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-colors-unifier.sh" ;;
@@ -1287,6 +1290,7 @@ run_tweak_remove(){ # single tweak removal by id
   case $id in
     terminal-padding) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-terminal-padding.sh" --remove ;;
     wine-apps) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-apps.sh" --remove ;;
+    wine-bg) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-bg.sh" --remove ;;
     wine-theme) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-wine-theme.sh" --remove ;;
     colors-unifier) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-colors-unifier.sh" --remove ;;
     amdgpu-compute-timeout) bash "$SCRIPT_DIR/code/modules/Tweaks/tweak-amdgpu-compute-timeout.sh" --remove ;;
