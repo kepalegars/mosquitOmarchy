@@ -74,6 +74,12 @@ type Settings struct {
 	// devices and rate back; it is never re-selected on deactivation — that is
 	// the Move watcher's job, not a session's side effect.
 	MoveAudio bool
+	// GuardAudio blocks the commands that would cut or rewrite the audio
+	// graph mid-session: udev triggers/rule writes, PipeWire/WirePlumber/
+	// service restarts, audio-module unloads, audio-stack package changes and
+	// full system upgrades. ON by default; only an explicit "no" turns it off.
+	// The refusal lives in live-mode-guard.bash, shared with mq_sudo.
+	GuardAudio bool
 }
 
 func defaultSettings() Settings {
@@ -94,6 +100,7 @@ func defaultSettings() Settings {
 		LockOutputVolume:        true,
 		AggregateLock:           true,
 		MoveAudio:               true,
+		GuardAudio:              true,
 	}
 }
 
@@ -172,6 +179,10 @@ func loadSettings() Settings {
 	if v, ok := kv["MOVE_AUDIO"]; ok {
 		s.MoveAudio = v != "no"
 	}
+	// On by default: absence means yes, only an explicit "no" turns it off.
+	if v, ok := kv["GUARD_AUDIO"]; ok {
+		s.GuardAudio = v != "no"
+	}
 	return s
 }
 
@@ -199,7 +210,8 @@ func saveSettings(s Settings) error {
 		"PIPEWIRE_AUTOLOCK=\"" + boolVal(s.PipewireAutolock) + "\"\n" +
 		"LOCK_OUTPUT_VOLUME=\"" + boolVal(s.LockOutputVolume) + "\"\n" +
 		"AGGREGATE_LOCK=\"" + boolVal(s.AggregateLock) + "\"\n" +
-		"MOVE_AUDIO=\"" + boolVal(s.MoveAudio) + "\"\n"
+		"MOVE_AUDIO=\"" + boolVal(s.MoveAudio) + "\"\n" +
+		"GUARD_AUDIO=\"" + boolVal(s.GuardAudio) + "\"\n"
 	return os.WriteFile(path, []byte(content), 0o644)
 }
 

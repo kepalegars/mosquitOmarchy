@@ -31,8 +31,8 @@ BIN=/usr/bin/basalt
 DESKTOP_DST="$HOME/.local/share/applications/basalt.desktop"
 MENU_DIR="$HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
-BLOCK_START="// >>> Omarchy_Custom_Scripts - basalt (managed by setup-basalt-menu.sh)"
-BLOCK_END="// <<< Omarchy_Custom_Scripts - basalt (managed by setup-basalt-menu.sh)"
+BLOCK_START="// >>> mosquitOmarchy - basalt (managed by setup-basalt-menu.sh)"
+BLOCK_END="// <<< mosquitOmarchy - basalt (managed by setup-basalt-menu.sh)"
 
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true

@@ -46,6 +46,7 @@ if [[ -f $ELEVATE ]]; then
 else
   mq_sudo() { sudo "$@"; }
 fi
+declare -F lm_guard_check >/dev/null 2>&1 || lm_guard_check() { return 0; }
 
 HOME_DIR="${HOME}"
 CONF="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
@@ -1300,6 +1301,16 @@ needs(){
   fi
   return $(( miss != 0 ))
 }
+
+# Live mode owns the running graph: applying/removing the foundation, changing
+# a card split or its default sink would cut the session. Read-only modes and
+# the EVO split service (--evo-split-run, launched for a newly connected card)
+# stay allowed.
+case $MODE in
+  apply|setup|split|remove|set-default)
+    if ! lm_guard_check "the audio foundation ($MODE)"; then exit 1; fi
+    ;;
+esac
 
 case $MODE in
   status) if (( JSON )); then status_json; else status_human; fi ;;

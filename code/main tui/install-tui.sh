@@ -397,8 +397,8 @@ do_remove() {
   # without this the menu row survives the uninstall pointing at a deleted
   # dispatcher, so the manager looks "still there" after being removed.
   local menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
-  local ms="// >>> Omarchy_Custom_Scripts - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
-  local me="// <<< Omarchy_Custom_Scripts - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
+  local ms="// >>> mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
+  local me="// <<< mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
   if [[ -f $menu ]] && grep -qF "$ms" "$menu"; then
     local tmp; tmp="$(mktemp)"
     awk -v s="$ms" -v e="$me" '$0==s{inb=1;next} $0==e{inb=0;next} !inb{print}' "$menu" > "$tmp" && mv "$tmp" "$menu"

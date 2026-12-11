@@ -158,9 +158,9 @@ PROMPT="$STATE_DIR/review.txt"
   cat <<'EOF'
 Contexte : ce système utilise le package mosquitOmarchy (~/mosquitOmarchy),
 qui personnalise des fichiers maintenant susceptibles d'évoluer avec cette mise à jour :
-- ~/.config/hypr/bindings.lua                     (blocs -- >>> Omarchy_Custom_Scripts_…)
+- ~/.config/hypr/bindings.lua                     (blocs -- >>> mosquitOmarchy_…)
 - ~/.config/hypr/hyprland.lua                      (blocs Handbrake / Touchpad)
-- ~/.config/omarchy/extensions/omarchy-menu.jsonc  (blocs // >>> Omarchy_Custom_Scripts)
+- ~/.config/omarchy/extensions/omarchy-menu.jsonc  (blocs // >>> mosquitOmarchy)
 - ~/.config/omarchy/plugins/                        (mosquito.battery, clones custom.lock/<user>.lock)
 - ~/.config/hypr/touchpad.lua
 - ~/.local/bin/                                     (backlight, power-helper,

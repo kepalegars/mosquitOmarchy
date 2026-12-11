@@ -41,8 +41,11 @@ account tokens, huge samples) does not belong here.
 `reaper-kb.ini` (custom actions), `reapack.ini` (repositories), the
 `Scripts/` / `Effects/` trees, and the binary extensions named in
 `configs/extra-user-plugins.list` (currently ReaSmoothPlayhead) into
-`custom/UserPlugins/`. Extensions managed by the modules — ReaPack, SWS and
-the Wayland ReaImGui — are never snapshotted or overwritten from there. The
+`custom/UserPlugins/`. Paths under the current `$HOME` are stored as `~/...`
+(and machine-only paths are dropped), so the shipped ini names no user; the
+installer expands `~` back to `$HOME` on the target machine. Extensions managed
+by the modules — ReaPack, SWS and the Wayland ReaImGui — are never snapshotted
+or overwritten from there. The
 config installer copies whatever is under `custom/`, so scripts, JSFX, custom
 actions, ReaPack repositories and those extra extensions all arrive together.
 Licence/nag state, the ReaPack package cache and machine-bound theme/splash

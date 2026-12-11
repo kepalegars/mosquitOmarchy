@@ -374,6 +374,12 @@ remove() {
   ok "Reverted. (Backups kept in $BACKUP_DIR)"
 }
 
+# Bluetooth audio shares the graph with the session: applying or removing the
+# fix restarts AVDTP polling and can cut a playing stream.
+if ! $STATUS_ONLY; then
+  if ! lm_guard_check "the Bluetooth fix"; then exit 1; fi
+fi
+
 if $STATUS_ONLY; then
   status
 elif $REMOVE; then

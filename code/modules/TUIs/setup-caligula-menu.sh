@@ -47,8 +47,8 @@ DESKTOP_DST="$HOME/.local/share/applications/caligula.desktop"
 DESKTOP_LEGACY="$HOME/.local/share/applications/Caligula.desktop"
 MENU_DIR="$HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
-BLOCK_START="// >>> Omarchy_Custom_Scripts - caligula (managed by setup-caligula-menu.sh)"
-BLOCK_END="// <<< Omarchy_Custom_Scripts - caligula (managed by setup-caligula-menu.sh)"
+BLOCK_START="// >>> mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
+BLOCK_END="// <<< mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
 
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true

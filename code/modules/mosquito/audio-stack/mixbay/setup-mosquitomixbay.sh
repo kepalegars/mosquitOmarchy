@@ -77,6 +77,10 @@ mixbay_status(){
 
 if ((STATUS_ONLY)); then mixbay_status; exit 0; fi
 
+# Installing or uninstalling rewrites services, udev rules and the audio
+# foundation, and restarts the graph. Do it with live mode off.
+if ! lm_guard_check "the Mixbay installer"; then exit 1; fi
+
 if ((UNINSTALL)); then
   info "Uninstalling mosquitomixbay (userspace only)"
   if [[ -x "$SCRIPT_DIR/foundation/audio-foundation.sh" ]]; then

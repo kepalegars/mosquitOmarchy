@@ -67,6 +67,7 @@ DISABLE_PASSWORDLESS_SUDO=yes
 PIPEWIRE_AUTOLOCK=yes
 LOCK_OUTPUT_VOLUME=yes
 AGGREGATE_LOCK=yes
+GUARD_AUDIO=yes
 
 load_settings() {
   # Defaults FIRST, then the file, then normalisation.
@@ -96,6 +97,7 @@ load_settings() {
   MOVE_AUDIO=yes
   LOCK_OUTPUT_VOLUME=yes
   AGGREGATE_LOCK=yes
+  GUARD_AUDIO=yes
   FENCE_PACKAGES=no
   [[ -f $CONFIG_FILE ]] && source "$CONFIG_FILE" || true
 
@@ -132,6 +134,9 @@ load_settings() {
   # Move is fixed at 44.1 kHz; leaving it selected would pin the whole graph
   # (and the session) there. Only an explicit "no" keeps it.
   [[ $MOVE_AUDIO == no ]] || MOVE_AUDIO=yes
+  # On by default: the audio-cut guard blocks udev/PipeWire/service changes
+  # while a session runs. Only an explicit "no" turns it off.
+  [[ $GUARD_AUDIO == no ]] || GUARD_AUDIO=yes
   # The fence inverts that rule on purpose — see above.
   [[ $FENCE_PACKAGES == yes ]] || FENCE_PACKAGES=no
 }
@@ -1598,6 +1603,7 @@ cmd_on() {
     [[ $SILENCE_NOTIFICATIONS == yes ]] && _lm_bullets+=("Notifications silenced")
     [[ $LOCK_OUTPUT_VOLUME == yes ]] && _lm_bullets+=("Mixbay output volume locked")
     [[ $AGGREGATE_LOCK == yes ]] && _lm_bullets+=("Aggregate devices locked")
+    [[ $GUARD_AUDIO == yes ]] && _lm_bullets+=("Audio-cut guard ON (udev/PipeWire changes blocked)")
     [[ $SWITCH_THEME == yes ]] && _lm_bullets+=("Switch to the Live theme")
     [[ $DISABLE_PASSWORDLESS_SUDO == yes ]] && _lm_bullets+=("Disable passwordless sudo")
     # The fence is the one line that must be visible when it is on, because it
@@ -1618,6 +1624,10 @@ cmd_on() {
   # gives the theme/background shortcuts back.
   on_fail() { rm -f "$ACTIVE_FLAG"; unblock_theme_keys; release_mixbay_volume; release_aggregate; }
   trap on_fail EXIT
+
+  # A new session gets a fresh audio-configuration baseline; the watchdog uses
+  # it to report (not prevent) changes made outside this repo.
+  rm -f "$STATE_DIR/audio_guard_baseline" "$STATE_DIR/audio_guard_notified"
 
   # Mark active first: every helper below (sleep management, watchdog,
   # theme) treats the flag as the source of truth for the session.
@@ -1824,11 +1834,18 @@ cmd_off() {
 # ---------------------------------------------------------------------------
 
 cmd_status() {
+  load_settings
   if is_active; then
     echo "Live Mode: ON"
+    if [[ $GUARD_AUDIO == no ]]; then
+      echo "Audio-cut guard: OFF"
+    else
+      echo "Audio-cut guard: ON (udev / PipeWire / audio-service changes are blocked)"
+    fi
     sudo -n "$ROOT_HELPER" status 2>/dev/null || echo "{}"
   else
     echo "Live Mode: OFF"
+    [[ $GUARD_AUDIO == no ]] && echo "Audio-cut guard: OFF for the next session"
   fi
 }
 

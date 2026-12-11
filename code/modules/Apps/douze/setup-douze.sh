@@ -183,6 +183,10 @@ if (( STATUS )); then
   exit 0
 fi
 
+# Installing, updating or removing douze writes the udev rule, the PipeWire
+# split and the user service. Any of those can cut the live graph.
+if ! lm_guard_check "the douze / SSL 12 setup"; then exit 1; fi
+
 # ---------------------------------------------------------------------------
 # Uninstall
 # ---------------------------------------------------------------------------

@@ -2272,8 +2272,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if log == "" {
 					log = m.runner.Output()
 				}
-				m.info = tuikit.NewInfo(log).
-					SetSize(m.contentSize())
+				m.info = tuikit.NewLogInfo(log).SetSize(m.contentSize()).ScrollToRecap()
 				// SET the stack; do not pop twice.
 				//
 				// pop() is a no-op on a one-deep stack, and the auto-apply path

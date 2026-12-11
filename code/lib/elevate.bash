@@ -25,6 +25,34 @@
 [[ -n ${MQ_ELEVATE_SOURCED:-} ]] && return 0
 MQ_ELEVATE_SOURCED=1
 
+# ── Live-mode audio guard ────────────────────────────────────────────────────
+# mq_sudo is the one privileged choke point every audio module already uses.
+# The guard library lives with the live-mode module (and is installed to
+# ~/.local/lib by setup-live-mode.sh); scripts that source elevate get the
+# guard functions for free. A missing library means no guard, never a broken
+# mq_sudo — the fallbacks at the bottom of this block say so explicitly.
+if [[ -z ${LM_GUARD_SOURCED:-} ]]; then
+  _mq_guard_lib="${MQ_LIVE_GUARD_LIB:-$HOME/.local/lib/mosquitomarchy/live-mode-guard.bash}"
+  if [[ ! -r $_mq_guard_lib ]]; then
+    _mq_guard_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/../modules/mosquito/audio-stack/live-mode/live-mode-guard.bash"
+  fi
+  [[ -r $_mq_guard_lib ]] && source "$_mq_guard_lib"
+  unset _mq_guard_lib
+fi
+declare -F lm_guard_active >/dev/null 2>&1 || lm_guard_active() { return 1; }
+declare -F lm_guard_check >/dev/null 2>&1 || lm_guard_check() { return 0; }
+declare -F lm_guard_command_blocked >/dev/null 2>&1 || lm_guard_command_blocked() { return 1; }
+declare -F lm_guard_deny >/dev/null 2>&1 || lm_guard_deny() { return 1; }
+
+# Refuse a privileged command that would cut the audio graph mid-session.
+# Runs before elevation, so a blocked action never raises a password prompt.
+mq_sudo_guard() {
+  lm_guard_active || return 0
+  lm_guard_command_blocked "$@" || return 0
+  lm_guard_deny "this privileged audio change"
+  return 1
+}
+
 # polkit 128 dropped the setuid helper; authentication goes through this
 # socket. When it is dead, pkexec fails before any input and the agent shows a
 # bogus "Wrong password". Fail fast with an actionable message instead.
@@ -385,6 +413,7 @@ mq_sudo_prime() {
 # mq_sudo_noninteractive CMD [ARGS...] — never prompt: root runs directly,
 # everyone else gets `sudo -n` (for NOPASSWD / already-cached credentials).
 mq_sudo_noninteractive() {
+  mq_sudo_guard "$@" || return 1
   if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
     "$@"
   else
@@ -411,6 +440,7 @@ mq_sudo() {
       return $?
       ;;
   esac
+  mq_sudo_guard "$@" || return 1
   if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
     "$@"; return $?
   fi

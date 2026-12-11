@@ -43,8 +43,8 @@ MENU_DIR="$REAL_HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
 STATE_DIR="$REAL_HOME/.local/state/caffeine"
 
-MENU_START="// >>> Omarchy_Custom_Scripts - managed by setup-mega-caffeine.sh (mega-caffeine)"
-MENU_END="// <<< Omarchy_Custom_Scripts - managed by setup-mega-caffeine.sh (mega-caffeine)"
+MENU_START="// >>> mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
+MENU_END="// <<< mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
 # Markers written by the old combined battery installer.
 MENU_LEGACY_START="// >>> Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"
 MENU_LEGACY_END="// <<< Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"

@@ -62,8 +62,8 @@ BLOCK="mosquitOmarchy-mx-master"
 HYPR_DIR="$HOME/.config/hypr"
 HYPRLAND_LUA="$HYPR_DIR/hyprland.lua"
 MM_LUA="$HYPR_DIR/mx-master.lua"
-MM_BLOCK_START="-- >>> Omarchy_Custom_Scripts_MxMaster"
-MM_BLOCK_END="-- <<< Omarchy_Custom_Scripts_MxMaster"
+MM_BLOCK_START="-- >>> mosquitOmarchy_MxMaster"
+MM_BLOCK_END="-- <<< mosquitOmarchy_MxMaster"
 MM_SENS="${MX_MASTER_SENSITIVITY:--0.05}"  # mouse pointer sensitivity (libinput scale -1..1, 0 = stock)
 MM_DPI="${MX_MASTER_DPI:-1000}"            # logid per-dpi (400–4000; 1000 is the good desktop default)
 MM_SCROLL="${MX_MASTER_SCROLL_FACTOR:-}"   # empty = inherit input:scroll_factor (keep it INTEGER for Wine/XWayland)

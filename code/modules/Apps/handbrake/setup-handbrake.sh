@@ -28,7 +28,7 @@ HYPR_DIALOGS="$SCRIPT_DIR/../../../lib/hypr-dialogs.sh"
 GHB_DIR="$HOME/.config/ghb"
 PRESETS_FILE="$GHB_DIR/presets.json"
 HYPR="$HOME/.config/hypr/hyprland.lua"
-MARK="Omarchy_Custom_Scripts_Handbrake"
+MARK="mosquitOmarchy_Handbrake"
 
 YES=0 STATUS_ONLY=0 PRESETS_DIR="$SCRIPT_DIR/presets"
 while (( $# )); do a="$1"; case "$a" in
@@ -183,11 +183,11 @@ hypr_compat(){
   else
     cat >> "$HYPR" <<'EOF'
 
--- >>> Omarchy_Custom_Scripts_Handbrake
+-- >>> mosquitOmarchy_Handbrake
 -- HandBrake (Qt6 / Wayland): opaque window, exempt from the default opacity
 -- (avoids rendering artifacts while encoding / previewing).
 o.window({ class = "^org\\.handbrake\\.ghb$|^ghb$|^HandBrake$" }, { tag = "-default-opacity", opaque = true })
--- <<< Omarchy_Custom_Scripts_Handbrake
+-- <<< mosquitOmarchy_Handbrake
 EOF
     hyprctl reload >/dev/null 2>&1 || true
     ok "Hyprland rules added ($HYPR)"

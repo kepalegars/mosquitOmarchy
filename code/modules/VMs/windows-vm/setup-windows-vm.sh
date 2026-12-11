@@ -46,8 +46,8 @@ OEM_DIR="$HOME/.config/windows/oem"
 DATA_IMG="$HOME/.windows/data.img"
 PRESET="Standard"          # Standard | Minimal | Advanced
 
-BLOCK_WINVM_START="// >>> Omarchy_Custom_Scripts - managed by setup-windows-vm.sh"
-BLOCK_WINVM_END="// <<< Omarchy_Custom_Scripts"
+BLOCK_WINVM_START="// >>> mosquitOmarchy - managed by setup-windows-vm.sh"
+BLOCK_WINVM_END="// <<< mosquitOmarchy"
 
 FRESH=false REMOVE=false
 for a in "$@"; do

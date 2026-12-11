@@ -391,7 +391,7 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		if len(body) == 0 {
 			body = []byte("(the log is empty)")
 		}
-		m.info = tuikit.NewInfo(string(body)).SetSize(m.contentSize())
+		m.info = tuikit.NewLogInfo(string(body)).SetSize(m.contentSize()).ScrollToRecap()
 		// Esc off the log has to land on the main menu, and so does "Back" off
 		// the success screen. The log was pushed over the success screen, so Esc
 		// from it returned to the success screen and Esc again to the menu: two

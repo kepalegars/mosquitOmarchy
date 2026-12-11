@@ -305,6 +305,11 @@ if [[ -d $CUSTOM ]]; then
     backup_file "$dst"
     mkdir -p "$(dirname "$dst")"
     cp -a -- "$src" "$dst"
+    # Paths travel home-relative (~/...) so the shipped config names no user;
+    # REAPER itself does not expand ~, so write the real home back here.
+    case "$dst" in
+      *.ini|*.json) sed -i "s|~/|$HOME/|g" "$dst" ;;
+    esac
     applied=$((applied + 1))
   # .gitkeep/README.md are repo bookkeeping, not REAPER config: never copy them.
   done < <(find "$CUSTOM" \( -type f -o -type l \) ! -name .gitkeep ! -name README.md -print0)

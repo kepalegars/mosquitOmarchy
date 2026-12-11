@@ -142,7 +142,7 @@ func TestThermalStepsAreAscending(t *testing.T) {
 func TestEverySettingRowCyclesWithTheArrows(t *testing.T) {
 	settings := []string{
 		"thermal", "close_apps", "routing", "theme",
-		"profile_prompt", "gaps", "notifs", "fence",
+		"profile_prompt", "gaps", "notifs", "fence", "guard_audio",
 	}
 	for _, row := range settings {
 		t.Run(row, func(t *testing.T) {

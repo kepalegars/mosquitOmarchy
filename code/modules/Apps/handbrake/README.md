@@ -40,7 +40,7 @@ follows at the next launch.
 
 ## Hyprland
 
-The install appends a `Omarchy_Custom_Scripts_Handbrake` block to
+The install appends a `mosquitOmarchy_Handbrake` block to
 `~/.config/hypr/hyprland.lua` that exempts HandBrake from the default opacity
 (opaque window). It is removed by `mosquitomarchy-setup.sh --uninstall`.
 

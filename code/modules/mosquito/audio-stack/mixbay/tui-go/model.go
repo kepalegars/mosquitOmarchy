@@ -1595,7 +1595,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pop()
 			if !res.Canceled && res.Yes {
 				if log != "" {
-					m.info = tuikit.NewInfo(readSetupLog(log)).SetSize(m.contentSize())
+					m.info = tuikit.NewLogInfo(readSetupLog(log)).SetSize(m.contentSize()).ScrollToRecap()
 					m.push(scrInfo)
 					return m, nil
 				}

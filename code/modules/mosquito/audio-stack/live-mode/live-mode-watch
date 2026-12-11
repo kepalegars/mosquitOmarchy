@@ -36,9 +36,13 @@ POWER_PROFILE_PROMPT=yes
 NO_GAPS=yes
 SILENCE_NOTIFICATIONS=yes
 SWITCH_THEME=yes
+GUARD_AUDIO=yes
 FENCE_PACKAGES=no
 [[ -f $CONFIG_FILE ]] && source "$CONFIG_FILE" || true
 case $THERMAL_LIMIT_C in 95|90|85|80|75) ;; *) THERMAL_LIMIT_C=85 ;; esac
+# On by default: only an explicit "no" turns the audio-cut guard (and its
+# configuration-change detector) off.
+[[ $GUARD_AUDIO == no ]] || GUARD_AUDIO=yes
 THRESHOLD_HIGH=$(( THERMAL_LIMIT_C * 1000 ))        # start throttling (m°C)
 THRESHOLD_RECOVER=$(( THERMAL_LIMIT_C * 1000 - 7000 ))
 THRESHOLD_STEP=200000   # kHz stepped per interval
@@ -470,6 +474,62 @@ patchbay_event_loop(){
 }
 
 # ---------------------------------------------------------------------------
+# Audio-configuration detector (P5, optional)
+# ---------------------------------------------------------------------------
+# The guard prevents what goes through mq_sudo and the known scripts. A hand
+# edit, an external tool or a distro hook cannot be blocked without a kernel
+# module; this detector reports it instead. The baseline is taken on the first
+# 5 s pass of the session, so live mode's own activation writes are already in
+# it. It never changes the configuration.
+audio_guard_fingerprint() {
+  local conf="${XDG_CONFIG_HOME:-$REAL_HOME/.config}" d f
+  {
+    for d in "$conf/pipewire" "$conf/wireplumber" "$REAL_HOME/.config/systemd/user"; do
+      [[ -d $d ]] || continue
+      find "$d" -maxdepth 3 -type f \( -name '*.conf' -o -name '*.lua' -o -name '*.service' \) -print 2>/dev/null || true
+    done
+    for d in /etc/udev/rules.d /usr/lib/udev/rules.d; do
+      [[ -d $d ]] || continue
+      find "$d" -maxdepth 1 -type f -name '*.rules' -print 2>/dev/null || true
+    done
+  } | sort -u | while IFS= read -r f; do
+    [[ -r $f ]] || continue
+    printf '%s ' "$f"
+    sha256sum "$f" 2>/dev/null | awk '{print $1}'
+  done | sha256sum | awk '{print $1}'
+}
+
+audio_guard_alert() {
+  local msg="Live mode: audio configuration changed during the session (PipeWire, WirePlumber, systemd or udev)."
+  printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date)" "$msg" \
+    >> "$STATE_DIR/guard.log" 2>/dev/null || true
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "Live mode" -u critical \
+      "Live mode — audio config changed" \
+      "A PipeWire/WirePlumber/systemd/udev file changed during the session. The guard blocked repo commands, but this change came from elsewhere." \
+      >/dev/null 2>&1 || true
+  fi
+}
+
+audio_guard_check() {
+  [[ ${GUARD_AUDIO:-yes} == no ]] && return 0
+  local baseline="$STATE_DIR/audio_guard_baseline" notified="$STATE_DIR/audio_guard_notified"
+  local fp base last
+  fp=$(audio_guard_fingerprint) || return 0
+  [[ -n $fp ]] || return 0
+  if [[ ! -f $baseline ]]; then
+    printf '%s\n' "$fp" > "$baseline" 2>/dev/null || true
+    return 0
+  fi
+  base=$(cat "$baseline" 2>/dev/null || true)
+  [[ $fp == "$base" ]] && return 0
+  last=$(cat "$notified" 2>/dev/null || true)
+  [[ $fp == "$last" ]] && return 0
+  printf '%s\n' "$fp" > "$notified" 2>/dev/null || true
+  audio_guard_alert
+}
+
+# ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
 
@@ -494,6 +554,7 @@ fi
 while is_active; do
   thermal_control
   reassert_state
+  audio_guard_check
   if (( PATCHBAY_EVENTS )); then
     patchbay_watch quiet
   else

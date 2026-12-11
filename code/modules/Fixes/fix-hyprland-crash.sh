@@ -65,8 +65,8 @@ SELF_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SO
 
 CORE_MARK='require("default.hypr.omarchy")'
 BOOTSTRAP_MARK="bootstrap.lua"
-REQUIRE_START="-- >>> Omarchy_Custom_Scripts_HyprlandRecovery"
-REQUIRE_END="-- <<< Omarchy_Custom_Scripts_HyprlandRecovery"
+REQUIRE_START="-- >>> mosquitOmarchy_HyprlandRecovery"
+REQUIRE_END="-- <<< mosquitOmarchy_HyprlandRecovery"
 
 MODE="fix"
 QUIET=false

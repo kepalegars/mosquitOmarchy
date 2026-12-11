@@ -18,7 +18,6 @@
 #   ReaImGui/                script window sizes/positions and dock/table settings
 #   Effects/                 JSFX and their .jsfx-inc dependencies
 #   FXChains/, TrackTemplates/, ProjectTemplates/  exported chains/templates
-#   SMB/                     settings of the ReaPack-managed SMB extension
 #   UserPlugins/               only the binaries listed in extra-user-plugins.list
 #
 # Deliberately NOT copied: extension binaries managed by the modules (ReaPack,
@@ -35,7 +34,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RES="${REAPER_RESOURCE_PATH:-$HOME/.config/REAPER}"
-DEST="$HERE/custom"
+DEST="${REAPER_CONFIG_DEST:-$HERE/custom}"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m ✓\033[0m %s\n' "$*"; }
@@ -93,7 +92,8 @@ PY
 
 # Script trees, script-window settings, chains/templates. Replace each tree so
 # removed files do not linger in the shipped config.
-for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates SMB; do
+rm -rf -- "$DEST/SMB"   # SMB dropped: not used and no longer shipped
+for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates; do
   if [[ -d "$RES/$d" ]]; then
     rm -rf -- "$DEST/$d"
     mkdir -p -- "$DEST/$d"
@@ -145,13 +145,53 @@ if ! find "$DEST/UserPlugins" -mindepth 1 -print -quit | grep -q .; then
   : > "$DEST/UserPlugins/.gitkeep"
 fi
 
+# Paths are shipped home-relative: $HOME becomes ~ (expanded again by
+# setup-reaper-config.sh on the target machine). Any other machine-specific
+# path — another user's /home, a removable drive under /run/media/<user> — is
+# dropped so no username is ever committed.
+python3 - "$DEST" <<'PY'
+import os, sys
+from pathlib import Path
+
+dest = Path(sys.argv[1])
+home = os.environ.get("HOME", "").rstrip("/")
+user = os.environ.get("USER") or os.path.basename(home)
+external = (f"/home/", f"/run/media/{user}/") if user else ("/home/",)
+
+for path in dest.rglob("*"):
+    if not path.is_file() or path.suffix not in (".ini", ".json"):
+        continue
+    # newline="" keeps CRLF files byte-identical outside the lines we drop.
+    with path.open(encoding="utf-8", newline="") as fh:
+        original = fh.read()
+    text = original
+
+    if home:
+        text = text.replace(home + "/", "~/")
+
+    # Multi-path values (vstpath, clap_path, ...) keep their generic entries;
+    # a whole line is dropped only when a machine-specific path survives.
+    if path.suffix == ".ini":
+        kept = []
+        for line in text.splitlines(keepends=True):
+            body = line.rstrip("\r\n")
+            if any(p in body for p in external) and not body.startswith((";", "#")):
+                continue  # recent folders / drive shortcuts of this machine
+            kept.append(line)
+        text = "".join(kept)
+
+    if text != original:
+        with path.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+PY
+
 info "Custom config updated from $RES"
 for f in reaper.ini reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini \
          reaper-screensets.ini reaper-menu.ini reaper-fxtags.ini BR.ini \
          'S&M.ini' 'S&M_Cyclactions.ini' sws-autocoloricon.ini ReaPack/registry.db; do
   [[ -f $DEST/$f ]] && printf '    %-26s %s bytes\n' "$f" "$(wc -c < "$DEST/$f")"
 done
-for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates SMB UserPlugins; do
+for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates UserPlugins; do
   [[ -d $DEST/$d ]] && printf '    %-26s %s files\n' "$d/" "$(find "$DEST/$d" -type f | wc -l)"
 done
 ok "Review the diff from the repo root, then commit: git diff --stat -- code/modules/Apps/reaper/configs/custom/"

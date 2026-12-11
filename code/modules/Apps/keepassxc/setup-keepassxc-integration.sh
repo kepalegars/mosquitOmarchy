@@ -328,11 +328,11 @@ write_dbus_override(){
     cp -f "$KPXC_DBUS_FILE" "$KPXC_DBUS_BAK"
   fi
   cat > "$KPXC_DBUS_FILE" <<'EOF'
-# >>> Omarchy_Custom_Scripts_KeePassXCSecretService
+# >>> mosquitOmarchy_KeePassXCSecretService
 [D-BUS Service]
 Name=org.freedesktop.secrets
 Exec=/usr/bin/keepassxc
-# <<< Omarchy_Custom_Scripts_KeePassXCSecretService
+# <<< mosquitOmarchy_KeePassXCSecretService
 EOF
   ok "DBus Secret Service → keepassxc (the system gnome-keyring file is untouched)"
 }
@@ -340,14 +340,14 @@ EOF
 write_autostart_shade(){
   mkdir -p "$KPXC_AUTOSTART_DIR"
   cat > "$KPXC_AUTOSTART_DIR/$KPXC_AUTOSTART_SHADE" <<'EOF'
-# >>> Omarchy_Custom_Scripts_KeePassXCSecretService
+# >>> mosquitOmarchy_KeePassXCSecretService
 # ~/.config/autostart wins over /etc/xdg/autostart: the gnome-keyring secrets
 # component never starts, so KeePassXC owns the D-Bus name alone.
 [Desktop Entry]
 Type=Application
 Hidden=true
 OnlyShowIn=
-# <<< Omarchy_Custom_Scripts_KeePassXCSecretService
+# <<< mosquitOmarchy_KeePassXCSecretService
 EOF
   ok "gnome-keyring-secrets autostart shadowed with Hidden=true"
 }

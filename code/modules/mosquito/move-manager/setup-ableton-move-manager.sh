@@ -97,8 +97,8 @@ REAL_HOME="${REAL_HOME:-$HOME}"
 BIN_DIR="$REAL_HOME/.local/bin"
 MENU_DIR="$REAL_HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
-MENU_START="// >>> Omarchy_Custom_Scripts - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
-MENU_END="// <<< Omarchy_Custom_Scripts - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
+MENU_START="// >>> mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
+MENU_END="// <<< mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
 # Legacy markers, migrated to the current ones at the next install/remove (so
 # an install that still carries an old block never ends up with two). The
 # converter name is the immediate predecessor of ableton-move-manager; the
@@ -700,7 +700,7 @@ victims = collect(tree)
 # Remove each victim from the ORIGINAL TEXT, by brace counting, instead of
 # re-serialising the whole file. A json.dumps(indent=2) rewrite drops every
 # comment in omarchy-menu.jsonc -- including the
-# ">>> Omarchy_Custom_Scripts - mosquitomarchy setup >>>" markers that
+# ">>> mosquitOmarchy - mosquitomarchy setup >>>" markers that
 # mosquitomarchy-setup.sh uses to find and replace its own block. Once those
 # markers are gone the next mosquitomarchy-setup run cannot strip its block and
 # appends a second copy of every mosquito entry. Cutting only the offending
@@ -1099,6 +1099,11 @@ remove_chromium_policy() {
 # -----------------------------------------------------------------------------
 # Main
 # -----------------------------------------------------------------------------
+# The Move is audio hardware: install/remove writes a udev rule and can
+# restart the interface. Status stays read-only.
+if (( ! STATUS_ONLY )); then
+  if ! lm_guard_check "the Move Manager setup"; then exit 1; fi
+fi
 if [[ $REMOVE == true ]]; then
   remove_menu
   remove_udev

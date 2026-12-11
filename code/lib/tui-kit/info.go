@@ -23,6 +23,8 @@ type Info struct {
 	text     string
 	raw      string
 	w, h     int
+	recapAt  int // raw line index of the recap's rule; 0 when there is none
+	recapY   int // display line of that rule, recomputed on every SetSize
 	viewport viewport.Model
 }
 
@@ -72,9 +74,26 @@ func (i Info) SetSize(w, h int) Info {
 	// Re-stretch from the raw text on every resize: a rule sized for an old
 	// width must not survive a window resize at that old width.
 	i.text = stretchInfoRules(i.raw, vpW)
-	i.viewport.SetContent(lipgloss.NewStyle().Width(vpW).Render(i.text))
+	rendered := lipgloss.NewStyle().Width(vpW).Render(i.text)
+	i.viewport.SetContent(rendered)
+	i.recapY = i.recapDisplayLine(vpW)
 	i.viewport.SetYOffset(off)
 	return i
+}
+
+// recapDisplayLine finds where the recap starts in the WRAPPED content, so
+// ScrollToRecap can put the count and the first errors on screen instead of
+// the last screenful of a 30-entry list.
+func (i Info) recapDisplayLine(width int) int {
+	if i.recapAt <= 0 {
+		return 0
+	}
+	lines := strings.Split(i.text, "\n")
+	if i.recapAt >= len(lines) {
+		return 0
+	}
+	prefix := strings.Join(lines[:i.recapAt], "\n")
+	return strings.Count(lipgloss.NewStyle().Width(width).Render(prefix), "\n") + 1
 }
 
 // InfoCopiedMsg is sent after `c` copies an Info body to the clipboard. The

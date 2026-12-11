@@ -16,7 +16,6 @@ UserPlugins/              native extensions (reaper_*.so) -> ~/.config/REAPER/Us
 FXChains/                 FX chain files                  -> ~/.config/REAPER/FXChains/
 TrackTemplates/           track templates                 -> ~/.config/REAPER/TrackTemplates/
 ProjectTemplates/         project templates               -> ~/.config/REAPER/ProjectTemplates/
-SMB/                      SMB extension settings          -> ~/.config/REAPER/SMB/
 reaper.ini                global settings + layouts        -> ~/.config/REAPER/reaper.ini
 reaper-themeconfig.ini    Theme Adjuster colours/layout    -> ~/.config/REAPER/reaper-themeconfig.ini
 reaper-extstate.ini       Theme Adjuster v6/v7 UI state    -> ~/.config/REAPER/reaper-extstate.ini

@@ -26,6 +26,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# live-mode guard (shared with the other audio modules).
+_lm_guard="${LIVE_MODE_GUARD_LIB:-$HOME/.local/lib/mosquitomarchy/live-mode-guard.bash}"
+[[ -r $_lm_guard ]] || _lm_guard="$SCRIPT_DIR/../live-mode/live-mode-guard.bash"
+[[ -r $_lm_guard ]] && source "$_lm_guard"
+declare -F lm_guard_check >/dev/null 2>&1 || lm_guard_check() { return 0; }
+
 BIN_DIR="$HOME/.local/bin"
 PLUGIN_ID="mosquito.levels-guard"
 PLUGIN_NAME="Mosquito Levels Guard"
@@ -213,6 +220,10 @@ plugin_drift_status(){
 
 if ((STATUS_ONLY)); then guard_status; exit 0; fi
 if ((PLUGIN_STATUS)); then plugin_drift_status; exit 0; fi
+
+# Install/remove restarts the output pin and the shell; during a live session
+# that can move the default sink. Apply it with live mode off.
+if ! lm_guard_check "the Levels Guard setup"; then exit 1; fi
 
 remove_key_block(){
   [[ -f $HYPR_BINDINGS ]] || return 0

@@ -135,10 +135,10 @@ LEGACY_SHARED_DIR="${MOSQUITO_VM_ROOT}/shared"
 OVMF_VARS="OVMF_VARS.fd"
 
 # Managed marker blocks (removal is --remove).
-BLOCK_BEGIN='// >>> Omarchy_Custom_Scripts_OmarchyVm'
-BLOCK_END='// <<< Omarchy_Custom_Scripts_OmarchyVm'
-HYPR_BEGIN='-- >>> Omarchy_Custom_Scripts_OmarchyVm'
-HYPR_END='-- <<< Omarchy_Custom_Scripts_OmarchyVm'
+BLOCK_BEGIN='// >>> mosquitOmarchy_OmarchyVm'
+BLOCK_END='// <<< mosquitOmarchy_OmarchyVm'
+HYPR_BEGIN='-- >>> mosquitOmarchy_OmarchyVm'
+HYPR_END='-- <<< mosquitOmarchy_OmarchyVm'
 KEYBIND="SUPER + ALT + O"
 MENU_KEY='setup.omarchyvm'
 
@@ -1326,7 +1326,7 @@ upsert_block_file() {
 
 omarchy_rule_body() {
   cat <<BODY
--- >>> Omarchy_Custom_Scripts_OmarchyVm
+-- >>> mosquitOmarchy_OmarchyVm
 -- Omarchy VM Manager TUI (setup-omarchy-vm.sh): one size for every mosquito TUI.
 $(bash "$(dirname "${BASH_SOURCE[0]}")/../../../lib/hypr-tui.sh" rule "org.omarchy.omarchy-vm-tui")
 -- Omarchy VM keyboard: toggle where SUPER+… goes (the "focus").

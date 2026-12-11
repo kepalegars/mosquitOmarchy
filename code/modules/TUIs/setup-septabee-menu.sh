@@ -38,8 +38,8 @@ ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/septabee.png"
 DESKTOP_DST="$HOME/.local/share/applications/septabee.desktop"
 MENU_DIR="$HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
-BLOCK_START="// >>> Omarchy_Custom_Scripts - septabee (managed by setup-septabee-menu.sh)"
-BLOCK_END="// <<< Omarchy_Custom_Scripts - septabee (managed by setup-septabee-menu.sh)"
+BLOCK_START="// >>> mosquitOmarchy - septabee (managed by setup-septabee-menu.sh)"
+BLOCK_END="// <<< mosquitOmarchy - septabee (managed by setup-septabee-menu.sh)"
 
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true

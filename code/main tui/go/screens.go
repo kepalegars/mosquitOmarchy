@@ -1586,7 +1586,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 					return m, nil
 				}
 				// "See log": the streamed transcript, like any finished run.
-				m.info = tuikit.NewInfo(m.lastOutput).SetSize(m.contentSize())
+				m.info = tuikit.NewLogInfo(m.lastOutput).SetSize(m.contentSize()).ScrollToRecap()
 				m.push(scrInfo)
 				return m, nil
 			}
@@ -1821,7 +1821,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// Same log frame as a runner action; remember which follow-up to
 			// run when the frame is dismissed.
 			m.abletonLogReturn = m.pendingAction
-			m.info = tuikit.NewInfo(m.lastOutput).SetSize(m.contentSize())
+			m.info = tuikit.NewLogInfo(m.lastOutput).SetSize(m.contentSize()).ScrollToRecap()
 			m.push(scrInfo)
 			return m, nil
 		case "elevation-failed", "run-errors", "run-done-log":
@@ -1829,7 +1829,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			// prompt itself was already popped, so closing the log returns to
 			// the previous menu. "run-done-log" is the same prompt on the
 			// success path — a successful run has just as much to show.
-			m.info = tuikit.NewInfo(m.lastOutput).SetSize(m.contentSize())
+			m.info = tuikit.NewLogInfo(m.lastOutput).SetSize(m.contentSize()).ScrollToRecap()
 			m.push(scrInfo)
 			return m, nil
 		case "update-reboot":
@@ -7656,6 +7656,7 @@ func (m model) statusTree() []tuikit.PickerItem {
 	}
 	cats := m.statusCategories()
 	items := make([]tuikit.PickerItem, 0, len(m.statusRecs)+len(cats)+1)
+	guard := liveGuardActive()
 
 	// Children are INDENTED, with no "├─"/"└─" tree angles.
 	//
@@ -7666,8 +7667,12 @@ func (m model) statusTree() []tuikit.PickerItem {
 	// to the PREVIOUS category. Indentation alone says "these are under that
 	// heading" without implying a connector.
 	appendModule := func(s StatusRec) {
+		label := statusLabel(s)
+		if guard && liveGuardModules[s.Id] {
+			label += tuikit.StyleMuted.Render("  [live guard]")
+		}
 		items = append(items, tuikit.PickerItem{
-			Display: "    " + statusDot(s.State) + "  " + statusLabel(s),
+			Display: "    " + statusDot(s.State) + "  " + label,
 			Value:   "status:" + s.Id,
 		})
 		// A missing/na module stays SELECTABLE (you want `i` on it); only the

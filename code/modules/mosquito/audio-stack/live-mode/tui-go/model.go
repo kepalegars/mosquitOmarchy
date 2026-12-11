@@ -143,6 +143,7 @@ func (m model) mainItems() []tuikit.PickerItem {
 		moveAudioItem(s.MoveAudio),
 
 		{Display: "Safety", Heading: true, Section: true},
+		{Display: "Block audio-cutting system changes: " + boolLabel(s.GuardAudio), Value: "guard_audio"},
 		{Display: "Block package installation during the session: " + boolLabel(s.FencePackages), Value: "fence"},
 		{Display: "Disable passwordless sudo on activation: " + boolLabel(s.DisablePasswordlessSudo), Value: "sudo_hardening"},
 
@@ -254,6 +255,8 @@ func (m model) mainItemsWithPending() []tuikit.PickerItem {
 			items[i].Display = "Window gaps disabled during the session: " + boolLabel(target == "on")
 		case "notifs":
 			items[i].Display = "Silence notifications: " + boolLabel(target == "on")
+		case "guard_audio":
+			items[i].Display = "Block audio-cutting system changes: " + boolLabel(target == "on")
 		case "fence":
 			items[i].Display = "Block package installation during the session: " + boolLabel(target == "on")
 		case "sudo_hardening":
@@ -303,6 +306,8 @@ func setPending(s Settings, row, target string) Settings {
 		s.NoGaps = target == "on"
 	case "notifs":
 		s.SilenceNotifs = target == "on"
+	case "guard_audio":
+		s.GuardAudio = target == "on"
 	case "fence":
 		s.FencePackages = target == "on"
 	case "sudo_hardening":
@@ -484,6 +489,12 @@ func (m model) cycleSetting(dir int) (tea.Model, tea.Cmd) {
 			cur = p == "on"
 		}
 		m.pending[row] = liveToggleTarget(!cur)
+	case "guard_audio":
+		cur := m.settings.GuardAudio
+		if p, ok := m.pending[row]; ok {
+			cur = p == "on"
+		}
+		m.pending[row] = liveToggleTarget(!cur)
 	case "fence":
 		// The fence is a setting like the rest, so ← / → must reach it. It was
 		// added to the saved-settings switch, to Enter, and to the menu row,
@@ -596,6 +607,8 @@ func (m *model) apply(choice string) {
 		s.NoGaps = !s.NoGaps
 	case "notifs":
 		s.SilenceNotifs = !s.SilenceNotifs
+	case "guard_audio":
+		s.GuardAudio = !s.GuardAudio
 	case "fence":
 		s.FencePackages = !s.FencePackages
 	case "sudo_hardening":

@@ -680,10 +680,10 @@ st_omarchy_vm(){
   local miss=""
   [[ -x "$HOME/.local/bin/omarchy-vm-tui.sh" ]] || miss="${miss:+$miss, }omarchy-vm-tui.sh"
   [[ -x "$HOME/.local/bin/launch-omarchy-tui.sh" ]] || miss="${miss:+$miss, }launch-omarchy-tui.sh"
-  if [[ -f $MENU ]] && ! grep -qF "Omarchy_Custom_Scripts_OmarchyVm" "$MENU"; then
+  if [[ -f $MENU ]] && ! grep -qF "mosquitOmarchy_OmarchyVm" "$MENU"; then
     miss="${miss:+$miss, }its Omarchy menu row"
   fi
-  if [[ -f $HYPRLAND ]] && ! grep -qF "Omarchy_Custom_Scripts_OmarchyVm" "$HYPRLAND"; then
+  if [[ -f $HYPRLAND ]] && ! grep -qF "mosquitOmarchy_OmarchyVm" "$HYPRLAND"; then
     miss="${miss:+$miss, }its Hyprland rule"
   fi
   # Matched on the command, in hyprland.lua — NOT on a label inside bindings.lua.
@@ -809,7 +809,7 @@ st_touchpad(){
   # When the generated file asks for kinetic scrolling, the plugin must be loaded.
   local tp="$HOME/.config/hypr/touchpad.lua"
   [[ -f "$tp" && -f "$HOME/.config/hypr/hyprland.lua" ]] || { echo missing; return; }
-  grep -qF -- "Omarchy_Custom_Scripts_Touchpad" "$tp" \
+  grep -qF -- "mosquitOmarchy_Touchpad" "$tp" \
     && grep -qF -- "hypr.touchpad" "$HOME/.config/hypr/hyprland.lua" \
     || { echo partial; return; }
   if grep -qF -- "hypr-kinetic-scroll" "$tp"; then
@@ -1083,7 +1083,7 @@ st_handbrake(){
   # HandBrake GUI installed + Hyprland rules block present
   pkg_has handbrake || { echo missing; return; }
   [[ -f "$HOME/.config/hypr/hyprland.lua" ]] \
-    && grep -qF -- "Omarchy_Custom_Scripts_Handbrake" "$HOME/.config/hypr/hyprland.lua" \
+    && grep -qF -- "mosquitOmarchy_Handbrake" "$HOME/.config/hypr/hyprland.lua" \
     && echo ok || echo partial
 }
 st_whatsapp_native(){
@@ -3636,8 +3636,8 @@ APPS_DIR="$HOME/.local/share/applications"
 # throwaway directory. Unset in normal use, this is the user's real menu.
 MENU_DIR="${MOSQUITOMARCHY_MENU_DIR:-$HOME/.config/omarchy/extensions}"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
-MENU_MOSQUITO_START="// >>> Omarchy_Custom_Scripts - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
-MENU_MOSQUITO_END="// <<< Omarchy_Custom_Scripts - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
+MENU_MOSQUITO_START="// >>> mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
+MENU_MOSQUITO_END="// <<< mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
 HYPR_DIR="$HOME/.config/hypr"
 HYPRLAND="$HYPR_DIR/hyprland.lua"
 BINDINGS="$HYPR_DIR/bindings.lua"
@@ -3646,28 +3646,43 @@ PLUG="$HOME/.config/omarchy/plugins"
 SYSU="$HOME/.config/systemd/user"
 
 bin_list(){ grep -l '' "$BIN_DIR"/$1 2>/dev/null | sed "s|$BIN_DIR/||"; }
-custom_menu_blocks(){ grep -qF 'Omarchy_Custom_Scripts' "$MENU" 2>/dev/null; }
+custom_menu_blocks(){ grep -qF 'mosquitOmarchy' "$MENU" 2>/dev/null; }
 
-# Removes all blocks delimited by the Omarchy_Custom_Scripts markers.
+# Removes all blocks delimited by the mosquitOmarchy markers.
 # SAFE by design: it only drops marker-delimited zones (plus any stray marker
 # line) and re-balances a trailing comma — it never deletes object keys by name,
 # which previously orphaned their bodies and corrupted the JSON. Only for a full
 # teardown; per-module uninstalls remove their own block.
 remove_menu_blocks(){
   [[ -f $MENU ]] || return 0
-  grep -qF 'Omarchy_Custom_Scripts' "$MENU" || return 0
+  grep -qF 'mosquitOmarchy' "$MENU" || return 0
   local tmp; tmp=$(mktemp)
   awk '
-    />>>[[:space:]]*Omarchy_Custom_Scripts/ {skip=1}
+    />>>[[:space:]]*mosquitOmarchy/ {skip=1}
     skip==0 {print}
-    /<<<[[:space:]]*Omarchy_Custom_Scripts/ {skip=0}
+    /<<<[[:space:]]*mosquitOmarchy/ {skip=0}
   ' "$MENU" > "$tmp"
   # Any remaining lone marker comment (a block that lacked its closing marker).
-  sed -i -E '/^[[:space:]]*\/\/[[:space:]]*(>>>|<<<)[[:space:]]*Omarchy_Custom_Scripts/d' "$tmp"
+  sed -i -E '/^[[:space:]]*\/\/[[:space:]]*(>>>|<<<)[[:space:]]*mosquitOmarchy/d' "$tmp"
   # Re-balance a trailing comma left before the closing brace.
   sed -i -E ':a;N;$!ba;s/,([[:space:]]*)}/\1}/g' "$tmp"
   mv "$tmp" "$MENU"
   ok "Custom blocks removed from omarchy-menu.jsonc"
+}
+
+# The markers used to be called Omarchy_Custom_Scripts_*; rename only the
+# marker lines in the user's current files so existing blocks survive under the
+# mosquitOmarchy_* names and the next install/remove finds and replaces them.
+migrate_legacy_config_markers(){
+  local f
+  for f in "$HYPR_DIR"/*.lua "$MENU"; do
+    [[ -f $f ]] || continue
+    grep -qF 'Omarchy_Custom_Scripts' "$f" 2>/dev/null || continue
+    sed -i -e 's/Omarchy_Custom_Scripts_Keys/mosquitOmarchy_Keybindings/g' \
+           -e 's/Omarchy_Custom_Scripts/mosquitOmarchy/g' "$f" \
+      || { warn "Could not rename legacy markers in ${f##*/}"; continue; }
+    ok "Legacy Omarchy_Custom_Scripts markers renamed in ${f##*/}"
+  done
 }
 
 # ── Omarchy "Install" menu entry (mosquitOmarchy) ──
@@ -3890,6 +3905,7 @@ strip_mosquitomarchy_menu_entry(){
 }
 
 install_menu_entry(){
+  migrate_legacy_config_markers
   mkdir -p "$MENU_DIR" 2>/dev/null || { warn "Menu directory not writable: $MENU_DIR"; return 1; }
   # The menu entry launches the mosquitomarchy dispatcher, so the TUI +
   # dispatcher + actions backend must be in place first.
@@ -4377,11 +4393,11 @@ un_spektrafilm(){
 un_handbrake(){
   info "Uninstalling HandBrake (module handbrake)"
   # Hyprland rules block
-  if [[ -f "$HYPRLAND" ]] && grep -qF -- 'Omarchy_Custom_Scripts_Handbrake' "$HYPRLAND"; then
+  if [[ -f "$HYPRLAND" ]] && grep -qF -- 'mosquitOmarchy_Handbrake' "$HYPRLAND"; then
     local tmp=$(mktemp)
     awk '
-      /-- >>> Omarchy_Custom_Scripts_Handbrake/ {skip=1; next}
-      /-- <<< Omarchy_Custom_Scripts_Handbrake/ {skip=0; next}
+      /-- >>> mosquitOmarchy_Handbrake/ {skip=1; next}
+      /-- <<< mosquitOmarchy_Handbrake/ {skip=0; next}
       !skip {print}
     ' "$HYPRLAND" > "$tmp" && mv "$tmp" "$HYPRLAND"
     ok "HandBrake block removed from hyprland.lua"
@@ -4551,10 +4567,10 @@ un_touchpad(){
   info "Uninstalling touchpad config (per-device)"
   [[ -f "$HYPR_DIR/touchpad.lua" ]] && { rm -f "$HYPR_DIR/touchpad.lua"; ok "touchpad.lua deleted"; } \
                                    || ok "touchpad.lua already absent."
-  if [[ -f "$HYPRLAND" ]] && grep -qF -- 'Omarchy_Custom_Scripts_Touchpad' "$HYPRLAND"; then
+  if [[ -f "$HYPRLAND" ]] && grep -qF -- 'mosquitOmarchy_Touchpad' "$HYPRLAND"; then
     local start_line end_line tmp
-    start_line=$(grep -nF -- '-- >>> Omarchy_Custom_Scripts_Touchpad' "$HYPRLAND" | cut -d: -f1 | head -1)
-    end_line=$(grep -nF -- '-- <<< Omarchy_Custom_Scripts_Touchpad' "$HYPRLAND" | cut -d: -f1 | head -1)
+    start_line=$(grep -nF -- '-- >>> mosquitOmarchy_Touchpad' "$HYPRLAND" | cut -d: -f1 | head -1)
+    end_line=$(grep -nF -- '-- <<< mosquitOmarchy_Touchpad' "$HYPRLAND" | cut -d: -f1 | head -1)
     if [[ -n $start_line && -n $end_line && $end_line -gt $start_line ]]; then
       tmp=$(mktemp)
       head -n $((start_line - 1)) "$HYPRLAND" > "$tmp"
@@ -5812,6 +5828,7 @@ final_report(){
 
 # ───────────────────────── Module execution loop (shared) ─────────────────────────
 exec_modules(){
+  migrate_legacy_config_markers
   # Runs the ids accumulated in SELECTED through run_module (shared by the
   # interactive flow, the -y auto pass AND the launcher menu's update/setup).
   # Prime sudo ONCE for the whole selection (one prompt), so every module's root
@@ -6316,6 +6333,7 @@ category_run(){ # catid -> run only the CATEGORY_SELECTED items
 
 # ───────────────────────── Main ─────────────────────────
 main(){
+  migrate_legacy_config_markers
   # An interactive run with no flag belongs to the TUI (see below). What is
   # left here is the ENGINE: the -y unattended install, the MODE delegations
   # (backup/list/restore/update-repo), --status, and the per-module uninstall

@@ -41,7 +41,8 @@ which keeps its default.
 | `POWER_PROFILE_PROMPT` | ask before the session takes the performance profile back after a hand change (default yes; no = silent forcing) |
 | `NO_GAPS` | remove the Hyprland gaps for the session |
 | `SILENCE_NOTIFICATIONS` | suppress notifications for the session (the pre-session DND state is restored) |
-| `FENCE_PACKAGES` | **opt-in** — block package installation for the session |
+| `GUARD_AUDIO` | **on by default** — block commands that would cut or rewrite the audio graph while the session runs (udev triggers/rule writes, PipeWire/WirePlumber/service restarts, audio-module unloads, audio-stack package changes, full upgrades). Only an explicit `no` turns it off. |
+| `FENCE_PACKAGES` | **opt-in** — block **all** package installation for the session |
 | `SWITCH_THEME` | swap the theme for the session |
 
 The TUI edits these same keys, so the file and the TUI never disagree: `live-mode manage`
@@ -168,6 +169,70 @@ apps that will be closed, not the stored list: the old line announced six apps t
 machine did not even have. If `RELAUNCH_APPS=yes`, the card also says the closed
 apps will be started again on exit.
 
+## Audio-cut guard
+
+`GUARD_AUDIO=yes` (the default) keeps a live session's audio graph intact. It
+is not a setting any script can waive: the only exit is `live-mode off`.
+
+The guard has three layers, from the outside in:
+
+1. **The shared library** (`live-mode-guard.bash`, installed to
+   `~/.local/lib/mosquitomarchy/`). It answers "is a session active with the
+   guard on?" and prints/logs the refusal.
+2. **`mq_sudo`**, the privileged choke point. It inspects the real argv — even
+   the body of `mq_sudo bash -c '…'` — before elevating. A blocked command
+   never raises a password prompt.
+3. **Cooperative hooks** at the entry of the audio installers: audio
+   foundation, Mixbay, Douze/SSL 12, Move Manager, Levels Guard, the Bluetooth
+   fix and interface onboarding. They refuse before writing anything, so a
+   rule is never left on disk without its reload.
+
+Blocked while a session is live:
+
+| Action | Why |
+|---|---|
+| `udevadm trigger` | replays every rule and re-enumerates the cards |
+| writing/removing `/etc/udev/rules.d/*` | changes the next trigger or boot |
+| `systemctl restart/stop pipewire`, `wireplumber`, `mixbay-*`, `levels-guard-*`, `douze`, `bluetooth` | cuts every stream the unit owns |
+| `pkill pipewire` / `killall wireplumber` | same, without systemd |
+| `modprobe -r snd_*` / `rmmod snd_*` | removes the card under the session |
+| `omarchy restart audio` | restarts the whole audio stack |
+| `pacman -Syu` / `yay -Syu` / `--sysupgrade` | package hooks restart services mid-upgrade |
+| installing/removing PipeWire, WirePlumber, ALSA, JACK packages | replaces the running stack |
+| audio foundation `--apply`, `--setup`, `--split`, `--remove`, `--set-default` | writes udev/PipeWire and restarts the graph |
+| Mixbay/Douze/Move/Levels Guard/Bluetooth install or uninstall | same, plus service restarts |
+
+Still allowed: `udevadm info|monitor|settle`, `udevadm control --reload-rules`
+alone, `systemctl status`, `wpctl`, volume/routing changes, plugging a device,
+the EVO split service (`--evo-split-run`), `pipewire-settings live-on|live-off`,
+and `live-mode on|off`. Installing an unrelated package (e.g. `qpwgraph`) is not
+blocked unless `FENCE_PACKAGES=yes` is also on.
+
+`live-mode status` shows the guard state, and the Live Manager has a **Block
+audio-cutting system changes** row in **Safety**. The manager configures the
+next session (it cannot open while live mode is running), so toggling it off
+there is a clean, persistent opt-out; the current session keeps the value it
+started with.
+
+Every refusal is appended to `~/.local/state/live-mode/guard.log` and starts
+with `✗`, so the shared TUI log recap also lists it.
+
+### Detection, not prevention
+
+The watchdog fingerprints `~/.config/pipewire`, `~/.config/wireplumber`, the
+user systemd units and the udev rule directories at the start of the session.
+If one of those files changes during the session (a hand edit, an external
+tool, a distro hook), it logs one line to `guard.log` and sends a notification
+once per new fingerprint. It never changes the configuration itself. The
+Status screen also marks the audio modules with a muted `[live guard]` badge
+while a guarded session is running.
+
+**Assumed limit:** a command typed by hand with `sudo` (or an external tool
+that calls `sudo` directly instead of `mq_sudo`) is outside the repository and
+cannot be intercepted without a kernel module or a system-wide hook. The guard
+covers this repo's installers, their privileged steps, and the common cutting
+commands that go through `mq_sudo`.
+
 ## The package fence
 
 `FENCE_PACKAGES=yes` creates `/var/lib/pacman/db.lck` for the session, so **every** package
@@ -187,7 +252,9 @@ Two properties matter, and both are tested:
 |---|---|
 | `~/.local/bin/live-mode` | the front end: reads settings, prints the prompt, calls the root helper |
 | `~/.local/bin/live-mode-root` | the privileged part: applies and restores, the only part that needs root |
-| `~/.local/bin/live-mode-watch` | watches the temperature against `THERMAL_LIMIT_C` |
+| `~/.local/bin/live-mode-watch` | watches the temperature against `THERMAL_LIMIT_C` and fingerprints the audio config |
+| `~/.local/lib/mosquitomarchy/live-mode-guard.bash` | the audio-cut guard shared with `mq_sudo` and the audio installers |
+| `~/.local/state/live-mode/guard.log` | refusals and audio-config changes detected during a session |
 | `~/.config/live-mode/settings` | the settings above |
 | `~/.local/state/live-mode/` | flags and the pre-session snapshot the restore reads |
 | `~/.local/state/live-mode/theme/` | the installed Live theme (branded wallpaper) |

@@ -24,8 +24,8 @@ BACKEND_BIN="$BIN_DIR/mosquitomarchy-pipewire-settings"
 
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 MENU_FILE="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
-BLOCK_START="// >>> Omarchy_Custom_Scripts - pipewire-settings (managed by setup-pipewire-settings.sh)"
-BLOCK_END="// <<< Omarchy_Custom_Scripts - pipewire-settings (managed by setup-pipewire-settings.sh)"
+BLOCK_START="// >>> mosquitOmarchy - pipewire-settings (managed by setup-pipewire-settings.sh)"
+BLOCK_END="// <<< mosquitOmarchy - pipewire-settings (managed by setup-pipewire-settings.sh)"
 
 G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; B='\033[1;34m'; N='\033[0m'
 msg(){ printf "${B}==>${N} %s\n" "$*"; }

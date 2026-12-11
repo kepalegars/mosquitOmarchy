@@ -36,9 +36,12 @@ LIVE_THEME_LINK="$REAL_HOME/.config/omarchy/themes/live"
 LIVE_BG_SRC="$SCRIPT_DIR/assets/live-bg.png"
 LIVE_BG_DST="$LIVE_THEME_DIR/backgrounds/black.png"
 
-MENU_START="// >>> Omarchy_Custom_Scripts - live-mode (managed by setup-live-mode.sh)"
-MENU_END="// <<< Omarchy_Custom_Scripts - live-mode (managed by setup-live-mode.sh)"
+MENU_START="// >>> mosquitOmarchy - live-mode (managed by setup-live-mode.sh)"
+MENU_END="// <<< mosquitOmarchy - live-mode (managed by setup-live-mode.sh)"
 SUDOERS_FILE="/etc/sudoers.d/live-mode"
+GUARD_SRC="$SCRIPT_DIR/live-mode-guard.bash"
+GUARD_LIB_DIR="$REAL_HOME/.local/lib/mosquitomarchy"
+GUARD_DST="$GUARD_LIB_DIR/live-mode-guard.bash"
 
 REMOVE=false
 YES=0
@@ -86,6 +89,22 @@ install_binaries() {
     chmod 755 "$BIN_DIR/mosquito-live-mode-tui"
     ok "Manage TUI built and installed: $BIN_DIR/mosquito-live-mode-tui"
   fi
+}
+
+# The guard library is shared with the other audio modules (Mixbay, Douze,
+# Move, Bluetooth) through mq_sudo. Install it where they look for it, next to
+# the binaries, so an installed checkout keeps working even if the repo moves.
+install_guard_lib() {
+  [[ -f $GUARD_SRC ]] || { warn "Guard library missing: $GUARD_SRC"; return 1; }
+  mkdir -p "$GUARD_LIB_DIR"
+  install -m 644 "$GUARD_SRC" "$GUARD_DST"
+  ok "Audio-cut guard installed: $GUARD_DST"
+}
+
+remove_guard_lib() {
+  rm -f "$GUARD_DST"
+  rmdir "$GUARD_LIB_DIR" 2>/dev/null || true
+  ok "Audio-cut guard library removed"
 }
 
 # ---------------------------------------------------------------------------
@@ -599,6 +618,12 @@ status() {
   else
     echo "  ✗ not installed (sudo bash $0 to install)"
   fi
+  echo "── Audio-cut guard ───────────────────────────────────────"
+  if [[ -f $GUARD_DST ]]; then
+    echo "  ✓ $GUARD_DST"
+  else
+    echo "  ✗ not installed — re-run the setup"
+  fi
   echo "── Plugin (mosquito.livemode) ────────────────────────────"
   if [[ -d $PLUG_INST ]]; then
     echo "  ✓ $PLUG_INST"
@@ -654,6 +679,7 @@ if [[ $REMOVE == true ]]; then
   remove_menu || true
   remove_plugin || true
   remove_live_theme_link || true
+  remove_guard_lib || true
   ok "Live mode removed (the ~/.local/bin binaries were left in place)."
   exit 0
 fi
@@ -665,6 +691,7 @@ fi
 
 if [[ $YES -eq 1 ]]; then
   install_binaries
+  install_guard_lib || true
   install_live_theme
   install_routing_tool || true
   install_sudoers || true
@@ -690,6 +717,7 @@ select opt in "Install live mode" "Uninstall live mode" "Status" "Quit"; do
   case "$opt" in
     "Install live mode")
       install_binaries || true
+      install_guard_lib || true
       install_live_theme || true
       install_routing_tool || true
       install_sudoers || true
@@ -706,6 +734,7 @@ select opt in "Install live mode" "Uninstall live mode" "Status" "Quit"; do
       remove_menu || true
       remove_plugin || true
       remove_live_theme_link || true
+      remove_guard_lib || true
       remove_hypr_rule || true
       refresh_hypr
       echo

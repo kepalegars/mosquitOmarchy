@@ -34,6 +34,14 @@ if [[ ! -d $ROOT_DIR ]]; then
 fi
 STATE="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/onboarding.json"
 
+# live-mode guard: a one-time setup writes udev rules and PipeWire config.
+_lm_guard="${LIVE_MODE_GUARD_LIB:-$HOME/.local/lib/mosquitomarchy/live-mode-guard.bash}"
+[[ -r $_lm_guard ]] || _lm_guard="$ROOT_DIR/../live-mode/live-mode-guard.bash"
+[[ -r $_lm_guard ]] && source "$_lm_guard"
+if ! declare -F lm_guard_check >/dev/null 2>&1; then
+  lm_guard_check() { return 0; }
+fi
+
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf ' \033[1;32m✓\033[0m %s\n' "$*"; }
 warn() { printf ' \033[1;33m!\033[0m %s\n' "$*" >&2; }
@@ -254,10 +262,12 @@ case $MODE in
     ;;
   apply)
     [[ -n $missing ]] || { ok "Nothing to install for $DEV"; exit 0; }
+    if ! lm_guard_check "the $DEV setup"; then exit 1; fi
     apply "$DEV" && { record "$DEV"; ok "$DEV setup recorded"; }
     ;;
   prompt)
     [[ -n $missing ]] || exit 1
+    if ! lm_guard_check "the $DEV setup"; then exit 1; fi
     info "$DEV is connected and needs a one-time setup:"
     printf '%s\n' "$missing" | sed 's/^/    - /'
     echo "    The prompt comes back on every launch until this is accepted."

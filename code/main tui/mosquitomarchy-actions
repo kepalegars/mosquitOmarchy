@@ -2995,6 +2995,7 @@ cmd_update_modules(){
 # Uninstall modules one by one (never the gum chooser). Catalog keys from the
 # uninstall tree (APP/TUI/WEB …) are routed to the apps module's uninstaller.
 cmd_uninstall(){
+  migrate_legacy_config_markers
   local -a modules=() catalog=() patches=() fixids=() tweakids=() menuops=() prestock=()
   local -a themekeys=() stockthemes=()
   local id
