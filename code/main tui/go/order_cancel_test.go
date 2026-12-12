@@ -7,9 +7,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestTreeItemsStayAlphabetical pins the display-layer guarantee: even when
-// the backend appends rows after its sorted list (Backup content does this for
-// modules the current tree skipped, flea included), every folder reads A→Z.
 func TestTreeItemsStayAlphabetical(t *testing.T) {
 	folders := []FolderRec{{Folder: "apps", Label: "Apps"}, {Folder: "plugins", Label: "Plugins"}}
 	items := []SetupItemRec{
@@ -52,9 +49,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// TestCancelRunAsksFirst pins the accident guard: Esc (and Ctrl+C) during a
-// run opens "Are you sure?" instead of killing it, and answering No returns to
-// the running screen with the run untouched.
 func TestCancelRunAsksFirst(t *testing.T) {
 	for _, key := range []tea.KeyMsg{
 		{Type: tea.KeyEsc},

@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// RedactedKeys are the per-machine identifiers that must never reach the
-// public repo. The reverse harness records them in capture metadata.
 var RedactedKeys = map[string]bool{
 	"bus": true, "dev": true, "devnum": true, "busnum": true,
 	"serial": true, "serial_number": true, "serialnumber": true,
@@ -23,8 +21,6 @@ var RedactedKeys = map[string]bool{
 }
 
 // Export writes the effective card(s) — upstream + user override — as a clean
-// tree ready for a pull request. Capsules: cards/<id>/card.json, distilled
-// captures, index.json, README.md and PR.md. It never copies executable files.
 func Export(ids []string, dest string) (string, error) {
 	if dest == "" {
 		home, _ := os.UserHomeDir()
@@ -88,7 +84,6 @@ func Export(ids []string, dest string) (string, error) {
 
 func exportCaptures(id, outCardDir string, captures []Capture) error {
 	for _, cap := range captures {
-		// Only distilled JSONL leaves the machine; anything else is ignored.
 		if !strings.HasPrefix(cap.File, "captures/") || !strings.HasSuffix(cap.File, ".jsonl") {
 			continue
 		}

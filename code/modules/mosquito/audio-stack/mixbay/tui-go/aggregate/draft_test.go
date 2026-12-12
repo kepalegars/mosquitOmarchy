@@ -18,7 +18,6 @@ func TestDraftRoundTripAndClear(t *testing.T) {
 	if !got.Picked["evo8_main_output#FL"] || !got.Open["evo8"] || !got.Linked["evo8:1"] {
 		t.Fatalf("draft lost state: %+v", got)
 	}
-	// draft.json is state, not a recipe: List must not parse it.
 	if _, err := List(); err != ErrNoPresets {
 		t.Fatalf("draft leaked into the recipe list: %v", err)
 	}

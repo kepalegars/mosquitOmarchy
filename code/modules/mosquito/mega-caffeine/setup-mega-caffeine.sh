@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Mega caffeine (coffee mode)
-# =============================================================================
-# Coffee mode only: close the laptop, let everything run — red tint, sleep
-# blocked while the lid is closed, natural-language durations.
-#
-# It deploys mega-caffeine and its "Trigger > Toggle > Mega caffeine" menu
-# entry. Mega caffeine is independent of battery-management.
-#
-# Usage:
-#   ./setup-mega-caffeine.sh            # install (idempotent)
-#   ./setup-mega-caffeine.sh --remove   # stop coffee mode + remove menu entry
-#   ./setup-mega-caffeine.sh --status   # 0 when binary + menu entry are there
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/mega-caffeine-indicator.bash"
 set -euo pipefail
@@ -24,7 +10,6 @@ ok()   { echo -e "\033[1;32m  ✓\033[0m $*"; }
 warn() { echo -e "\033[1;33m  !\033[0m $*"; }
 err()  { echo -e "\033[1;31m  ✗\033[0m $*" >&2; }
 
-# Resolve the REAL invoking user's home even when run via sudo/pkexec.
 if [[ $EUID -eq 0 ]]; then
   REAL_USER="${SUDO_USER:-}"
   if [[ -z $REAL_USER && -n ${PKEXEC_UID:-} ]]; then
@@ -45,7 +30,6 @@ STATE_DIR="$REAL_HOME/.local/state/caffeine"
 
 MENU_START="// >>> mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
 MENU_END="// <<< mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
-# Markers written by the old combined battery installer.
 MENU_LEGACY_START="// >>> Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"
 MENU_LEGACY_END="// <<< Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"
 MENU_LEGACY2_START="// >>> Omarchy_Custom_Scripts - managed by battery-management.sh (mega-caffeine)"
@@ -99,15 +83,10 @@ if [[ $REMOVE == true ]]; then
   else
     ok "No Mega caffeine menu entry, nothing to remove."
   fi
-  # The indicator belongs to this module: live mode reads its state files but
-  # never installs it, so uninstalling Mega caffeine restores native StayAwake.
   remove_mega_caffeine_indicator "$REAL_HOME"
   exit 0
 fi
 
-# -----------------------------------------------------------------------------
-# Deploy the binary.
-# -----------------------------------------------------------------------------
 mkdir -p "$BIN_DIR"
 if [[ -f "$BIN_DIR/mega-caffeine" ]] && cmp -s "$SCRIPT_DIR/mega-caffeine" "$BIN_DIR/mega-caffeine" 2>/dev/null; then
   ok "mega-caffeine already in place and up to date ($BIN_DIR/mega-caffeine)"
@@ -118,9 +97,6 @@ else
   ok "mega-caffeine deployed ($BIN_DIR/mega-caffeine)"
 fi
 
-# -----------------------------------------------------------------------------
-# 3. Menu entry (Trigger > Toggle > Mega caffeine).
-# -----------------------------------------------------------------------------
 FIX_JSONC=$(cat << 'PYEOF'
 import json, re, sys, io
 path = sys.argv[1]
@@ -224,8 +200,6 @@ install_mc_menu() {
 migrate_mc_markers
 install_mc_menu
 
-# The bar's stay-awake icon turns red while coffee mode runs. It stays inside
-# omarchy.indicators; live mode does not install it, it just reads the flag.
 ensure_mega_caffeine_indicator "$REAL_HOME" "$SCRIPT_DIR/omarchy-plugins/mosquito.mega-caffeine" \
   || warn "Could not install the Mega Caffeine indicator — the coffee icon will not appear."
 

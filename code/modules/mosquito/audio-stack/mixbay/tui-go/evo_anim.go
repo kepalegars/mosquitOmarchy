@@ -8,10 +8,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/drivers"
 )
 
-// Received hardware values are smoothed over evoAnimDur so a 500 ms poll does
-// not make the on-screen slider jump. Local writes are followed by a
-// non-quiet refresh, which clears the animation: the value the user just set
-// appears immediately.
 const evoAnimDur = 220 * time.Millisecond
 
 type evoAnim struct {
@@ -25,9 +21,6 @@ func evoAnimTick(gen int) tea.Cmd {
 	return tea.Tick(30*time.Millisecond, func(time.Time) tea.Msg { return evoAnimTickMsg{gen: gen} })
 }
 
-// startEvoRamps compares the previous and current hardware status and starts
-// one ramp per changed gain/volume/monitor value. It returns true when a tick
-// chain is needed.
 func (m *model) startEvoRamps(old, cur drivers.Status) bool {
 	if m.evo.spec.ID == "" || old.Spec.ID != cur.Spec.ID || !cur.Online {
 		return false
@@ -68,8 +61,6 @@ func (u *evoUI) clearAnims() {
 	}
 }
 
-// tickAnims advances every ramp. It returns true while at least one is still
-// moving, so the caller can schedule the next frame.
 func (u *evoUI) tickAnims(now time.Time) bool {
 	active := false
 	for key, a := range u.anims {
@@ -81,7 +72,6 @@ func (u *evoUI) tickAnims(now time.Time) bool {
 		if f < 0 {
 			f = 0
 		}
-		// Ease-out: fast first half, gentle landing.
 		ease := 1 - math.Pow(1-f, 3)
 		a.cur = a.from + (a.to-a.from)*ease
 		u.anims[key] = a

@@ -6,10 +6,6 @@ import (
 	"strings"
 )
 
-// liveGuardActive reports whether a live session is running with the audio-cut
-// guard enabled. The files are written by the live-mode module (settings by
-// the Live Manager), so the Status screen can draw the badge without a
-// backend round-trip.
 func liveGuardActive() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -33,9 +29,6 @@ func liveGuardActive() bool {
 	return true
 }
 
-// liveGuardModules are the modules whose mutating actions the guard can refuse
-// while a session is active. The badge is informational: the refusal itself
-// lives in live-mode-guard.bash and mq_sudo.
 var liveGuardModules = map[string]bool{
 	"audio":                true,
 	"live-mode":            true,

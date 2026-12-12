@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mixbay-startup — login autostart and scratchpad launch for Mixbay
-# =============================================================================
-# Two independent preferences in ~/.config/mosquitomixbay/ui.json:
-#   launch_at_startup   (default true)  → add/remove the Hyprland autostart line
-#   launch_in_scratchpad(default true)  → park the TUI in special:scratchpad
-#
-# Usage:
-#   mixbay-startup --apply   # sync the autostart line with ui.json
-#   mixbay-startup --run     # launched by Hyprland at login
-#   mixbay-startup --open    # launched by the Omarchy menu (reveals the window)
-#   mixbay-startup --place   # park/unpark the running TUI from ui.json
-#   mixbay-startup --install-card ID  # notification click: open + queue a profile
-#   mixbay-startup --open-card ID     # notification click: open + show that card
-#   mixbay-startup --use-card ID      # notification button: make it default + open its UI
-#   mixbay-startup --select-card ID   # notification button: make it default only
-#   mixbay-startup --levels-guard-repair  # notification button: re-install the guard
-#   mixbay-startup --levels-guard-stop    # notification button: never ask again
-#   mixbay-startup --external CMD  # launch an external GUI and place the windows
-# =============================================================================
 set -euo pipefail
 
 HOME_DIR="${HOME}"
@@ -69,9 +49,6 @@ apply(){
   fi
 }
 
-# Window classes: the TUI and its scratchpad variant. Both are Mixbay windows;
-# matching the prefix means a window launched with the other app-id still gets
-# parked (turning "launch in scratchpad" on must move the window already open).
 window_addrs(){
   command -v hyprctl >/dev/null 2>&1 || return 0
   hyprctl clients -j 2>/dev/null | jq -r '
@@ -79,8 +56,6 @@ window_addrs(){
     | .address' 2>/dev/null || true
 }
 
-# hypr_move <address> <workspace> — silent: parking Mixbay must not steal the
-# focus from the window the user just opened.
 hypr_move(){
   local addr="$1" ws="$2"
   hyprctl dispatch "movetoworkspacesilent $ws,address:$addr" >/dev/null 2>&1 \
@@ -120,11 +95,6 @@ spawn(){
   else
     printf -v cmd '%q -e %q' "$term" "$HOME_DIR/.local/bin/mosquito-mixbay"
   fi
-  # With launch_in_scratchpad the window is BORN in the scratchpad through an
-  # exec rule; it used to appear on the current workspace and get moved by
-  # place() afterwards. place() stays as the fallback for a Hyprland that
-  # refuses the rule. Classic `exec [workspace …]` is a Lua syntax error on
-  # Hyprland 0.56.
   if [[ $scratch == true ]] && command -v hyprctl >/dev/null 2>&1 \
      && hyprctl dispatch "hl.dsp.exec_cmd(\"[workspace special:scratchpad silent] $cmd\")" >/dev/null 2>&1; then
     :
@@ -133,8 +103,6 @@ spawn(){
   else
     "$term" -e "$HOME_DIR/.local/bin/mosquito-mixbay" >/dev/null 2>&1 &
   fi
-  # Wait for Hyprland to map the window: at login hyprctl can lag the exec by
-  # several seconds on a cold session.
   local i
   for i in $(seq 1 60); do
     sleep 0.25
@@ -143,9 +111,6 @@ spawn(){
   place
 }
 
-# wait_hyprland — at login hyprctl can lag the compositor by a few seconds.
-# The Hyprland autostart hook and the systemd unit both call --run, so the
-# readiness wait belongs here, not in either caller.
 wait_hyprland(){
   command -v hyprctl >/dev/null 2>&1 || return 0
   local i
@@ -157,25 +122,16 @@ wait_hyprland(){
 
 run(){
   [[ "$(pref launch_at_startup true)" == true ]] || exit 0
-  # Serialize the Hyprland hook and the systemd unit: whichever gets there
-  # first spawns, the other just parks the window that now exists.
   local lock="${XDG_RUNTIME_DIR:-/tmp}/mixbay-startup.lock"
   exec 9>"$lock" || exit 0
   flock -n 9 || exit 0
   wait_hyprland
-  # Already open (toggled settings, or autostart raced a manual launch): park
-  # or unpark the live window instead of spawning a duplicate.
   if [[ -n "$(window_addrs)" ]]; then place; exit 0; fi
   spawn
 }
 
-# open: what the Omarchy menu calls. Unlike --run it ignores the autostart
-# preference, respects launch_in_scratchpad, and reveals the window.
 open_mixbay(){
   if [[ -n "$(window_addrs)" ]]; then place; else spawn; fi
-  # Let the async move land before asking which special workspace is shown;
-  # otherwise the freshly moved window is still hidden and the toggle below
-  # can flip an already-open scratchpad shut.
   sleep 0.4
   local addr scratch special
   addr="$(window_addrs | head -1)"
@@ -190,12 +146,6 @@ open_mixbay(){
   hyprctl dispatch focuswindow "address:$addr" >/dev/null 2>&1 || true
 }
 
-# --- external GUIs (oscmix GTK/Qt, web app) ----------------------------------
-# With handle_external_windows on (default), Mixbay decides where the mixer
-# goes: if the TUI is in the scratchpad, the new window takes the lowest empty
-# workspace and keeps the focus; otherwise it tiles normally and Mixbay parks
-# itself in the scratchpad, without stealing the focus, with a notification
-# saying which shortcut brings it back.
 
 all_addrs(){
   command -v hyprctl >/dev/null 2>&1 || return 0
@@ -209,11 +159,6 @@ on_scratchpad(){
     >/dev/null 2>&1
 }
 
-# empty_workspace — lowest workspace with no window on the focused monitor.
-# Omarchy gives each monitor its own block of ten (the laptop keeps 1-10, the
-# second screen gets 31-40 here), so the lowest empty global id can be on
-# another screen: the mixer used to land on eDP's workspace 3 instead of the
-# secondary's 33.
 empty_workspace(){
   local occupied n conn block base
   occupied="$(hyprctl clients -j 2>/dev/null | jq -r '.[].workspace.id' 2>/dev/null || true)"
@@ -228,16 +173,12 @@ empty_workspace(){
       grep -qx -- "$n" <<<"$occupied" || { printf '%s\n' "$n"; return 0; }
     done
   fi
-  # No block known (plain Hyprland, or Omarchy has not written the state file
-  # yet): the global lowest empty workspace is all there is to go on.
   for n in $(seq 1 50); do
     grep -qx -- "$n" <<<"$occupied" || { printf '%s\n' "$n"; return 0; }
   done
   printf '1\n'
 }
 
-# new_window <addresses-before> — the first address that was not there before,
-# polled for 10s so a slow GTK/Chromium start still counts.
 new_window(){  local before="$1" i a
   for i in $(seq 1 40); do
     sleep 0.25
@@ -276,9 +217,6 @@ external(){
     hyprctl dispatch focuswindow "address:$new" >/dev/null 2>&1 || true
     exit 0
   fi
-  # Mixbay is not in the scratchpad: park it BEFORE the GUI exists, silently.
-  # Its window then opens and tiles on the active workspace with the focus,
-  # instead of losing it to a Mixbay moved afterwards.
   hypr_move "$addr" "special:scratchpad"
   command -v notify-send >/dev/null 2>&1 \
     && notify-send "Mixbay" "TUI moved to scratchpad — SUPER + S to bring it back" \
@@ -286,8 +224,6 @@ external(){
   launch_external "$cmd" "$@"
 }
 
-# request_card <file> <id> — queue one notification-click request, reveal (or
-# spawn) Mixbay, then wake a running TUI so it acts without a restart.
 request_card(){
   local file="$1" id="${2:-}" pidfile pid
   [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { printf 'invalid card id: %s\n' "$id" >&2; exit 2; }
@@ -300,21 +236,14 @@ request_card(){
   [[ -n $pid ]] && kill -USR1 "$pid" 2>/dev/null || true
 }
 
-# install_card <id> — the card watcher's notification click: remember the
-# profile, reveal (or spawn) Mixbay, then wake the running TUI so it runs the
-# same import + integration path as the profiles screen.
 install_card(){
   request_card pending-install.json "${1:-}" --install-card
 }
 
-# open_card <id> — an already-installed card's notification click: reveal
-# Mixbay and land on that card's page.
 open_card(){
   request_card pending-open.json "${1:-}" --open-card
 }
 
-# ui_launcher <opener-id> — the build owns this closed set; a profile only
-# names which ones it offers (ui.openers), never a command.
 ui_launcher(){
   case "$1" in
     web) printf '%s\n' mixbay-oscmix-web ;;
@@ -323,9 +252,6 @@ ui_launcher(){
   esac
 }
 
-# default_ui <id> — the UI chosen for this card in Mixbay's Controls page.
-# Without a choice, the profile's first opener wins (the build's oscmix cards
-# fall back to the web UI), exactly like the selector shows it.
 default_ui(){
   local id="$1" sel="" card
   if [[ -f $UI ]] && command -v jq >/dev/null 2>&1; then
@@ -343,9 +269,6 @@ default_ui(){
   printf '%s\n' "$sel"
 }
 
-# select_card <id> — make it the default audio interface, without opening
-# anything. The Move has no UI of its own: its helper selects the interface and
-# pins the rate.
 select_card(){
   local id="${1:-}"
   [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { printf 'usage: %s --select-card ID\n' "$0" >&2; exit 2; }
@@ -356,9 +279,6 @@ select_card(){
   fi
 }
 
-# use_card <id> — a known card's "Open UI & Use it": make it the default audio
-# interface, then open the UI chosen in its Controls page; without a choice,
-# reveal its card page.
 use_card(){
   local id="${1:-}" launcher=""
   select_card "$id"
@@ -370,17 +290,11 @@ use_card(){
   open_card "$id"
 }
 
-# --- Levels Guard notice buttons -------------------------------------------
-# stop asking: the sentinel the card watcher checks. A state file, not a
-# ui.json key: the TUI rewrites ui.json from its struct and would drop it.
 levels_guard_stop(){
   mkdir -p "$CONF/mosquitomixbay"
   : > "$CONF/mosquitomixbay/levels-guard-off"
 }
 
-# repair: run the owning module from the checkout mosquitomarchy-actions points
-# at. The health `heal` path is the fallback when only the deployed copy exists
-# (it re-applies the module too, and the module needs no root).
 levels_guard_repair(){
   local actions="$HOME_DIR/.local/bin/mosquitomarchy-actions" root="" script=""
   [[ -e $actions ]] && root="$(cd "$(dirname "$(readlink -f "$actions")")/../.." 2>/dev/null && pwd)" || true

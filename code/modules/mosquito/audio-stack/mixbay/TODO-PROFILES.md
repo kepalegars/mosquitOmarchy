@@ -21,7 +21,7 @@ now renders the grid (SSL 12); an `auto` card with no controls and no mixer
 stays on its openers (RME). Shipped EVO 4/8, UGM192 and Move frames were
 diffed byte-for-byte against the previous build and are unchanged.
 
-## 2. Generic USB/HID interpreter + `mixbay-reverse propose`
+## 2. Generic USB/HID interpreter + `mixbay-reverse propose` (open)
 
 ALSA level 1 already works for imported cards (`card_match`, volumes/mutes).
 Still missing:
@@ -44,15 +44,33 @@ renderer work that makes a declared composition reachable is §1, now done.
 `single-pair` declares `controlsSingle` and gets the meters only when its
 card adds `levelsColumns`.
 
-## 5. Captures in the client (not needed yet)
+## 5. Captures in the client (open, not needed yet)
 
 Import downloads only `card.json`; captures remain in the repo. If a Mixbay
 screen ever displays capture-derived data, add opt-in per-capture download with
 the same sha256 + validation path.
 
-## 6. Integration supply chain
+## 6. Integration supply chain (done)
 
-Integrations are downloaded from the profiles repo and verified per file. A
-future hardening step: sign `index.json` (or fetch integrations from a release
-asset pinned by a signed tag) so a compromised raw host cannot swap both the
-card and its installer.
+Done: `index.json.sig` (Ed25519) is verified before any card or integration is
+trusted, and the client refuses an unsigned index (loopback mirrors excepted).
+A replay of an older signed index is refused through the stored revision.
+Integration files are re-hashed when reused, so a local edit is caught.
+`mosquito-mixbay-actions profiles-trust` prints the baked-in keys. See
+`docs/SECURITY.md`.
+
+Remaining, tracked as §7: a compromised **binary** is only detectable, not
+prevented from inside itself.
+
+## 7. Binary provenance (open)
+
+Reproducible flags (`-trimpath -buildvcs=false`) and the deployed sha256 are in
+place, and `docs/SECURITY.md` documents the rebuild-and-compare check. Still
+missing:
+
+- sign release binaries and verify that signature in the update path before
+  replacing the deployed binary;
+- move the integration fetch + install path into a small standalone helper, so
+  `audio-foundation.sh` and `setup-mosquitomixbay.sh` never depend on the full
+  TUI to decide what runs under sudo.
+

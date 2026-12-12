@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for the post-update plugin-clone hook: only an untouched clone
-# whose upstream moved may be rebuilt automatically; every other state is
-# reported and left alone; the hook always exits 0 so an update is never
-# blocked.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +22,6 @@ calls="$tmp/calls"
 notes="$tmp/notes"
 : >"$states"; : >"$calls"; : >"$notes"
 
-# Fake actions: serve the states for this case, record any rebuild request.
 cat >"$repo/code/main tui/mosquitomarchy-actions" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
@@ -37,7 +32,6 @@ esac
 EOF
 chmod +x "$repo/code/main tui/mosquitomarchy-actions"
 
-# Keep the test silent: shadow both notifiers with recorders.
 for n in notify-send omarchy-notification-send; do
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$notes" >"$tmp/bin/$n"
   chmod +x "$tmp/bin/$n"
@@ -73,7 +67,6 @@ printf 'battery\tmissing\n' >"$states"
 run ""
 check "missing clone is never rebuilt" 1 "$(wc -l <"$notes")"
 
-# No checkout: hook must do nothing and still exit 0.
 : >"$calls"
 rc=0
 XDG_STATE_HOME="$tmp/state" OMARCHY_SCRIPTS_REPO="$tmp/nope" \

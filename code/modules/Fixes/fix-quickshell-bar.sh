@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# fix-quickshell-bar.sh — restore the Omarchy (Quickshell) bar from a backup.
-#
-# shell.json is the bar: which widget sits in which zone and every widget's
-# settings. A half-written file, or a layout naming a widget this machine does
-# not have, empties the bar or takes the whole shell down (no bar, no tray,
-# black wallpaper). This puts a known-good layout back.
-#
-# Sources, newest first: the local ~/.config/omarchy/shell.json.* backups, then
-# the mosquitomarchy-backup-*.tar.gz[.gpg] archives in the repo's
-# mosquitomarchy-backups/ (or $OMARCHY_BACKUP_DIR), read from the
-# config-backup.tar.gz they carry. The first one that parses and has a bar
-# wins. Widgets this machine does not have are dropped before the file lands,
-# so a layout from another machine cannot re-break the shell. The current file
-# is kept as shell.json.broken.<ts>, and the shell is restarted.
-#
-# A running shell with a readable shell.json counts as healthy: nothing is
-# overwritten unless --force is given. An encrypted archive needs
-# OMARCHY_BACKUP_PASSPHRASE or a terminal for the passphrase prompt.
-#
-# Usage:
-#   ./fix-quickshell-bar.sh                 # restore if the bar is broken
-#   ./fix-quickshell-bar.sh --force         # restore even if it looks healthy
-#   ./fix-quickshell-bar.sh <file>          # shell.json or a backup archive
-#   ./fix-quickshell-bar.sh -h              # this help
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,7 +23,6 @@ err()  { echo -e "\033[1;31m  ✗\033[0m $*" >&2; }
 
 command -v jq >/dev/null 2>&1 || { err "jq is required (pacman -S jq)."; exit 1; }
 
-# A usable config: a real bar with at least one widget in one of its zones.
 LAYOUT_OK='(.bar | type) == "object" and ((.bar.layout | type) == "object") and ([.bar.layout[]?[]?] | length > 0)'
 
 bar_healthy() {
@@ -57,8 +32,6 @@ bar_healthy() {
   omarchy-shell shell ping >/dev/null 2>&1 || omarchy shell shell ping >/dev/null 2>&1
 }
 
-# The plugin ids this machine can load: Omarchy's own plugins/widgets plus the
-# user's installed plugins. Same list restore_shell_json uses.
 known_plugin_ids() {
   local -a ids=()
   local f id
@@ -77,8 +50,6 @@ known_plugin_ids() {
   printf '%s\n' "${ids[@]}" | jq -R . | jq -s 'unique' 2>/dev/null
 }
 
-# Extract .config/omarchy/shell.json from a mosquitomarchy backup archive
-# (through its config-backup.tar.gz) into <dest>.
 extract_shell_json() { # <archive> <dest>
   local arc="$1" dest="$2" tmp member cb src pass
   tmp="$(mktemp -d)"
@@ -160,8 +131,6 @@ if [[ -z $chosen ]]; then
   exit 1
 fi
 
-# Drop widgets this machine cannot load, exactly like the backup restore does:
-# a dead plugin id in the layout kills the bar (or the whole shell).
 known="$(known_plugin_ids || true)"
 if [[ -n $known ]]; then
   if jq --argjson known "$known" '

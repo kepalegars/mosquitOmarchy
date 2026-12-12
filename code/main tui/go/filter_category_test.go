@@ -2,9 +2,6 @@ package main
 
 import "testing"
 
-// TestFilterCategoryNameListsItsOptions: typing a category name shows every
-// option of that category, not just the rows carrying the word in their own
-// label.
 func TestFilterCategoryNameListsItsOptions(t *testing.T) {
 	m := flatSetup()
 	m.filterText = "mosquito"
@@ -17,7 +14,6 @@ func TestFilterCategoryNameListsItsOptions(t *testing.T) {
 			t.Fatalf("row %q missing when filtering by its category", v)
 		}
 	}
-	// And a leaf query still matches leaves only.
 	m.filterText = "reaper"
 	m.setupPicker = m.rebuildSetup()
 	if indexOfValue(m.setupPicker, setupValue("apps", "reaper")) < 0 {

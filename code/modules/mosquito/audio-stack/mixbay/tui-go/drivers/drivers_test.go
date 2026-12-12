@@ -48,8 +48,6 @@ func TestEvo8MuteTargets(t *testing.T) {
 	}
 }
 
-// The EVO 8 firmware rejects the documented EU58 CS=2 output mute, so only the
-// EVO 4 (EU59) may claim a native output mute; the EVO 8 emulates it via FU10.
 func TestEvoOutputMuteCapability(t *testing.T) {
 	d8 := newEvo(EVO8Spec)
 	if d8.supportsNativeOutputMute() {
@@ -73,7 +71,6 @@ func TestEvoOutputMuteCapability(t *testing.T) {
 	}
 }
 
-// The emulated-mute level memory must round-trip through disk.
 func TestEvoOutputMuteMemory(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	d := newEvo(EVO8Spec)
@@ -87,9 +84,6 @@ func TestEvoOutputMuteMemory(t *testing.T) {
 }
 
 func TestDemoStatus(t *testing.T) {
-	// No hardware on CI: every driver must serve a demo status, never fail.
-	// A fresh HOME makes the list the seeded cards, not whatever the user has
-	// installed: Registry() and Open() must then agree on every id.
 	t.Setenv("HOME", t.TempDir())
 	for _, spec := range Registry() {
 		drv, err := Open(spec.ID)
@@ -97,7 +91,7 @@ func TestDemoStatus(t *testing.T) {
 			t.Fatalf("open %s: %v", spec.ID, err)
 		}
 		t.Setenv("HOME", t.TempDir())
-		drv2, _ := Open(spec.ID) // fresh driver, fresh HOME
+		drv2, _ := Open(spec.ID)
 		_ = drv
 		st, err := drv2.Status()
 		if err != nil {
@@ -114,7 +108,6 @@ func TestDemoStatus(t *testing.T) {
 		if len(st.Outputs) != spec.NumOutPairs {
 			t.Errorf("%s: %d outputs, want %d", spec.ID, len(st.Outputs), spec.NumOutPairs)
 		}
-		// Demo writes persist.
 		if err := drv2.SetVolume(0, -10); err != nil {
 			t.Errorf("%s demo set volume: %v", spec.ID, err)
 		}
@@ -126,8 +119,6 @@ func TestDemoStatus(t *testing.T) {
 }
 
 func TestEvo8SpecMatchesHardware(t *testing.T) {
-	// The card/app displays 0…58 dB; FU11/ALSA carry the same gain as
-	// -8…50 dB, hence the 8 dB display offset.
 	if EVO8Spec.NumInputs != 4 || EVO8Spec.NumOutPairs != 2 {
 		t.Errorf("evo8 io: %+v", EVO8Spec)
 	}
@@ -180,8 +171,6 @@ func TestParseAmixerLevel(t *testing.T) {
 	}
 }
 
-// The UGM192 control is 0..64 = -64..0 dB: -23 dB must map to 64%, not the
-// old -96 dB scale (which sent ~76% and left the output ~8 dB too loud).
 func TestUGM192VolumeScale(t *testing.T) {
 	if UGM192Spec.VolMin != -64 || UGM192Spec.VolMax != 0 {
 		t.Fatalf("UGM192 range = %v..%v, want -64..0", UGM192Spec.VolMin, UGM192Spec.VolMax)
@@ -217,7 +206,6 @@ func TestAlsaCapsRefuseUnsupported(t *testing.T) {
 
 func TestEvoLoadRestoresEveryMixerRoute(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	// Force demo mode even where a real /dev/evo* node exists.
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
 	d, _ := Open(DevEVO8)
 	if err := d.SetMixerInput(1, -6, -20, 0); err != nil {
@@ -229,8 +217,6 @@ func TestEvoLoadRestoresEveryMixerRoute(t *testing.T) {
 	if err := d.Save(); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	// A fresh driver (as after a reboot): demo state is factory, but the
-	// shadow files Save() wrote are still on disk.
 	home, _ := os.UserHomeDir()
 	_ = os.Remove(filepath.Join(home, ".config", "mosquitomixbay", DevEVO8, "demo.json"))
 	d2, _ := Open(DevEVO8)
@@ -245,14 +231,11 @@ func TestEvoLoadRestoresEveryMixerRoute(t *testing.T) {
 	if c := st.Mixer["input1"]; c.VolumeDb != -6 || c.Pan != -20 {
 		t.Errorf("input1 not restored: %+v", c)
 	}
-	// The old Load silently dropped outputX_Y keys; both must come back.
 	if c := st.Mixer["output1_2"]; c.VolumeDb != -3 {
 		t.Errorf("output1_2 not restored: %+v", c)
 	}
 }
 
-// The built-in "default" preset must leave the outputs at the minimum so
-// loading it never blasts the monitors. Inputs stay at unity.
 func TestEvoDefaultPresetOutputsAtMin(t *testing.T) {
 	for _, id := range []string{EVO8Spec.ID, EVO4Spec.ID} {
 		t.Setenv("HOME", t.TempDir())
@@ -260,7 +243,6 @@ func TestEvoDefaultPresetOutputsAtMin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Never reset real hardware from a test.
 		pre, err := drv.Status()
 		if err != nil {
 			t.Fatal(err)
@@ -294,8 +276,6 @@ func TestEvoDefaultPresetOutputsAtMin(t *testing.T) {
 	}
 }
 
-// Read() is the explicit live seam: no interface means ErrOffline, while
-// Status() keeps the historical DEMO fallback for the CLI and demo mode.
 func TestEvoReadRequiresHardware(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -323,9 +303,6 @@ func TestEvoReadRequiresHardware(t *testing.T) {
 	}
 }
 
-// Every bus must default to silence except the factory PC 1|2 → OUT 1|2
-// route, which is open at 0 dB. Otherwise an untouched second bus renders
-// as 0 dB and a pan tweak opens crosspoints at unity.
 func TestEvoDefaultMixerCoversEveryBus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -351,9 +328,6 @@ func TestEvoDefaultMixerCoversEveryBus(t *testing.T) {
 	}
 }
 
-// A live-only driver must never touch the persistent demo state when the
-// interface disappears. This closes the sub-second window before the next
-// poll notices the unplug.
 func TestEvoLiveOnlyWritesRefuseOffline(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -403,9 +377,6 @@ func TestALSALiveOnlyWritesRefuseOffline(t *testing.T) {
 	}
 }
 
-// A stereo loopback source must keep its channels apart: pan_l = -100 and
-// pan_r = +100 send source L only to bus L and source R only to bus R. The
-// old code folded both into both sides (the "everything is mono" bug).
 func TestStereoSourceKeepsChannelsSeparate(t *testing.T) {
 	ll, lr, rl, rr := stereoSourceGains(0, -100, 100)
 	if ll != 0 || rr != 0 {
@@ -414,7 +385,6 @@ func TestStereoSourceKeepsChannelsSeparate(t *testing.T) {
 	if lr != mixDbMin || rl != mixDbMin {
 		t.Errorf("cross channels = %v/%v, want silence", lr, rl)
 	}
-	// Centred pans keep both source channels on both sides, each at -3 dB.
 	ll, lr, rl, rr = stereoSourceGains(0, 0, 0)
 	for _, db := range []float64{ll, lr, rl, rr} {
 		if math.Abs(db+3.0103) > 0.01 {
@@ -423,8 +393,6 @@ func TestStereoSourceKeepsChannelsSeparate(t *testing.T) {
 	}
 }
 
-// An old shadow without pan_l/pan_r must not collapse the stereo source to
-// mono: the factory spread is kept for the missing fields.
 func TestEvoShadowKeepsStereoPans(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -470,8 +438,6 @@ func TestEvoResetMixerBusDefaultsOnlyThatBus(t *testing.T) {
 	}
 }
 
-// Bus 0 keeps the factory playback route on reset; the Artist Mix bus stays
-// silent so a reset cannot leak PC 1|2 into OUT 3|4.
 func TestEvoResetMixerBus0KeepsFactoryRoute(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -491,8 +457,6 @@ func TestEvoResetMixerBus0KeepsFactoryRoute(t *testing.T) {
 	}
 }
 
-// Mono channel levels become a ganged FU10 base plus a ≤ 0 dB PipeWire trim,
-// so moving OUT 1 never moves OUT 2.
 func TestEvoOutputPairSplit(t *testing.T) {
 	base, trims := outputPairSplit(-6, -20)
 	if base != -6 {
@@ -507,8 +471,6 @@ func TestEvoOutputPairSplit(t *testing.T) {
 		t.Errorf("muted trims = %v, want [0 -128]", applied)
 	}
 
-	// The louder channel moving below the other swaps the base and keeps the
-	// quieter one at its level.
 	base, trims = outputPairSplit(-110, -107)
 	if base != -107 || trims[0] != -3 || trims[1] != 0 {
 		t.Errorf("swap = %v %v, want -107 [-3 0]", base, trims)
@@ -524,7 +486,6 @@ func TestDbToPactl(t *testing.T) {
 	}
 }
 
-// ResetControls must leave the loopback matrix exactly as it was.
 func TestEvoResetControlsLeavesMixer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -541,8 +502,6 @@ func TestEvoResetControlsLeavesMixer(t *testing.T) {
 	}
 }
 
-// The page reset zeroes the input gains, floors the output volumes and leaves
-// the outputs in stereo.
 func TestEvoResetControlsFloorsOutputs(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -573,8 +532,6 @@ func TestEvoResetControlsFloorsOutputs(t *testing.T) {
 	}
 }
 
-// PC/LOOP mixer sources (SetMixerOutput) top out at unity; only input sends
-// keep the +6 dB headroom.
 func TestEvoMixerOutputTopsAtUnity(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -593,10 +550,6 @@ func TestEvoMixerOutputTopsAtUnity(t *testing.T) {
 	}
 }
 
-// RME units put their serial in parentheses before " at " on the
-// /proc/asound/cards long name ("RME Fireface UCX II (24060185) at usb-…").
-// The probe must still find the card, and must not take a UFX III for the
-// UCX II (or any Fireface for the UCX II).
 func TestAlsaProbeMatchesSerializedRME(t *testing.T) {
 	write := func(body string) string {
 		p := filepath.Join(t.TempDir(), "cards")
@@ -632,9 +585,6 @@ func TestAlsaProbeMatchesSerializedRME(t *testing.T) {
 	}
 }
 
-// A snapshot with an unknown mixer source must be refused before anything is
-// written: the old order restored outputs/inputs first and left the device
-// half-applied.
 func TestEvoLoadValidatesMixerBeforeWriting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())

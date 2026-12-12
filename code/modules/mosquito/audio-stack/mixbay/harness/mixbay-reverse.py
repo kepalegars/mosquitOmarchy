@@ -59,20 +59,16 @@ STATE_DIR = Path(".config/mosquitomixbay/reverse")
 ADDR_RE = re.compile(r"^(?P<kind>[A-Za-z])(?P<dir>[io]):(?P<bus>\d+):(?P<dev>\d+):(?P<ep>\d+)$")
 HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
 
-XFer = str  # control / bulk / interrupt / iso
+XFer = str
 KIND = {"C": "control", "B": "bulk", "I": "interrupt", "Z": "iso"}
 DIRECTION = {"i": "in", "o": "out"}
 
 
-# ---------------------------------------------------------------------------
-# output / errors
-# ---------------------------------------------------------------------------
 
 def say(msg: str = "") -> None:
     try:
         print(msg, flush=True)
     except BrokenPipeError:
-        # `mixbay-reverse list | head` is normal; exit quietly.
         raise SystemExit(0)
 
 
@@ -98,9 +94,6 @@ def confirm(question: str, expected: str = "yes") -> bool:
     return got == expected
 
 
-# ---------------------------------------------------------------------------
-# privilege / paths
-# ---------------------------------------------------------------------------
 
 def invoking_home() -> Path:
     """The user's home even after sudo/pkexec reset HOME."""
@@ -132,9 +125,6 @@ def ensure_root(argv: Sequence[str]) -> None:
     os.execvpe(sudo, [sudo, "-E", sys.executable, str(Path(__file__).resolve()), *argv], env)
 
 
-# ---------------------------------------------------------------------------
-# usbmon
-# ---------------------------------------------------------------------------
 
 @dataclass
 class UsbDevice:
@@ -276,7 +266,6 @@ def discover_channels(dev: UsbDevice, extra_names: Sequence[str] = ()) -> dict:
         props = card.get("properties", {})
         card_name = props.get("alsa.card_name") or props.get("device.description") or ""
         profile = card.get("active_profile") or ""
-        # Prefer the exact alsa.card_name when matching nodes.
         if card_name:
             needles = [card_name.lower()]
 
@@ -297,7 +286,6 @@ def discover_channels(dev: UsbDevice, extra_names: Sequence[str] = ()) -> dict:
     playback, sink_names = node_channels(sinks)
     capture, source_names = node_channels(sources)
     if not card_name and not needles:
-        # No name to match: report the global USB ALSA totals rather than lie.
         pass
     return {
         "card": card_name,
@@ -326,7 +314,6 @@ def ensure_usbmon() -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if DEBUGFS.is_dir():
         return
-    # Debugfs is not always mounted; usbmon's text API lives there.
     subprocess.run(["mount", "-t", "debugfs", "none", "/sys/kernel/debug"],
                    check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not DEBUGFS.is_dir():
@@ -401,7 +388,6 @@ def parse_event(line: str) -> Event | None:
     status_word = parts[idx]
     idx += 1
     setup = None
-    # A control submission carries the five setup words before the length.
     if event == "S" and xfer == "control" and not re.fullmatch(r"-?\d+", status_word):
         if len(parts) < idx + 6:
             return None
@@ -446,11 +432,8 @@ def merge_events(events: Iterable[Event]) -> list[Transfer]:
         sub = pending.pop(ev.urb, None)
         if sub is None:
             continue
-        # Isochronous audio streaming would flood a control-plane capture;
-        # keep control/bulk/interrupt only.
         if sub.xfer == "iso":
             continue
-        # IN data arrives on the callback, OUT data on the submission.
         data = sub.data if sub.direction == "out" else ev.data
         setup = sub.setup if sub.xfer == "control" else None
         out.append(Transfer(ts=sub.ts, xfer=sub.xfer, direction=sub.direction,
@@ -519,9 +502,6 @@ def diff_candidates(baseline: Sequence[Transfer],
     return out
 
 
-# ---------------------------------------------------------------------------
-# storage
-# ---------------------------------------------------------------------------
 
 def slug(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
@@ -580,7 +560,6 @@ def save_session(dev: UsbDevice, label: str, baseline: Sequence[Transfer],
     _write_jsonl(out / "baseline.jsonl", (transfer_row(t) for t in baseline))
     _write_jsonl(out / "action.jsonl", (transfer_row(t) for t in action))
     _write_jsonl(out / "candidates.jsonl", (transfer_row(t) for t in candidates))
-    # Human-readable capture, useful in a bug report or a protocol document.
     with (out / "capture.txt").open("w") as fh:
         fh.write(f"# {dev.label}\n# label: {label}\n\n[baseline]\n")
         for t in baseline:
@@ -591,7 +570,6 @@ def save_session(dev: UsbDevice, label: str, baseline: Sequence[Transfer],
         fh.write("\n[candidates]\n")
         for t in candidates:
             fh.write(t.summary() + "\n")
-    # Map label -> latest session for replay/show.
     map_path = root / "map.json"
     try:
         state = json.loads(map_path.read_text())
@@ -646,31 +624,24 @@ def sessions() -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------------------
-# replay
-# ---------------------------------------------------------------------------
 
 def replay_window(action: Sequence[Transfer], candidates: Sequence[Transfer]) -> list[Transfer]:
     if not action:
         return []
     if not candidates:
         return list(action)
-    # Candidates may come from a separate JSONL read, so match by signature
-    # rather than object identity.
     wanted = {c.signature() for c in candidates}
     indexes = [i for i, t in enumerate(action) if t.signature() in wanted]
     if not indexes:
         return list(action)
     first, last = indexes[0], indexes[-1]
-    # Keep the captured order between the first and last candidate, including
-    # the GETs/acks in between (read-modify-write sequences).
     return list(action[first:last + 1])
 
 
 def _usb():
     try:
-        import usb.core  # type: ignore
-        import usb.util  # type: ignore
+        import usb.core
+        import usb.util
     except Exception as exc:  # noqa: BLE001
         die(f"pyusb is required for replay ({exc}); install python-pyusb")
     return usb.core, usb.util
@@ -682,9 +653,6 @@ def _open_usb(dev: UsbDevice, interface: int, detach: bool):
               "bus": dev.bus, "address": dev.dev}
     handle = usb_core.find(**kwargs)
     if handle is None:
-        # Bus/devnum changes after a re-enumeration; fall back to the stable
-        # VID:PID (and serial when present). Without a serial this may pick a
-        # *different* unit of the same model: say so before writing anything.
         kwargs.pop("bus", None)
         kwargs.pop("address", None)
         if dev.serial:
@@ -726,7 +694,6 @@ def replay(dev: UsbDevice, transfers: Sequence[Transfer], *, dry_run: bool,
     previous_ts = transfers[0].ts
     failures = 0
     for t in transfers:
-        # Preserve the captured rhythm, but never stall on a long idle gap.
         time.sleep(max(0.0, min(t.ts - previous_ts, 0.05)))
         previous_ts = t.ts
         try:
@@ -757,9 +724,6 @@ def replay(dev: UsbDevice, transfers: Sequence[Transfer], *, dry_run: bool,
     return 0 if failures == 0 else 1
 
 
-# ---------------------------------------------------------------------------
-# commands
-# ---------------------------------------------------------------------------
 
 def cmd_list(args: argparse.Namespace) -> int:
     for d in list_usb_devices():
@@ -871,9 +835,6 @@ def cmd_capture(args: argparse.Namespace) -> int:
         say(f"    source : {name}")
     if not channels["playback"] and not channels["capture"]:
         warn("no PipeWire channels found; falling back to 2 in / 2 out")
-    # The card Mixbay just stored declares how many controls its primitive
-    # driver can drive. Guided steps must not describe more than that, or the
-    # capture proposes targets the beta driver can never set.
     if args.inputs:
         channels["capture"] = args.inputs
         say(f"  Card spec : {args.inputs} input control(s)")
@@ -933,7 +894,6 @@ def cmd_delete(args: argparse.Namespace) -> int:
         say("Cancelled.")
         return 1
     shutil.rmtree(path, ignore_errors=True)
-    # Remove the label from the map; keep the map for the other labels.
     map_path = path.parent / "map.json"
     if map_path.exists():
         try:
@@ -946,9 +906,6 @@ def cmd_delete(args: argparse.Namespace) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(

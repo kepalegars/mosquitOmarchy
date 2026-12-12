@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Regression test for the blank Wine/Inno Setup background window helper.
-#
-# It does NOT launch Wine and never touches the live session: a fake `hyprctl`
-# returns a clients JSON with an English pair ("Setup" + "Setup - Product"), an
-# Italian pair ("Installazione" + "Installazione di Product"), an ISSKIN failure
-# ("Setup" + "Error"), an empty-titled blank next to a wizard, a single-window
-# installer ("Setup" alone) and an unrelated window whose title happens to be
-# generic. The helper must move only the blank windows of installer classes.
-#
-# The process-risk check is the last assertions: the unrelated window and the
-# only window of a lone installer must not be moved, so a normal Wine app/dialog
-# can never be pulled to the hidden workspace by this helper.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -68,8 +56,6 @@ for deny in 0x2 0x4 0x5 0x6 0x8 0xa 0xb 0xc; do
 done
 echo "ok: Wine installer background windows are isolated, real windows untouched"
 
-# Desktop-wide mode (the tweak's systemd service): no stop file, keep scanning
-# while Wine is alive. A fake pgrep reports a Wine process.
 cat > "$TMP/pgrep" <<'FAKE'
 #!/usr/bin/env bash
 exit 0

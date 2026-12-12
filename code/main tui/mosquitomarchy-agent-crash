@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# mosquitomarchy-agent-crash — open the default coding agent on ONE crash log.
-#
-# Clicked from a "mosquitOmarchy: <tool> failed" notification, or run by hand:
-#   mosquitomarchy-agent-crash <logfile> [tool]
-#
-# The method lives in the mosquitomarchy-crash skill so it is edited in one
-# place and works with whichever agent is default (Omarchy's own convention).
-# The agent diagnoses and PROPOSES fixes; it applies nothing without the user's
-# confirmation. If no agent harness is present, the prompt is printed instead.
 set -euo pipefail
 
 log=${1:?usage: mosquitomarchy-agent-crash <logfile> [tool]}

@@ -24,22 +24,13 @@ type aggregateView struct {
 	graph   patchbay.Graph
 	picked  map[string]bool
 
-	// The interface picker is a 2-column grid like the EVO controls: column 0 is
-	// outputs, column 1 inputs. row is shared and clamped when switching
-	// columns, and picked is shared too — one selection map for both sides.
-	column int
-	row    int
-	// open is the folder state per card: a closed card is one row, an open one
-	// lists its channel blocks. linked is the per-card stereo pair link.
-	open   map[string]bool
-	linked map[string]bool
-	// labels holds user renames, keyed by block key; loaded from labels.json.
-	labels map[string]string
-	// draft is loaded once per process, so reopening the picker keeps the view.
+	column      int
+	row         int
+	open        map[string]bool
+	linked      map[string]bool
+	labels      map[string]string
 	draftLoaded bool
 
-	// detail is non-nil on the read-only aggregate page. It holds the picker
-	// state to restore on the way out and the blocks whose interface is gone.
 	detail *aggregateDetail
 }
 
@@ -50,9 +41,7 @@ type aggregateDetail struct {
 	row     int
 	column  int
 	offline map[string]bool
-	// labels freezes the block names saved with the recipe, so a member that
-	// is offline or connected under a different nick reads the same either way.
-	labels map[string]string
+	labels  map[string]string
 }
 
 type aggregateLoadedMsg struct {
@@ -108,8 +97,6 @@ func aggregateSaveCmd(name, display string, outputs, inputs []aggregate.Selectio
 	}
 }
 
-// stampMemberLabels freezes the block names the picker showed, so the recipe
-// page keeps them even when a member is disconnected.
 func stampMemberLabels(g patchbay.Graph, members []aggregate.Member) {
 	for i := range members {
 		for _, n := range g.Nodes {
@@ -121,8 +108,6 @@ func stampMemberLabels(g patchbay.Graph, members []aggregate.Member) {
 	}
 }
 
-// memberLabel names one saved member from its node and chosen channels: a
-// channel block is "1" or "2", a stereo pair "1/2", a loopback "Loopback".
 func memberLabel(n patchbay.Node, channels []string) string {
 	blocks := nodeBlocks(n)
 	var picked []string
@@ -149,8 +134,6 @@ func sameChannels(a, b []string) bool {
 	return true
 }
 
-// channelsInclude reports whether every channel of block is in chosen. Whole
-// blocks (no channel list) match only with sameChannels or an empty choice.
 func channelsInclude(chosen, block []string) bool {
 	if len(block) == 0 {
 		return false
@@ -189,8 +172,6 @@ func aggregateSimpleCmd(what string, act func() error) tea.Cmd {
 	}
 }
 
-// panelLabel mirrors the audio panel's Model.js nodeLabel(): nickname first,
-// then description, then the raw node name, with the same cosmetic cleanup.
 func panelLabel(n patchbay.Node) string {
 	raw := n.Nick
 	if raw == "" {
@@ -219,8 +200,6 @@ func panelLabel(n patchbay.Node) string {
 	return strings.ReplaceAll(s, "Microphones", "Microphone")
 }
 
-// isSuperwhisper keeps the dictation app's virtual endpoints out of every
-// aggregate picker, regardless of how PipeWire named them.
 func isSuperwhisper(n patchbay.Node) bool {
 	for _, s := range []string{n.Name, n.Description, n.Nick, n.ProfileDescription} {
 		if strings.Contains(strings.ToLower(s), "superwhisper") {
@@ -230,18 +209,10 @@ func isSuperwhisper(n patchbay.Node) bool {
 	return false
 }
 
-// isRawProNode reports the raw ALSA Pro Audio endpoint of a card. The split
-// loops (evo8_main_output, evo8_mic_1_2, …) carry the same channels through
-// the foundation, so the raw node is an implementation detail once they exist.
 func isRawProNode(n patchbay.Node) bool {
 	return strings.Contains(n.Name, ".pro-output-") || strings.Contains(n.Name, ".pro-input-")
 }
 
-// blockLabel names one selectable block without the card's long PipeWire
-// description. Split loops become "1/2", "3/4" or "Loopback"; a raw Pro node,
-// which is the same channels, is marked "Pro". The label comes from the NODE
-// NAME only, so an offline member (no live node, hence no nick) reads exactly
-// like an online one.
 func blockLabel(n patchbay.Node) string {
 	name := strings.ToLower(n.Name)
 	if isRawProNode(n) {
@@ -257,7 +228,6 @@ func blockLabel(n patchbay.Node) string {
 	case strings.HasSuffix(name, "loopback_output"), strings.HasSuffix(name, "loopback_capture"):
 		return "Loopback"
 	}
-	// Any other card's split pair: foo_3_4, foo.3_4.
 	if a, ok := numberedPair(name); ok {
 		return strconv.Itoa(a) + "/" + strconv.Itoa(a+1)
 	}
@@ -269,10 +239,6 @@ func blockLabel(n patchbay.Node) string {
 
 var pairSuffix = regexp.MustCompile(`[._](\d+)[._](\d+)$`)
 
-// pickBlock is one selectable channel block of a card. Channels is the
-// PipeWire position list this block carries (one entry for a channel block,
-// two for a whole stereo block such as a loopback). num is the display channel
-// number used by the stereo link, or 0 for a whole block.
 type pickBlock struct {
 	node     string
 	channels []string
@@ -287,7 +253,6 @@ func blockKey(node string, channels []string) string {
 	return node + "#" + strings.Join(channels, ",")
 }
 
-// splitKey parses a block key back into its node and channels.
 func splitKey(key string) (string, []string) {
 	i := strings.LastIndex(key, "#")
 	if i < 0 {
@@ -300,9 +265,6 @@ func splitKey(key string) (string, []string) {
 	return node, strings.Split(rest, ",")
 }
 
-// positions is a node's channel map. Split loops expose audio.position without
-// audio.channels, so both are read; an unknown map falls back to the engine's
-// FL/FR default.
 func positions(n patchbay.Node) []string {
 	if len(n.Position) > 0 {
 		return append([]string(nil), n.Position...)
@@ -317,8 +279,6 @@ func positions(n patchbay.Node) []string {
 	return nil
 }
 
-// channelFirst returns the first display channel number of a numbered split
-// node: main_output starts at 1, foo_3_4 at 3. Zero means "not numbered".
 func channelFirst(name string) int {
 	name = strings.ToLower(name)
 	if strings.HasSuffix(name, "main_output") || strings.HasSuffix(name, "main_input") {
@@ -330,9 +290,6 @@ func channelFirst(name string) int {
 	return 0
 }
 
-// numberedPair reads a "<a>_<b>" suffix only when b is a+1: the split loops
-// are _1_2 and _3_4, while a device serial such as _57.1 must not look like
-// channels 57 and 58.
 func numberedPair(name string) (int, bool) {
 	m := pairSuffix.FindStringSubmatch(name)
 	if m == nil {
@@ -350,12 +307,6 @@ func isLoopbackName(name string) bool {
 	return strings.Contains(strings.ToLower(name), "loopback")
 }
 
-// nodeBlocks expands one PipeWire node into the blocks the folder shows. A
-// numbered split loop becomes one block per channel (1, 2, 3, 4); a loopback
-// stays whole; any other card keeps its single whole-node block.
-//
-// The engine channels stay FL/FR by position, exactly like the old whole-node
-// members: the display numbers are per card, not PipeWire positions.
 func nodeBlocks(n patchbay.Node) []pickBlock {
 	if isLoopbackName(n.Name) {
 		return []pickBlock{{node: n.Name, label: "Loopback"}}
@@ -381,9 +332,6 @@ func nodeBlocks(n patchbay.Node) []pickBlock {
 	return []pickBlock{{node: n.Name, label: blockLabel(n)}}
 }
 
-// aggregatePresetOnline mirrors the audio foundation's online/offline column:
-// every member must still be in the live graph, otherwise activation cannot
-// bind that member.
 func aggregatePresetOnline(p aggregate.Preset, nodes map[string]bool) bool {
 	if len(p.Outputs)+len(p.Inputs) == 0 {
 		return false
@@ -416,8 +364,6 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			nodes[n.Name] = true
 		}
 		for _, p := range m.aggregate.presets {
-			// Deactivated is its own state; an active recipe with a missing
-			// member reads offline, and only a fully connected one is online.
 			badge, offline := "[deactivated]", false
 			if m.aggregate.info.Active == p.Name {
 				if aggregatePresetOnline(p, nodes) {
@@ -426,8 +372,6 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 					badge, offline = "[offline]", true
 				}
 			}
-			// Reuse the old status line's column widths: the badge sits where
-			// "active" used to, and the counts follow it.
 			prefix := fmt.Sprintf("  %-28s %-12s ", p.Name, badge)
 			row := tuikit.PickerItem{
 				Display:   prefix + fmt.Sprintf("%d out / %d in", len(p.Outputs), len(p.Inputs)),
@@ -442,7 +386,6 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			items = append(items, row)
 		}
 	}
-	// Raw link presets keep the same aligned columns as the profiles list.
 	items = append(items, tuikit.PickerItem{Display: "PipeWire links", Heading: true, Section: true})
 	for _, it := range m.patchbayItems() {
 		switch it.Value {
@@ -456,28 +399,17 @@ func (m model) aggregateItems() []tuikit.PickerItem {
 			}
 			it.Display = fmt.Sprintf("  %-28s %-9s", name, state)
 		} else if it.Value == "" && it.Disabled {
-			// Status rows (No presets yet, Loading…, Error:…) belong to
-			// this section, not to the page: indent them like "no
-			// aggregate yet" under the heading above.
 			r := []rune(it.Display)
 			it.Display = "  " + string(unicode.ToLower(r[0])) + string(r[1:])
 		}
 		items = append(items, it)
 	}
-	// Creation moved to Settings → Aggregate devices; this list is only for
-	// saved recipes. There is no Close row on this screen.
 	return append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 }
 
-// aggregatePickLists splits the live graph into the two columns of the
-// interface picker. Both columns share the same selection map and the same row index.
 func (m model) aggregatePickLists() ([]string, []string, map[string]patchbay.Node) {
 	var outputs, inputs []string
 	nodes := map[string]patchbay.Node{}
-	// A split loop is the aggregate's real block for that pair; the raw Pro
-	// node would add a second, silently overlapping 1/2 path. Hide it while
-	// creating a recipe, but keep it on the detail page: an old recipe may
-	// genuinely contain it, and the page must show what will be activated.
 	splitCards := map[string]bool{}
 	if m.aggregate.detail == nil {
 		for _, n := range m.aggregate.graph.Nodes {
@@ -517,23 +449,19 @@ func (m model) aggregatePickLists() ([]string, []string, map[string]patchbay.Nod
 	return outputs, inputs, nodes
 }
 
-// pickEntry is one selectable cell. A folder entry is a card header (one per
-// side); a block entry is one channel block or a whole loopback.
 type pickEntry struct {
 	key   string
 	label string
-	empty bool // a row where this side has no node (asymmetric card)
+	empty bool
 
-	// Folder header fields.
 	folder  bool
 	cardKey string
-	side    string // "in" or "out"
+	side    string
 	open    bool
 	hasSel  bool
 	total   int
 	sel     int
 
-	// Block fields.
 	node     string
 	channels []string
 	num      int
@@ -551,8 +479,6 @@ type aggregateGroup struct {
 func aggregateGroupKey(n patchbay.Node) string {
 	lowerName := strings.ToLower(n.Name)
 	blob := strings.ToLower(n.Name + " " + n.Description + " " + n.Nick + " " + n.CardName)
-	// A registry match wins over the raw ALSA card name: otherwise the EVO 8
-	// raw node ("EVO8") and its split loopbacks ("EVO 8") form two groups.
 	for _, spec := range drivers.Registry() {
 		id := strings.ReplaceAll(strings.ToLower(spec.ID), "-", "_")
 		if strings.HasPrefix(lowerName, id+"_") ||
@@ -561,9 +487,6 @@ func aggregateGroupKey(n patchbay.Node) string {
 			return spec.ID
 		}
 	}
-	// ALSA can expose several cards with the SAME card name (the Radeon HDMI
-	// card and the ALC257 analog card are both "HD-Audio Generic"). The card
-	// index keeps them apart instead of merging HDMI into the analog block.
 	if n.CardName != "" {
 		if n.Card != "" {
 			return n.CardName + ":" + n.Card
@@ -576,7 +499,6 @@ func aggregateGroupKey(n patchbay.Node) string {
 	return n.Name
 }
 
-// aggregateGroups collapses split nodes back into one row per physical card.
 func (m model) aggregateGroups() []aggregateGroup {
 	outputs, inputs, nodes := m.aggregatePickLists()
 	groups := map[string]*aggregateGroup{}
@@ -610,8 +532,6 @@ func (m model) aggregateGroups() []aggregateGroup {
 	}
 	var out []aggregateGroup
 	for _, g := range groups {
-		// The most common nickname wins: the raw EVO node says "EVO8", its
-		// six split nodes say "EVO 8", and the card is shown once as "EVO 8".
 		bestN := 0
 		for _, n := range g.votes {
 			if n > bestN {
@@ -630,7 +550,6 @@ func (m model) aggregateGroups() []aggregateGroup {
 			best = tied[0]
 		}
 		if len(tied) > 1 {
-			// HDMI 0 / HDMI 1 / HDMI 2 tie: show the shared family name.
 			first := strings.Fields(best)
 			common := len(first) > 0
 			if common {
@@ -653,8 +572,6 @@ func (m model) aggregateGroups() []aggregateGroup {
 	return out
 }
 
-// pickCard is one physical card in the picker. Inputs and outputs are kept
-// together so their rows align before any alphabetical order inside a side.
 type pickCard struct {
 	key     string
 	label   string
@@ -662,7 +579,6 @@ type pickCard struct {
 	outputs []pickEntry
 }
 
-// cardBlocks returns the entries of one side. Folder headers are not included.
 func (c pickCard) side(side string) []pickEntry {
 	if side == "in" {
 		return c.inputs
@@ -670,9 +586,6 @@ func (c pickCard) side(side string) []pickEntry {
 	return c.outputs
 }
 
-// pickCards builds the card folders. In the creation picker each side lists
-// its channel blocks; on the read-only detail page it lists one whole node per
-// saved member, so an old recipe reads exactly as stored.
 func (m model) pickCards() []pickCard {
 	groups := m.aggregateGroups()
 	_, _, nodes := m.aggregatePickLists()
@@ -715,8 +628,6 @@ func (m model) pickCards() []pickCard {
 		order := func(entries []pickEntry) {
 			sort.SliceStable(entries, func(i, j int) bool {
 				ni, nj := entries[i].num, entries[j].num
-				// Numbered channels first in numeric order; a whole block
-				// (Loopback) goes last.
 				if (ni == 0) != (nj == 0) {
 					return nj == 0
 				}
@@ -730,8 +641,6 @@ func (m model) pickCards() []pickCard {
 		order(c.outputs)
 		cards = append(cards, c)
 	}
-	// Cards with a counterpart on both sides come first: a one-sided block
-	// (HDMI) must never sit above a card that can actually be linked.
 	sort.SliceStable(cards, func(i, j int) bool {
 		li := len(cards[i].inputs) > 0 && len(cards[i].outputs) > 0
 		lj := len(cards[j].inputs) > 0 && len(cards[j].outputs) > 0
@@ -743,7 +652,6 @@ func (m model) pickCards() []pickCard {
 	return cards
 }
 
-// pairKey names one stereo link: the card and the first channel of its pair.
 func pairKey(cardKey string, num int) string {
 	first := num
 	if num%2 == 0 {
@@ -752,7 +660,6 @@ func pairKey(cardKey string, num int) string {
 	return cardKey + ":" + strconv.Itoa(first)
 }
 
-// folderEntry turns a card side into its header row.
 func (m model) folderEntry(c pickCard, side string) pickEntry {
 	entries := c.side(side)
 	sel := 0
@@ -774,12 +681,6 @@ func (m model) folderEntry(c pickCard, side string) pickEntry {
 	}
 }
 
-// pickInputs and pickOutputs are the flattened cursor orders. They follow the
-// card blocks, not independent alphabetic lists, so a card with more outputs
-// than inputs cannot drift out of alignment with its own inputs.
-// pickInputs/pickOutputs are index-aligned with the rendered rows: a side
-// with no node on a row holds an empty entry instead of shifting the next
-// card up. That is what keeps the cursor visible after an asymmetric card.
 func (m model) pickInputs() []pickEntry {
 	var out []pickEntry
 	for _, r := range m.aggregatePickRows() {
@@ -804,7 +705,6 @@ func (m model) pickOutputs() []pickEntry {
 	return out
 }
 
-// toggleFolder opens or closes one card folder.
 func (m *model) toggleFolder(entry pickEntry) {
 	if m.aggregate.open == nil {
 		m.aggregate.open = map[string]bool{}
@@ -814,8 +714,6 @@ func (m *model) toggleFolder(entry pickEntry) {
 	m.syncAggregatePick()
 }
 
-// toggleCardSide selects the whole side, or clears it when it was fully
-// selected. A partially selected side becomes fully selected first.
 func (m *model) toggleCardSide(entry pickEntry) {
 	if m.aggregate.picked == nil {
 		m.aggregate.picked = map[string]bool{}
@@ -842,8 +740,6 @@ func (m *model) toggleCardSide(entry pickEntry) {
 	m.syncAggregatePick()
 }
 
-// toggleStereoLink links or unlinks the 1↔2 or 3↔4 pair of a block. Enabling
-// the link aligns the pair on the block's current state.
 func (m *model) toggleStereoLink(entry pickEntry) {
 	if m.aggregate.linked == nil {
 		m.aggregate.linked = map[string]bool{}
@@ -881,8 +777,6 @@ func (m *model) toggleStereoLink(entry pickEntry) {
 	m.syncAggregatePick()
 }
 
-// saveAggregateDraft persists the picker view. It is user state, so a write
-// failure must never block the picker.
 func (m *model) saveAggregateDraft() {
 	if m.aggregate.detail != nil {
 		return
@@ -894,7 +788,6 @@ func (m *model) saveAggregateDraft() {
 	})
 }
 
-// resetAggregateDraft forgets the selection, the folder state and the links.
 func (m *model) resetAggregateDraft() {
 	m.aggregate.picked = map[string]bool{}
 	m.aggregate.open = map[string]bool{}
@@ -905,15 +798,13 @@ func (m *model) resetAggregateDraft() {
 
 func aggregateRowValue(row int) string { return fmt.Sprintf("row:%d", row) }
 
-// clampAggregateRow mirrors evoClampCursor: switching to a shorter column
-// keeps the row index where possible instead of jumping to a different interface.
 func (m *model) clampAggregateRow() {
 	rows := m.aggregateRows()
 	if m.aggregate.row < 0 {
 		m.aggregate.row = 0
 	}
 	if m.aggregate.row > rows {
-		m.aggregate.row = rows // Back is a real, reachable row
+		m.aggregate.row = rows
 	}
 	if m.aggregate.row == rows {
 		return
@@ -922,8 +813,6 @@ func (m *model) clampAggregateRow() {
 	if m.aggregate.row >= len(list) {
 		m.aggregate.row = max(0, len(list)-1)
 	}
-	// A side with no node on this row must never hold the cursor. Prefer the
-	// nearest row above, then below; never fall through to Back by accident.
 	if m.aggregate.row < rows && m.aggregate.row < len(list) && list[m.aggregate.row].empty {
 		found := false
 		for i := m.aggregate.row - 1; i >= 0; i-- {
@@ -955,8 +844,6 @@ func (m model) aggregateRows() int {
 func (m model) onBack() bool { return m.aggregate.row >= m.aggregateRows() }
 
 func (m *model) syncAggregatePick() {
-	// This screen renders its own two-column grid; the shared Picker would
-	// highlight a whole row, so it is not used here at all.
 	m.clampAggregateRow()
 }
 
@@ -973,9 +860,6 @@ func (m model) aggregatePickCell(list []pickEntry, row, col int) string {
 		mark = "[x]"
 	}
 	label := entry.label
-	// Exactly one cursor, before the selection box, and no gap between the
-	// box and the label. Both pointers are two columns wide so the two
-	// columns stay aligned whichever cell holds the cursor.
 	pointer := "  "
 	if m.aggregate.column == col && m.aggregate.row == row {
 		pointer = "▶ "
@@ -1011,13 +895,8 @@ func (m model) aggregatePickItems() []tuikit.PickerItem {
 	return append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 }
 
-// aggregateHighlight styles ONE cell, never a whole row: the same accent bold
-// the renderer used before, without painting a background block.
 func aggregateHighlight(s string) string { return tuikit.StyleAccent.Render(s) }
 
-// aggregateBackStyle mirrors tui-kit's terminalRowStyle for a "back" row:
-// the box inverts when focused. Using the same construction keeps the Back
-// button in the picker screen identical to the one in the menu above it.
 func aggregateBackStyle(selected bool) lipgloss.Style {
 	bg, fg := tuikit.ColorAccent, tuikit.BestContrastOn(tuikit.ColorAccent)
 	if selected {
@@ -1033,22 +912,18 @@ func padCell(s string, width int) string {
 	return s
 }
 
-// aggregatePickView draws the two-column grid itself. tuikit.Picker always
-// styles the whole selected row, so it is deliberately not used here.
 type pickRow struct {
 	left, right *pickEntry
 	cardRows    int
 	sub         int
 	cardKey     string
-	linked      bool // both sides exist, so this card gets a tree
-	folder      bool // a card header row: no tree, no branch
+	linked      bool
+	folder      bool
 }
 
 func (m model) aggregatePickRows() []pickRow {
 	var out []pickRow
 	for _, c := range m.pickCards() {
-		// The read-only detail page shows its members directly, without a
-		// folder header: a recipe is a fixed list, not a navigable tree.
 		withFolder := m.aggregate.detail == nil
 		if withFolder {
 			r := pickRow{cardKey: c.key, folder: true}
@@ -1090,14 +965,8 @@ func padLeft(s string, width int) string {
 	return s
 }
 
-// aggregateCell draws the label right-aligned against the centre on the input
-// side and left-aligned on the output side, with the filled/hollow circle
-// facing the connector. The cursor sits on the far side of the circle, so the
-// two columns mirror each other.
 func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	if e == nil || e.empty {
-		// Same width as a filled cell, or an empty side would shift the other
-		// column by one on that row.
 		return strings.Repeat(" ", textW+3)
 	}
 	marker := "○"
@@ -1120,10 +989,8 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	}
 	cell := ""
 	if col == 0 {
-		// Input: text, one space, marker, then a left-pointing cursor.
 		cell = padLeft(e.label, textW) + " " + marker + cursor
 	} else {
-		// Output: right-pointing cursor, marker, one space, then text.
 		cell = cursor + marker + " " + padCell(e.label, textW)
 	}
 	if offline {
@@ -1135,11 +1002,6 @@ func (m model) aggregateCell(e *pickEntry, row, col, textW int) string {
 	return cell
 }
 
-// aggregatePickView draws inputs on the left and outputs on the right. Cards
-// are rendered as consecutive blocks, so their two sides align even when one
-// has more nodes than the other. A card block is tied together by a small tree:
-// a horizontal bar for a single row, or two spines joined in the middle for a
-// split card. Blocks never share rows, so trees cannot overlap.
 func (m model) aggregatePickView(w, h int) string {
 	rowsInfo := m.aggregatePickRows()
 	rows := len(rowsInfo)
@@ -1158,15 +1020,12 @@ func (m model) aggregatePickView(w, h int) string {
 		labelW = 36
 	}
 	const centerW = 3
-	const leadW = 6 // one space + at least one dash before the spine
+	const leadW = 6
 	const slot = "   "
-	cellW := labelW + 3 // text + one space + cursor + circle (mirrored)
+	cellW := labelW + 3
 	blockW := len(slot) + cellW + leadW + 1 + centerW + 1 + leadW + cellW
 
 	var b strings.Builder
-	// Column titles line up with the text, not with the circle column: the
-	// input side is right-aligned like its labels, the output side starts on
-	// the first letter of its labels.
 	header := padLeft("Inputs", labelW) +
 		strings.Repeat(" ", cellW-labelW+leadW+1+centerW+1+leadW+3) +
 		padCell("Outputs", labelW)
@@ -1189,8 +1048,6 @@ func (m model) aggregatePickView(w, h int) string {
 			return false
 		}
 		if e.folder {
-			// A closed folder with checked blocks still shows a lead to the
-			// centre; an open one is drawn by its blocks.
 			return !e.open && e.hasSel
 		}
 		if !m.aggregate.picked[e.key] {
@@ -1207,8 +1064,6 @@ func (m model) aggregatePickView(w, h int) string {
 		hasSelL = hasSelL || leftValid[r]
 		hasSelR = hasSelR || rightValid[r]
 	}
-	// A tentative link is shown when the cursor has already validated one
-	// side and now hovers an unvalidated cell in the other column.
 	suggestRow := -1
 	if !m.onBack() && m.aggregate.row < rows {
 		r := m.aggregate.row
@@ -1242,8 +1097,6 @@ func (m model) aggregatePickView(w, h int) string {
 	leftSpineAccent := make([]bool, rows)
 	rightSpineAccent := make([]bool, rows)
 	if showTree {
-		// A preview puts the bar on the hovered row: the grey lead then always
-		// ends on the bar, never somewhere in the middle of a spine.
 		if suggestRow >= 0 {
 			center = suggestRow
 		} else {
@@ -1258,13 +1111,8 @@ func (m model) aggregatePickView(w, h int) string {
 			center = max(center, minR)
 			center = min(center, maxR)
 		}
-		// The spines always reach the centre bar, even when the two sides do
-		// not overlap: otherwise a vertical would stop in mid-air.
 		leftTop, leftBot = min(minL, center), max(maxL, center)
 		rightTop, rightBot = min(minR, center), max(maxR, center)
-		// A spine cell is full colour while it carries a checked branch to
-		// the bar. Cells that only serve a hover suggestion stay grey, and
-		// they stay grey all the way up to the bar.
 		for r := 0; r < rows; r++ {
 			if leftValid[r] {
 				for x := min(r, center); x <= max(r, center); x++ {
@@ -1278,12 +1126,6 @@ func (m model) aggregatePickView(w, h int) string {
 			}
 		}
 	}
-	// Left spine: dashes come from the input circle and the bar leaves to
-	// the right. The right spine is the mirror image.
-	// Every glyph carries an arm for each line that actually reaches the
-	// cell: a corner without the arm of the dash that stops on it leaves a
-	// half-cell hole. A bar row that is also a branch is therefore a tee
-	// (┬/┴) or a cross (┼), never a bare corner.
 	leftGlyph := func(r int) string {
 		if leftTop == leftBot {
 			return "─"
@@ -1357,8 +1199,6 @@ func (m model) aggregatePickView(w, h int) string {
 		leftCell := m.aggregateCell(info.left, r, 0, labelW)
 		rightCell := m.aggregateCell(info.right, r, 1, labelW)
 		if info.folder {
-			// A header spans the two columns without a tree: it separates
-			// cards instead of joining them.
 			b.WriteString(padCell(slot+leftCell+strings.Repeat(" ", leadW)+strings.Repeat(" ", centerW+2)+strings.Repeat(" ", leadW)+rightCell, blockW))
 			b.WriteString("\n")
 			continue
@@ -1383,9 +1223,6 @@ func (m model) aggregatePickView(w, h int) string {
 			if r == center {
 				centerPart = strings.Repeat("─", centerW)
 			}
-			// A lead is grey only when it is the hover suggestion; a spine
-			// cell is accent whenever a checked branch uses it to reach the
-			// bar, and the bar is accent once both sides have a checked cell.
 			style := func(accent bool) lipgloss.Style {
 				if accent {
 					return tuikit.StyleAccent
@@ -1403,8 +1240,6 @@ func (m model) aggregatePickView(w, h int) string {
 		}
 		b.WriteString("\n")
 	}
-	// Same Back row as the menu above: 3-column indicator slot plus the
-	// boxed terminal style, with the cursor in front of the box, never on it.
 	indicator := "   "
 	if m.onBack() {
 		indicator = " ▶ "
@@ -1414,7 +1249,6 @@ func (m model) aggregatePickView(w, h int) string {
 	return b.String()
 }
 
-// aggregateActiveEntry is the cell under the shared (row, column) cursor.
 func (m model) aggregateSide() []pickEntry {
 	if m.aggregate.column == 0 {
 		return m.pickInputs()
@@ -1431,8 +1265,6 @@ func (m model) aggregateActiveEntry() (pickEntry, bool) {
 	return entry, !entry.empty
 }
 
-// aggregateMove steps over rows where the active side has no node, so the
-// cursor never vanishes after an asymmetric card.
 func (m *model) aggregateMove(dir int) {
 	rows := m.aggregateRows()
 	for {
@@ -1470,9 +1302,6 @@ func (m *model) promptAggregateName() tea.Cmd {
 	return m.text.Init()
 }
 
-// aggregateSelection turns the picked block keys into channel-aware members.
-// All blocks of one node are merged in channel order, so selecting 1 and 2 is
-// a stereo member instead of two mono rules.
 func (m model) aggregateSelection() ([]aggregate.Selection, []aggregate.Selection) {
 	outs := map[string][]string{}
 	ins := map[string][]string{}
@@ -1536,8 +1365,6 @@ func (m model) aggregateSelection() ([]aggregate.Selection, []aggregate.Selectio
 		}
 		node, channels := splitKey(key)
 		if _, live := classOf[node]; !live {
-			// A draft from a previous session can name an interface that is
-			// gone; it must not block saving a valid new selection.
 			continue
 		}
 		side := "out"
@@ -1566,7 +1393,6 @@ func (m model) aggregateSelection() ([]aggregate.Selection, []aggregate.Selectio
 				continue
 			}
 			ch := append([]string(nil), set[name]...)
-			// FL before FR; the engine channels are FL/FR by position.
 			sort.Strings(ch)
 			out = append(out, aggregate.Selection{Node: name, Channels: ch})
 		}
@@ -1592,14 +1418,10 @@ func (m *model) openNewAggregate() tea.Cmd {
 		m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
 		return nil
 	}
-	// The picker view is user state: reloading the draft keeps the selection
-	// and the open folders across a Mixbay restart.
 	m.aggregate.picked = map[string]bool{}
 	m.aggregate.open = map[string]bool{}
 	m.aggregate.linked = map[string]bool{}
 	if m.aggregate.draftLoaded {
-		// A running process already owns the live state; only a fresh start
-		// re-reads the file.
 	} else {
 		d := aggregate.LoadDraft()
 		if d.Picked != nil {
@@ -1666,8 +1488,6 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "a", "enter":
 		if k == "enter" {
-			// Enter opens the read-only page for that recipe; Enter there is
-			// the activation confirmation ("enter enter").
 			if name, ok := m.selectedAggregate(); ok {
 				m.openAggregateDetail(name)
 				return m, nil
@@ -1707,7 +1527,6 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	// Raw link presets keep their original Enter-to-apply behaviour.
 	if strings.HasPrefix(m.picker.SelectedValue(), "apply:") {
 		return m.patchbayKey(msg)
 	}
@@ -1716,8 +1535,6 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// confirmAggregateToggle is shared by the list's a and Enter paths. Both carry
-// the same restart warning and Live Mode fence.
 func (m model) confirmAggregateToggle(name string) (tea.Model, tea.Cmd) {
 	if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
 		m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")
@@ -1736,9 +1553,6 @@ func (m model) confirmAggregateToggle(name string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// openAggregateDetail reuses the picker grid in read-only mode, with only the
-// recipe's blocks. Missing interfaces are kept as grey blocks: hiding them
-// would make a disconnected recipe look empty instead of unavailable.
 func (m *model) openAggregateDetail(name string) {
 	var p aggregate.Preset
 	found := false
@@ -1787,8 +1601,6 @@ func (m *model) openAggregateDetail(name string) {
 	add(p.Outputs)
 	add(p.Inputs)
 	m.aggregate.graph = patchbay.Graph{Nodes: nodes}
-	// The page is read-only and shows one whole block per saved member, so
-	// "picked" fills them and the tree joins the card's two sides.
 	m.aggregate.picked = map[string]bool{}
 	for _, group := range [][]aggregate.Member{p.Outputs, p.Inputs} {
 		for _, mem := range group {
@@ -1824,7 +1636,6 @@ func (m model) aggregateDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.aggregateMove(-1)
 		return m, nil
 	case "enter":
-		// This page is read-only: Enter only leaves it from the Back row.
 		if m.onBack() {
 			m.closeAggregateDetail()
 			m.pop()
@@ -1848,7 +1659,6 @@ func (m *model) toggleAggregateActive() {
 	}
 	state := !m.aggregate.picked[entry.key]
 	m.aggregate.picked[entry.key] = state
-	// A stereo link moves the whole pair together.
 	if entry.num > 0 && m.aggregate.linked[pairKey(entry.cardKey, entry.num)] {
 		for _, c := range m.pickCards() {
 			if c.key != entry.cardKey {
@@ -1865,8 +1675,6 @@ func (m *model) toggleAggregateActive() {
 	m.syncAggregatePick()
 }
 
-// renameAggregateBlock renames the block under the cursor. An empty value
-// restores the automatic name.
 func (m *model) renameAggregateBlock(entry pickEntry) tea.Cmd {
 	if entry.folder || entry.node == "" {
 		return nil
@@ -1895,9 +1703,6 @@ func (m *model) renameAggregateBlock(entry pickEntry) tea.Cmd {
 	return m.text.Init()
 }
 
-// aggregatePickKey owns the 2-column grid. It handles every key itself:
-// tuikit.Picker is not used here, and h/arrows move the cursor to the other
-// column while tab toggles selection and enter/l is the action key.
 func (m model) aggregatePickKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "backspace", "q":

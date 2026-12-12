@@ -38,8 +38,6 @@ func press(t *testing.T, c Confirm, keys ...string) ConfirmResultMsg {
 	return ConfirmResultMsg{}
 }
 
-// TestConfirmTwoButtonUnchanged guards the classic two-button contract the
-// 30+ existing NewConfirm call sites rely on.
 func TestConfirmTwoButtonUnchanged(t *testing.T) {
 	if res := press(t, NewConfirm("q", "No", "Yes"), "enter"); res.Yes || res.Canceled || res.Extra {
 		t.Fatalf("default enter should answer No: %+v", res)
@@ -58,9 +56,6 @@ func TestConfirmTwoButtonUnchanged(t *testing.T) {
 	}
 }
 
-// TestConfirmExtra covers the optional third button: focus order No ->
-// Extra -> Yes, the Extra result, the optional shortcut, and the fact that
-// an empty label is a no-op.
 func TestConfirmExtra(t *testing.T) {
 	c := NewConfirm("q", "No", "Yes").WithExtra("Re-check", "r")
 

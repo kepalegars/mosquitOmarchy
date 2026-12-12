@@ -8,12 +8,6 @@ import (
 
 var markRe = regexp.MustCompile(`[○●]`)
 
-// The checkbox inside a suite line must sit under the line's own text, not at
-// the vendor level's offset.
-//
-// The nested level reused the parent's pad, so every plugin under "Neutron 5"
-// drew its mark two columns short of the line that contains it — the one thing
-// the indentation is for.
 func TestSuiteLinePluginsAlignUnderTheLine(t *testing.T) {
 	tree := uninstallTree(suiteItems())
 	rows := treeItemsToPicker(tree, map[string]bool{}, map[string]bool{
@@ -45,8 +39,6 @@ func TestSuiteLinePluginsAlignUnderTheLine(t *testing.T) {
 	}
 }
 
-// A product line's square sits at the child column, not in the badge column
-// shared with its vendor — the same nested-folder shape as mosquitomarchy.
 func TestSubfolderSquareIsIndentedPastItsVendor(t *testing.T) {
 	tree := uninstallTree(suiteItems())
 	rows := treeItemsToPicker(tree, map[string]bool{}, map[string]bool{"vendor:iZotope": true})
@@ -67,11 +59,6 @@ func TestSubfolderSquareIsIndentedPastItsVendor(t *testing.T) {
 	}
 }
 
-// Enter on a folder row must resolve to the plugins inside it.
-//
-// uninstall-batch only understands vst:/win:/native: tokens, so a folder's
-// "vendor:<name>" came back "unrecognized target: vendor:iZotope" and the step
-// failed — for the vendor row and for a suite line alike.
 func TestEnterOnAFolderResolvesToItsPlugins(t *testing.T) {
 	items := suiteItems()
 
@@ -96,7 +83,6 @@ func TestEnterOnAFolderResolvesToItsPlugins(t *testing.T) {
 	}
 }
 
-// leading is the column the row's text starts at.
 func leading(s string) int {
 	n := 0
 	for _, r := range s {
@@ -108,10 +94,6 @@ func leading(s string) int {
 	return n
 }
 
-// A suite's product lines come FIRST, then the plugins that belong to no line.
-//
-// Product lines and loose plugins now share one alphabetical order, like every
-// other mosquito tree: Loose Tool comes before Neutron 5 and RX 11.
 func TestSuiteLinesShareAlphabeticalOrderWithUngroupedPlugins(t *testing.T) {
 	items := []Item{
 		{Display: "Loose Tool", Value: "vst:vst3:/x/Loose Tool", Kind: "plugin",

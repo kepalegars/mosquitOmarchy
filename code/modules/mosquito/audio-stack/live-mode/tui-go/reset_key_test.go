@@ -8,8 +8,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// Reset is destructive: R opens a two-button prompt, and nothing changes
-// until the user confirms. It is a shortcut, not a row on the home screen.
 func TestResetDefaultsNeedsConfirmation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()

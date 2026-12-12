@@ -1,9 +1,3 @@
-// Audio interface library — the TUI face of the community profile store.
-//
-// Two tabs: Installed (status, update, export, uninstall) and Available
-// (install one or several from the repo). Tab selects rows on the active tab;
-// ←/→ switch tabs. Downloading only ever touches upstream/, so a profile
-// update can never eat the user's layout tweaks.
 package main
 
 import (
@@ -33,18 +27,12 @@ type libraryIndexMsg struct {
 }
 
 type libraryApplyMsg struct {
-	what string
-	err  error
-	// checkDups asks the screen to re-run duplicate detection (after an
-	// install/update/remove), and offer removing a now-redundant scan card.
+	what      string
+	err       error
 	checkDups bool
-	// setupIDs lists the cards whose integration must run after the import,
-	// in order (one terminal setup at a time).
-	setupIDs []string
-	id       string
-	// focusID is the card page to open once the install (and its integration)
-	// finishes; only notification clicks set it.
-	focusID string
+	setupIDs  []string
+	id        string
+	focusID   string
 }
 
 type libraryUninstallMsg struct {
@@ -52,12 +40,8 @@ type libraryUninstallMsg struct {
 	err error
 }
 
-// libraryBusyMsg is the first message of a sequence that shows progress while
-// a multi-step install runs (backup, then download).
 type libraryBusyMsg struct{ what string }
 
-// cardOpenCmd is the notification click's final step: show the installed
-// card's control page once there is nothing left to install.
 func cardOpenCmd(id string) tea.Cmd {
 	return func() tea.Msg { return cardOpenMsg{id: id} }
 }
@@ -74,8 +58,6 @@ func libraryIndexCmd() tea.Cmd {
 func libraryImportCmd(ids []string, replaceUI bool, focusID string) tea.Cmd {
 	return func() tea.Msg {
 		if replaceUI {
-			// Back up before touching anything: a failed copy must abort the
-			// install instead of losing the local layout.
 			for _, id := range ids {
 				if _, err := profiles.BackupUserUI(id); err != nil {
 					return libraryApplyMsg{what: "Back up " + id + " layout", err: err}
@@ -125,8 +107,6 @@ func libraryImportCmd(ids []string, replaceUI bool, focusID string) tea.Cmd {
 	}
 }
 
-// libraryDeployUpstreamCmd writes a card fetched straight from its upstream
-// URL. No second download: the confirmation applies exactly what was shown.
 func libraryDeployUpstreamCmd(card profiles.Card) tea.Cmd {
 	return func() tea.Msg {
 		err := profiles.DeployCard(card)
@@ -135,17 +115,10 @@ func libraryDeployUpstreamCmd(card profiles.Card) tea.Cmd {
 	}
 }
 
-// cardSetupCmd runs the integration a downloaded card declares. It goes
-// through the foundation so the named integrations live in one place, and
-// runs in the real terminal because the installers need sudo/build output.
-// The foundation floor is not applied here: that waits for a first connection.
-// The result popup offers the transcript like every other setup.
 func cardSetupCmd(id string, after tea.Cmd) tea.Cmd {
 	return setupCmd(id+" setup", after, "mixbay-audio-foundation", "--setup", "--device", id)
 }
 
-// setupChain runs one card integration after another, each in the real
-// terminal, so a bulk install does not silently skip oscmix or evo-raw.
 func setupChain(ids []string, after tea.Cmd) tea.Cmd {
 	if len(ids) == 0 {
 		return after
@@ -153,8 +126,6 @@ func setupChain(ids []string, after tea.Cmd) tea.Cmd {
 	return cardSetupCmd(ids[0], setupChain(ids[1:], after))
 }
 
-// openRepoCmd opens the community repo page in the desktop's default handler.
-// A missing opener is reported like any other library action.
 func openRepoCmd() tea.Cmd {
 	return func() tea.Msg {
 		if err := exec.Command("xdg-open", profiles.RepoPageURL()).Start(); err != nil {
@@ -174,12 +145,6 @@ func libraryExportCmd(ids []string) tea.Cmd {
 	}
 }
 
-// libraryUninstallCmd removes the cards and every trace they left: the
-// foundation's per-card state and card-specific integration (douze for the
-// SSL 12, oscmix for the RME cards, EVO split files), the connection-log
-// entry and the local card folder. It runs in the real terminal because the
-// integrations and udev cleanup may prompt for sudo, and its transcript is
-// offered in the result popup like every other setup.
 func libraryUninstallCmd(ids []string) tea.Cmd {
 	var script strings.Builder
 	script.WriteString("set +e\n")
@@ -188,13 +153,7 @@ func libraryUninstallCmd(ids []string) tea.Cmd {
 			continue
 		}
 		fmt.Fprintf(&script, "mixbay-audio-foundation --remove --device '%s' || true\n", id)
-		// Drop the card folder right away so a batch uninstall of several RME
-		// cards reaches "no oscmix user left" on the last one. profiles.Remove
-		// then only writes the .removed marker for a shipped card.
 		fmt.Fprintf(&script, "rm -rf \"${MIXBAY_CONFIG_DIR:-$HOME/.config/mosquitomixbay}/cards/%s\"\n", id)
-		// Drop the history entry too; otherwise the card keeps appearing in
-		// "used" lists and the default picker after its profile is gone. Same
-		// root as the cards above, so a MIXBAY_CONFIG_DIR install stays whole.
 		fmt.Fprintf(&script, `log="${MIXBAY_CONFIG_DIR:-$HOME/.config/mosquitomixbay}/connected-interfaces.json"
 if [ -f "$log" ] && command -v jq >/dev/null 2>&1; then
   tmp="$(mktemp "$log.XXXXXX")" && jq --arg id '%s' 'map(select(.id != $id))' "$log" > "$tmp" && mv "$tmp" "$log"
@@ -217,7 +176,6 @@ fi
 	return setupCmd("Removal of "+strings.Join(ids, ", "), after, "bash", "-c", script.String())
 }
 
-// bindPreset loads the card's UI composition for the active device.
 func (m *model) bindPreset() {
 	m.preset, m.blocks = "", nil
 	if c, _, err := profiles.Effective(m.deviceID); err == nil {
@@ -240,8 +198,6 @@ func (m model) libraryItems() []tuikit.PickerItem {
 	return append(items, m.installedItems()...)
 }
 
-// libraryMatch is the live filter: case- and punctuation-insensitive, so
-// "ssl12" finds "SSL 12" and "quantum es" finds "PreSonus Quantum ES 4".
 func (m model) libraryMatch(fields ...string) bool {
 	q := libraryNorm(m.libraryFilterText)
 	if q == "" {
@@ -265,8 +221,6 @@ func libraryNorm(s string) string {
 	return b.String()
 }
 
-// installedItems lists every installed card with its repo state: up to date,
-// update vX (plus the solid square) or local only.
 func (m model) installedItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	shown := 0
@@ -329,8 +283,6 @@ func (m model) installedItems() []tuikit.PickerItem {
 	return items
 }
 
-// availableItems lists repo cards that are not installed here. Installed
-// cards live in the other tab, updates included.
 func (m model) availableItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
 	for _, ic := range m.libraryIndex.Cards {
@@ -349,9 +301,6 @@ func (m model) availableItems() []tuikit.PickerItem {
 			Value:   "repo:" + ic.ID,
 		})
 	}
-	// Cards embedded in the binary but not published in the repo (the Move)
-	// are installable too, and without the network: this is where they show
-	// up, so "uninstall" is not a one-way door.
 	for _, c := range profiles.NativeCards() {
 		if _, _, err := profiles.Effective(c.Spec.ID); err == nil {
 			continue
@@ -403,9 +352,6 @@ func (m *model) openLibrary() tea.Cmd {
 
 func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
-	// Search: SHIFT+F (or /) toggles the framed filter zone, exactly like
-	// mosquitomarchy's Setup. While it is open every printable key feeds the
-	// live filter, so the per-tab shortcuts are not triggered by typing.
 	if k == "F" || k == "shift+F" || k == "/" {
 		m.libraryFilterOpen = !m.libraryFilterOpen
 		if !m.libraryFilterOpen {
@@ -448,8 +394,6 @@ func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pop()
 		return m, nil
 	case "left", "right", "h", "l":
-		// This is one of the two real 2D surfaces: h/l are left/right TABS,
-		// not back/confirm (the other is the EVO control grid).
 		tab := libInstalled
 		if k == "right" || k == "l" {
 			tab = libAvailable
@@ -504,15 +448,11 @@ func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	// Everything else (arrows, j/k, tab, PgUp/PgDn, …) is normal picker
-	// navigation. Without this the screen was frozen on its first row.
 	var cmd tea.Cmd
 	m.picker, cmd = m.picker.Update(msg)
 	return m, cmd
 }
 
-// actionIDs returns the selected rows, or the row under the cursor when
-// nothing is selected. Duplicate rows are never action targets.
 func (m model) actionIDs() []string {
 	var ids []string
 	for id, on := range m.libraryChecked {
@@ -530,9 +470,6 @@ func (m model) actionIDs() []string {
 	return nil
 }
 
-// libraryValueID maps a library row value to the card id it points at. Every
-// row prefix lives here so Tab (PickerToggleMsg) and Enter (actionIDs) cannot
-// disagree: a new source is selectable on both paths or on neither.
 func libraryValueID(val string) (string, bool) {
 	for _, prefix := range []string{"card:", "repo:", "native:"} {
 		if strings.HasPrefix(val, prefix) {
@@ -542,8 +479,6 @@ func libraryValueID(val string) (string, bool) {
 	return "", false
 }
 
-// updateCursor installs the repo version of the highlighted installed card.
-// Enter is the update action on the Installed tab.
 func (m model) updateCursor() (tea.Model, tea.Cmd) {
 	val := m.picker.SelectedValue()
 	if !strings.HasPrefix(val, "card:") {
@@ -568,9 +503,6 @@ func (m model) updateCursor() (tea.Model, tea.Cmd) {
 	return m.startInstall([]string{id}, "")
 }
 
-// promptUpstream warns that this update bypasses the published index: the
-// card is pulled straight from the profiles repository, so it may be newer
-// than this Mixbay build expects.
 func (m model) promptUpstream(inst, up profiles.Card) (tea.Model, tea.Cmd) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Update %s from %s to %s?\n\n", inst.Spec.Display, inst.Spec.Version, up.Spec.Version)
@@ -584,9 +516,6 @@ func (m model) promptUpstream(inst, up profiles.Card) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// startInstall imports the cards, first offering to back up any local layout
-// the repo layout is about to replace. focusID is the card page to reveal once
-// the install completes (notification clicks); empty keeps the current screen.
 func (m model) startInstall(ids []string, focusID string) (tea.Model, tea.Cmd) {
 	sort.Strings(ids)
 	var local []string
@@ -633,8 +562,6 @@ func (m model) openInfo() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// repoNews counts what the index offers: updates for installed cards (the
-// square in Settings) and repo cards that are not installed here.
 func (m model) repoNews() (updates, installs int) {
 	seen := map[string]bool{}
 	for _, ic := range m.libraryIndex.Cards {
@@ -687,9 +614,6 @@ func findDuplicate(removeID, keepID string) (profiles.Duplicate, bool) {
 	return profiles.Duplicate{}, false
 }
 
-// promptDuplicate warns once per pair and offers to drop the redundant card.
-// "Skip" leaves both entries exactly as they are; the duplicate row stays in
-// the library so it can be handled later.
 func (m *model) promptDuplicate(d profiles.Duplicate) tea.Cmd {
 	key := d.RemoveID + ":" + d.KeepID
 	if m.dupPrompted[key] {
@@ -724,9 +648,6 @@ func (m model) exportSelected() (tea.Model, tea.Cmd) {
 	return m, libraryExportCmd(ids)
 }
 
-// promptUninstall shows the exact list before anything is removed. Every
-// installed card can be uninstalled now, embedded snapshots included: the
-// profile is the card's only reader, so removing it removes the access.
 func (m *model) promptUninstall(ids []string) tea.Cmd {
 	if len(ids) == 0 {
 		m.toast, _ = m.toast.SetWarn("Select a profile to uninstall")
@@ -751,9 +672,6 @@ func (m *model) promptUninstall(ids []string) tea.Cmd {
 	return nil
 }
 
-// uninstallIntegrationNotes names only the integration the selected cards
-// actually use. oscmix is shared by every RME profile: say whether it stays or
-// goes with the last one instead of talking about it for an ESI UGM192.
 func uninstallIntegrationNotes(ids []string) string {
 	removing := map[string]bool{}
 	for _, id := range ids {
@@ -788,8 +706,6 @@ func uninstallIntegrationNotes(ids []string) string {
 	return strings.Join(notes, "\n")
 }
 
-// libraryDetail is the info popup: what the card is, its installed and repo
-// versions, and who made it.
 func (m model) libraryDetail(id string) string {
 	ic, inRepo := m.libraryIndex.Card(id)
 	card, meta, err := profiles.Effective(id)
@@ -802,6 +718,9 @@ func (m model) libraryDetail(id string) string {
 		fmt.Fprintf(&b, "id         %s\n", ic.ID)
 		b.WriteString("installed  not installed\n")
 		fmt.Fprintf(&b, "repo       %s\n", ic.Version)
+		if key := profiles.SigningKeySummary(); key != "" {
+			fmt.Fprintf(&b, "signature  %s\n", key)
+		}
 		if c := creditsLine(ic.Credits); c != "" {
 			fmt.Fprintf(&b, "credits    %s\n", c)
 		}
@@ -821,6 +740,9 @@ func (m model) libraryDetail(id string) string {
 		fmt.Fprintf(&b, "repo       %s\n", repo)
 	} else {
 		b.WriteString("repo       not in the repo (local only)\n")
+	}
+	if key := profiles.SigningKeySummary(); key != "" && inRepo {
+		fmt.Fprintf(&b, "signature  %s\n", key)
 	}
 	if profiles.HasUserUI(id) {
 		b.WriteString("layout     local override\n")
@@ -849,8 +771,6 @@ func (m model) libraryDetail(id string) string {
 	return b.String()
 }
 
-// creditsLine renders "author, contributor, contributor". Cards made here
-// credit mosquito; outside cards add their contributors.
 func creditsLine(c profiles.Credits) string {
 	var names []string
 	if c.Author != "" {
@@ -864,13 +784,8 @@ func creditsLine(c profiles.Credits) string {
 	return strings.Join(names, ", ")
 }
 
-// libraryFilterRows is the height of the framed search box (top border,
-// text, bottom border). The same blank rows are reserved when it is shut, so
-// opening the search replaces empty space and never moves the list.
 const libraryFilterRows = 3
 
-// libraryFilterBar is the framed search field shared by both tabs, copied
-// from mosquitomarchy's Setup/Addons filter zone.
 func (m model) libraryFilterBar(w int) string {
 	if !m.libraryFilterOpen {
 		return strings.Join([]string{" ", " ", " "}, "\n")
@@ -896,7 +811,6 @@ func (m model) libraryFilterBar(w int) string {
 	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(box)
 }
 
-// libraryTabs draws the active tab as an accent block, like the EVO tab bar.
 func (m model) libraryTabs(w int) string {
 	tab := func(i int, label string) string {
 		if m.libraryTab == i {

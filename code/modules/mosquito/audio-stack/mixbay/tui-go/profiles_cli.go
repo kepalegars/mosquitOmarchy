@@ -1,5 +1,3 @@
-// CLI surface for the community profile store. Kept next to cli.go so the
-// dispatcher keeps one entry point (mosquito-mixbay-actions).
 package main
 
 import (
@@ -90,8 +88,6 @@ func cliProfilesImport(args []string) int {
 }
 
 func cliProfilesExport(args []string) int {
-	// Go's flag package stops at the first positional, but the documented
-	// form is `profiles-export ID... --to DIR`. Pull --to out first.
 	var ids []string
 	to := ""
 	for i := 0; i < len(args); i++ {
@@ -220,9 +216,14 @@ func cliProfilesSetURL(args []string) int {
 	return 0
 }
 
+func cliProfilesTrust() int {
+	for _, id := range profiles.SigningKeys() {
+		fmt.Printf("%s %s\n", id, profiles.KeyFingerprint(id))
+	}
+	return 0
+}
+
 func cliProfilesOffer(_ []string) int {
-	// Prints the connection-time offers as JSON; the TUI uses the package
-	// directly, this is for scripts and debugging.
 	var conns []profiles.ConnEntry
 	if out, err := execConnections(); err == nil {
 		conns = out
@@ -237,11 +238,6 @@ func cliProfilesOffer(_ []string) int {
 	return printJSON(profiles.SortedOffers(offers))
 }
 
-// cliCardsConnected prints the interfaces connected RIGHT NOW and their
-// profile state. --all also includes cards Mixbay does not support, so the
-// watcher can still say a newly plugged interface is unrecognized. The card
-// watcher reads it on a PipeWire event; the connection log is the wrong source
-// there (it keeps cards that are gone).
 func cliCardsConnected(args []string) int {
 	all := false
 	for _, a := range args {
@@ -263,25 +259,17 @@ func cliCardsConnected(args []string) int {
 	defer cancel()
 	ix, ierr := profiles.FetchIndex(ctx)
 	if ierr != nil {
-		// Offline is normal. A missing cache leaves ix empty; the installed
-		// profiles below still cover a card Mixbay already knows.
 		ix, _ = profiles.CachedIndex()
 	}
 	type row struct {
-		// Key is the stable pactl card name. The watcher tracks it instead of
-		// the profile id, so a card classified unsupported offline and
-		// supported after a repo refresh is not announced twice.
 		Key       string `json:"key"`
 		ID        string `json:"id"`
 		Display   string `json:"display"`
 		Version   string `json:"version"`
-		Kind      string `json:"kind"` // installed | install | update | unsupported
+		Kind      string `json:"kind"`
 		Supported bool   `json:"supported"`
 	}
 	rows := []row{}
-	// resolvedRow turns the profile a connected card matched into a row: its
-	// index/embedded version when it is not installed, the on-disk version
-	// otherwise, and "update" when the index is ahead.
 	resolvedRow := func(key, id, display, version string) row {
 		r := row{Key: key, ID: id, Display: display, Version: version, Kind: "install", Supported: true}
 		if inst, _, err := profiles.Effective(id); err == nil {
@@ -295,11 +283,6 @@ func cliCardsConnected(args []string) int {
 		return r
 	}
 	for _, c := range usb {
-		// USB identity first: Pactl names the card after the ALSA model
-		// ("Fireface UCX II (24060185)") while the profiles say "RME Fireface
-		// UCX II", so a name lookup alone reports a supported card as
-		// unsupported. The wildcard product id of a family still needs the
-		// name to pick the model, which usbMatch does.
 		if m, found := usbMatch(c); found {
 			rows = append(rows, resolvedRow(c.Key, m.Spec.ID, m.Spec.Display, m.Spec.Version))
 			continue
@@ -309,10 +292,6 @@ func cliCardsConnected(args []string) int {
 			if m, found := installedByName(c.Name + " " + c.Match); found {
 				rows = append(rows, row{Key: c.Key, ID: m.ID, Display: m.Display, Version: m.Version, Kind: "installed", Supported: true})
 			} else if nc, found := nativeMatch(c.Name + " " + c.Match); found {
-				// A card that ships inside the binary is installable without
-				// the network: offer it like a repo profile instead of calling
-				// it unsupported. This is what makes the Move visible (and
-				// installable) at the moment it is plugged in.
 				rows = append(rows, row{Key: c.Key, ID: nc.Spec.ID, Display: nc.Spec.Display, Version: nc.Spec.Version, Kind: "install", Supported: true})
 			} else if all {
 				rows = append(rows, row{Key: c.Key, ID: c.Key, Display: c.Name, Kind: "unsupported"})
@@ -325,9 +304,6 @@ func cliCardsConnected(args []string) int {
 	return printJSON(rows)
 }
 
-// usbMatch resolves a connected card by its USB identity, then by name inside
-// that family. Nil when the profile carries no ids, so the name lookups below
-// still cover every older card.
 func usbMatch(c scanCard) (profiles.Card, bool) {
 	if c.VID == "" || c.PID == "" {
 		return profiles.Card{}, false
@@ -335,8 +311,6 @@ func usbMatch(c scanCard) (profiles.Card, bool) {
 	return profiles.PickUSBCard(profiles.USBCards(c.VID, c.PID), c.Name+" "+c.Match)
 }
 
-// nativeMatch resolves a connected card against the cards embedded in the
-// binary (the ones an offline install can still deploy).
 func nativeMatch(name string) (profiles.Card, bool) {
 	n := strings.ToLower(name)
 	for _, c := range profiles.NativeCards() {
@@ -349,8 +323,6 @@ func nativeMatch(name string) (profiles.Card, bool) {
 	return profiles.Card{}, false
 }
 
-// installedByName resolves a card against the local profiles, longest display
-// first: the RME names nest, so "UFX" must not beat "UFX III".
 func installedByName(name string) (profiles.Meta, bool) {
 	n := strings.ToLower(name)
 	var best profiles.Meta

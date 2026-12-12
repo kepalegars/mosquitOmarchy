@@ -5,13 +5,6 @@ import (
 	"testing"
 )
 
-// The post-install fix behaviour has TWO switches and they answer different
-// questions, so they are two settings rather than one catch-all:
-//
-//	AUTO_FIX   — a fix already applied to this plugin is rewritten silently on
-//	             every install. Invisible, but still a write.
-//	FIX_PROMPT — the plugin is new, fixes exist for it, and this is the only
-//	             moment the user is told.
 func TestBothFixSwitchesAreOffered(t *testing.T) {
 	for _, tc := range []struct{ auto, prompt bool }{
 		{true, true}, {true, false}, {false, true}, {false, false},
@@ -48,9 +41,6 @@ func TestBothFixSwitchesAreOffered(t *testing.T) {
 	}
 }
 
-// FIX_PROMPT off must not just skip the question on the vendor path: it has to
-// land on the ordinary success dialog, because a screen that neither asks nor
-// confirms is a dead end.
 func TestFixPromptOffEndsOnTheSuccessDialog(t *testing.T) {
 	m := initialModel()
 	m.status.AutoFixOn = true
@@ -59,7 +49,6 @@ func TestFixPromptOffEndsOnTheSuccessDialog(t *testing.T) {
 	m.installFixPlugin = "vst:vst3:/x/FabFilter/One.vst3"
 	m.installFixVendor = "FabFilter"
 
-	// A catalog with fixes to offer, and the question switched OFF.
 	mm, _ := m.update(installFixesCheckMsg{
 		plugin:    "vst:vst3:/x/FabFilter/One.vst3",
 		vendor:    "FabFilter",
@@ -76,8 +65,6 @@ func TestFixPromptOffEndsOnTheSuccessDialog(t *testing.T) {
 	}
 }
 
-// The same catalog WITH the question on must ask it, and ask it about the
-// suite rather than the single plugin that finished installing.
 func TestFixPromptOnAsksAboutTheVendor(t *testing.T) {
 	m := initialModel()
 	m.status.AutoFixOn = true
@@ -90,8 +77,6 @@ func TestFixPromptOnAsksAboutTheVendor(t *testing.T) {
 		autoFix:    true,
 		known:      true,
 		pluginName: "fabfilter one",
-		// A real second fix, so there is something to OFFER: a plugin whose only
-		// fix is the one applied to everything anyway gets no question at all.
 		items: []FixItem{
 			{ID: "wine_gui_input", Scope: "plugin", Applied: false},
 			{ID: "wine_tooltip", Scope: "plugin", Applied: false},
@@ -101,8 +86,6 @@ func TestFixPromptOnAsksAboutTheVendor(t *testing.T) {
 	if m.top() != scrInstallFixesConfirm {
 		t.Fatalf("landed on screen %d, want the fix question(%d)", m.top(), scrInstallFixesConfirm)
 	}
-	// Only a plugin the knowledge base knows about gets asked, and the question
-	// names it and says where the record comes from.
 	mm2, _ := m.update(installFixesCheckMsg{
 		plugin: "vst:vst3:/x/FabFilter/One.vst3", vendor: "FabFilter",
 		fixPrompt: true, autoFix: true, known: true, pluginName: "fabfilter one",
@@ -119,8 +102,6 @@ func TestFixPromptOnAsksAboutTheVendor(t *testing.T) {
 		t.Errorf("the buttons are not Back / Yes: %q", view)
 	}
 
-	// And an unknown plugin is NOT asked at all: it gets the plain success
-	// dialog, because there is nothing recorded to fix.
 	mm3, _ := m.update(installFixesCheckMsg{
 		plugin: "vst:vst3:/x/Odd/Thing.vst3", fixPrompt: true, autoFix: true,
 		known: false, pluginName: "odd thing",
@@ -131,17 +112,10 @@ func TestFixPromptOnAsksAboutTheVendor(t *testing.T) {
 	}
 }
 
-// AUTO_FIX off means an ALREADY-applied fix is not rewritten silently. The
-// still-unapplied ones are what the question is about, so the question must
-// still be asked.
 func TestAutoFixOffDoesNotWriteTheAlreadyAppliedFix(t *testing.T) {
 	m := initialModel()
 	m.status.AutoFixOn = false
 	m.status.FixPromptOn = true
-	// The wine editor input fix is applied by default, INDEPENDENT of AUTO_FIX:
-	// it is what makes an editor's window accept clicks, not a preference. With
-	// it off as well, nothing at all is written silently — which is what this
-	// test is about.
 	m.status.AutoGuiInput = false
 	m.nav = []screen{scrMain, scrInstalling}
 	mm, cmd := m.update(installFixesCheckMsg{
@@ -151,27 +125,13 @@ func TestAutoFixOffDoesNotWriteTheAlreadyAppliedFix(t *testing.T) {
 		autoFix:    false,
 		known:      true,
 		pluginName: "fabfilter one",
-		// AUTO_FIX is off, so the already-on fix is not rewritten — that is the
-		// half this test checks. The default gui-input fix is off here too, so
-		// nothing is applied and the question is still reached.
 		items: []FixItem{
 			{ID: "wine_gui_input", Scope: "plugin", Applied: true}, // already on
 			{ID: "wine_tooltip", Scope: "plugin", Applied: false},  // new
 		},
 	})
 	m = mm.(model)
-	// No silent write went out. A tea.Cmd cannot be inspected, so the state it
-	// would have changed is the observable: the re-apply path puts the plugin
-	// in flight, and the prompt path is what a question-less run must NOT
-	// reach.
 	_ = cmd
-	// …and the new one is still offered.
-	//
-	// AUTO_FIX off means the ALREADY-ON fix is not rewritten, and the default
-	// gui-input fix is off, so nothing is written at all. The question is
-	// reached on the next step, after the (empty) re-apply: the handler is
-	// reached, and what it must NOT do is write. Feeding its own message back is
-	// how the question is reached without a runner.
 	m2, _ := m.update(afterInstallFixesMsg{carry: installFixesCheckMsg{
 		plugin: "vst:vst3:/x/FabFilter/One.vst3", vendor: "FabFilter",
 		fixPrompt: true, autoFix: false, known: true, pluginName: "fabfilter one",

@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// An empty, finished scan must say why the list is empty; a bare heading
-// followed by Refresh looks like a broken page.
 func TestFoundationEmptyStateExplainsWhy(t *testing.T) {
 	m := model{}
 	items := m.foundationItems()

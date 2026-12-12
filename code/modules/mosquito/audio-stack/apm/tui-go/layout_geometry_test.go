@@ -8,26 +8,12 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// Geometry guard for the layout rule in code/lib/tui-kit/responsive.go.
-//
-// Behaviour tests here all render at one comfortable size. These render at
-// every tile size, because the reported failure was never "the TUI is wrong"
-// — it was "the TUI is wrong in a 74x18 tile and looks fine in the terminal I
-// happened to test in".
-
-// tiles are the shapes a Hyprland tiling layout actually produces: a quarter
-// pane, a portrait half, a wide short strip, and comfortable fullscreen.
 var tiles = [][2]int{
 	{74, 18}, {80, 20}, {90, 22}, {100, 24}, {110, 26},
 	{120, 30}, {140, 36}, {160, 50},
 	{60, 40}, {48, 60}, {200, 14}, {30, 12}, {20, 8},
 }
 
-// TestViewNeverOverflows asserts the composed screen fits its window.
-//
-// A screen taller than the terminal does not get cut off, it makes the
-// terminal SCROLL — taking the title out of view. So "too many lines" and "the
-// banner vanished" are one bug, and only the line count catches it.
 func TestViewNeverOverflows(t *testing.T) {
 	for _, sz := range tiles {
 		w, h := sz[0], sz[1]
@@ -48,10 +34,6 @@ func TestViewNeverOverflows(t *testing.T) {
 	}
 }
 
-// TestHomeTitleNeverWraps is the regression for a shredded banner. The boxed
-// art is wide, and rendering it at whatever width the window happened to be
-// let lipgloss hard-wrap it — turning the word into vertical slices of glyphs.
-// A wrapped title is caught by its geometry: no line may exceed the window.
 func TestHomeTitleNeverWraps(t *testing.T) {
 	for w := 30; w <= 200; w++ {
 		for _, h := range []int{10, 18, 24, 40, 60} {
@@ -71,10 +53,6 @@ func TestHomeTitleNeverWraps(t *testing.T) {
 	}
 }
 
-// TestHomeTitleMatchesItsReserve asserts the banner occupies exactly the rows
-// the picker was laid out to leave free. These were two independent numbers —
-// a hardcoded reserve versus whatever the renderer produced — so when they
-// disagreed, the title was what got clipped.
 func TestHomeTitleMatchesItsReserve(t *testing.T) {
 	for w := 40; w <= 200; w += 7 {
 		for h := 10; h <= 60; h += 5 {
@@ -89,9 +67,6 @@ func TestHomeTitleMatchesItsReserve(t *testing.T) {
 	}
 }
 
-// TestContentSizeFitsTheGap asserts the panel each screen is told to render
-// actually fits between the title and the shortcut bar, at every size. This is
-// the arithmetic that produced the row overflows.
 func TestContentSizeFitsTheGap(t *testing.T) {
 	for w := 40; w <= 200; w += 3 {
 		for h := 10; h <= 60; h += 2 {
@@ -106,10 +81,6 @@ func TestContentSizeFitsTheGap(t *testing.T) {
 	}
 }
 
-// TestQuitDeclineKeepsMenuDrawn is the regression for the one-frame dip:
-// declining the Close confirm used to refetch the status, flashing a short
-// "loading…" frame with the layout sitting lower until the fetch landed.
-// Nothing changes on decline, so it pops straight back to the drawn menu.
 func TestQuitDeclineKeepsMenuDrawn(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 30

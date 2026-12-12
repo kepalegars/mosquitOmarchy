@@ -7,8 +7,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/drivers"
 )
 
-// A declared composition is authoritative for the tabs: removing Mixer and
-// Levels leaves the EVO frame on Controls, and Tab has nowhere else to go.
 func TestDeclaredBlocksChooseThePages(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, evoWinControls)
 	m.blocks = []string{"tabBar", "controlsGrid", "statusBar", "help"}
@@ -27,8 +25,6 @@ func TestDeclaredBlocksChooseThePages(t *testing.T) {
 	}
 }
 
-// statusBar and help are optional: dropping them removes those rows, not the
-// body.
 func TestStatusAndHelpBlocksAreOptional(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, evoWinControls)
 	m.blocks = []string{"tabBar", "controlsGrid"}
@@ -41,8 +37,6 @@ func TestStatusAndHelpBlocksAreOptional(t *testing.T) {
 	}
 }
 
-// Undeclared blocks keep the preset default, so an older card (or a test that
-// only sets a preset) still gets every tab.
 func TestUndeclaredBlocksKeepThePresetDefault(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, evoWinControls)
 	m.blocks = nil
@@ -54,9 +48,6 @@ func TestUndeclaredBlocksKeepThePresetDefault(t *testing.T) {
 	}
 }
 
-// A single-pair card that composes controlsSingle gets the UGM-style panel
-// instead of the generic picker, but only while the card can drive volume or
-// mute.
 func TestSinglePairUsesTheSinglePanel(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 30
@@ -76,8 +67,6 @@ func TestSinglePairUsesTheSinglePanel(t *testing.T) {
 		t.Fatalf("card did not ask for Levels:\n%s", plain)
 	}
 
-	// No volume/mute capability: fall back to the picker's controls, never
-	// to faders whose write would fail.
 	m.status.Spec.Caps.Volume = false
 	m.status.Spec.Caps.Mute = false
 	if got := m.controlModel(); got != "" {
@@ -85,8 +74,6 @@ func TestSinglePairUsesTheSinglePanel(t *testing.T) {
 	}
 }
 
-// An auto card that composes the grid (SSL 12) renders the EVO frame; the
-// caps keep the preamps it cannot drive off the page.
 func TestAutoCardBlocksChooseTheGrid(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 150, 40
@@ -113,8 +100,6 @@ func TestAutoCardBlocksChooseTheGrid(t *testing.T) {
 	}
 }
 
-// An action-only card (no controls, no mixer) stays on the picker so its
-// openers remain reachable.
 func TestActionOnlyCardStaysOnThePicker(t *testing.T) {
 	m := initialModel()
 	m.deviceID = "some-rme"

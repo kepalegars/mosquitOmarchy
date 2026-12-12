@@ -7,9 +7,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// Esc on the custom-command inputs must leave the flow back to the
-// categories. It used to toast and stay put, so Esc could never leave: every
-// press just re-toasted on the same input, with no way back.
 func TestEscLeavesTheCustomKeybindingFlow(t *testing.T) {
 	for _, step := range []int{0, 1} {
 		m := initialModel()
@@ -26,8 +23,6 @@ func TestEscLeavesTheCustomKeybindingFlow(t *testing.T) {
 	}
 }
 
-// The mosquito add-shortcut category: one opener per row through the same
-// entry points as the Omarchy menu, no shell-launcher duplicate.
 func TestMosquitoShortcutCategory(t *testing.T) {
 	var cat *struct {
 		ID    string
@@ -60,8 +55,6 @@ func TestMosquitoShortcutCategory(t *testing.T) {
 	}
 }
 
-// Every add-shortcut category reads alphabetically by label, enforced here
-// so no future addition can break the order.
 func TestKbCatalogReadsAlphabetically(t *testing.T) {
 	for _, c := range kbCatalog {
 		for i := 1; i < len(c.Items); i++ {

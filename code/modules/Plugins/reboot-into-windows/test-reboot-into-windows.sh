@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for reboot-into-windows. Uses a fake efibootmgr + sudo/pkexec so
-# it never touches the real firmware. Run from anywhere:
-#   ./test-reboot-into-windows.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

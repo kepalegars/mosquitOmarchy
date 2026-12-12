@@ -6,8 +6,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// The Extras → Web app browser list must start on the browser already in use
-// and mark it, so the screen never claims a different one is current.
 func TestWebappBrowserPickerMarksCurrent(t *testing.T) {
 	m := model{nav: []screen{scrMain}}
 	m.webappBrowsers = []WebappBrowserRec{
@@ -24,7 +22,6 @@ func TestWebappBrowserPickerMarksCurrent(t *testing.T) {
 	}
 }
 
-// Enter on a browser queues the switch; Back closes the screen without acting.
 func TestWebappBrowserEnterAndBack(t *testing.T) {
 	m := model{nav: []screen{scrMain, scrSettings, scrWebappBrowser}}
 	m.webappBrowsers = []WebappBrowserRec{{ID: "chromium.desktop", Label: "Chromium"}}

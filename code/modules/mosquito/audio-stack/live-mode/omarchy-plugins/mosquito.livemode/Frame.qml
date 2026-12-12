@@ -2,12 +2,6 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 
-// Live-mode red frame overlay.
-// A thin (2px) red line around the whole screen, matching the Hyprland window
-// border weight, drawn while live mode is active. The layer is not focusable
-// and excludes nothing, so it never intercepts keyboard or pointer input.
-// Invoked by live-mode via:
-//   omarchy-shell shell summon mosquito.livemode '{"visible":true|false}'
 
 Item {
   id: root
@@ -42,8 +36,6 @@ Item {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.focusable: false
     exclusionMode: ExclusionMode.Ignore
-    // Visual-only surface: keep the layer-shell input region empty so the
-    // frame never blocks pointer clicks to the bar or desktop below it.
     mask: Region {}
 
     Rectangle {

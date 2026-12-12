@@ -6,9 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// TestStatusBackPops: Enter on the status screen's Back row leaves the
-// screen. Regression test: Back sits after the last category folder, so the
-// folder logic claimed it and Enter unfolded that folder instead of leaving.
 func TestStatusBackPops(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrStatus}

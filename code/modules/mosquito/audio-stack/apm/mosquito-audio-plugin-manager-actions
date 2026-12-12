@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# mosquito-audio-plugin-manager-actions — non-interactive backend for the Go TUI
-# (mosquito-audio-plugin-manager-tui, tui-go/). Same role and same stub-primitive
-# design as the sibling mosquito-move-manager-actions — see that file's own
-# header for the full rationale. In short: Go makes every decision (which
-# plugin, which prefix, confirm/cancel); this script performs the
-# mechanical action once a decision is made, by sourcing the exact same
-# lib-audio-plugin-manager-core.sh the TUI's dispatcher uses and calling its
-# functions directly — no business logic duplicated here. (These stubs also
-# win over the core's own guarded ui_* primitives: the core only defines
-# them when ${MOSQUITO_AUDIO_PLUGIN_MANAGER_NATIVE_UI} is set, which the
-# dispatcher — never this file — sets.)
 set -euo pipefail
 
 ui_confirm() { return 1; }
@@ -21,19 +10,10 @@ ui_ready_or_die() { :; }
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib-audio-plugin-manager-core.sh"
 
 state_init
-# A prefs file existing BEFORE load_prefs ran means this machine was already
-# set up under this manager (or an earlier version): the first-launch wizard
-# must NOT re-offer itself on every upgrade. On a genuinely fresh machine the
-# file only appears because load_prefs() itself initializes it, which is
-# exactly the "wizard wanted" case.
 prefs_existed=false
 [[ -f $PREFS_FILE ]] && prefs_existed=true
 load_prefs
 
-# vendor_display_name <vendor folder> — the name to SHOW for a vendor.
-# Installer folders often carry a credit line in parentheses ("Airwindows (with
-# BaconPaul and members of the Surge Synth Team)"); the list shows "Airwindows".
-# Display only: the folder on disk and the plugin values are untouched.
 vendor_display_name() {
   local v="$1"
   [[ $v == *' ('*')' ]] && v="${v% (*}"
@@ -41,18 +21,6 @@ vendor_display_name() {
 }
 
 
-# ── Wine-program parents, computed ONCE per invocation ──────────────────────
-#
-# The list actions used to call wine_program_parent_of() once per row as
-# parent="$(wine_program_parent_of ...)" — a sub-shell per row, so the memoised
-# wine-source index died with it and a four-prefix / ~1450-file walk ran for
-# EVERY row. That is the whole cost of the plugin list: 20-37 s to draw 53
-# plugins, re-run in full every time the page was shown.
-#
-# wine_parent_map answers the same question for a whole list in ONE walk, and
-# the answers are cached on disk keyed by a hash of the value list, so a second
-# page of the same list costs nothing. Top-level function (the dispatcher is a
-# `case`, not a function), hence global names.
 _wpm_cache_file=""
 _wpm_cache_populate(){
   local src="$1" key tmp
@@ -82,9 +50,6 @@ case "$cmd" in
   status-json)
     spf_installed=false
     command -v spf >/dev/null 2>&1 && spf_installed=true
-    # How many parked entries the quarantine holds right now, so the Go TUI
-    # can grey its "Empty the quarantine" row out instead of offering a
-    # destructive button that would delete nothing.
     quarantine_entries=0
     for qd in "$HOME/.cache/vst-quarantine" "$HOME/.cache/audio-plugin-manager-quarantine"; do
       [[ -d $qd ]] || continue
@@ -111,17 +76,8 @@ case "$cmd" in
     ;;
 
   wizard-finish)
-    # First-launch wizard: flag itself as done and prepare the yabridge bridge.
-    # DAW configs are never touched: Windows plugins live in the wine prefix's
-    # normal VST dirs (bridged into ~/.vst*, ~/.clap by yabridge) and native
-    # plugins live in ~/.vst, ~/.vst3, ~/.clap, ~/.lv2 — the paths every Linux
-    # host scans by default.
     WIZARD_DONE=1
     save_prefs
-    # Windows plugins reach a Linux DAW only through yabridge. Build the fixed
-    # runtime now (installing meson/ninja if absent), register the prefix's
-    # plugin folders, and drop the chainloaders, so the first plugin installed
-    # afterwards appears in REAPER/Bitwig without a manual sync.
     if command -v yabridgectl >/dev/null 2>&1; then
       printf '→  yabridge — preparing the Windows-plugin bridge (the first run can take a few minutes)\n'
       if yabridge_ensure force >/dev/null 2>&1; then
@@ -136,7 +92,6 @@ case "$cmd" in
     else
       printf '·  yabridge — yabridgectl is missing; Windows plugins cannot be bridged\n'
     fi
-    # ── DAWs ──────────────────────────────────────────────────────────────
     printf '✓  every DAW scans the standard folders (%s, %s, %s, %s) — nothing to configure\n' \
       "$HOME/.vst" "$HOME/.vst3" "$HOME/.clap" "$HOME/.lv2"
     printf 'Finished — plugins use the standard system folders.\n'
@@ -148,20 +103,11 @@ case "$cmd" in
     ;;
 
   set-default-prefix)
-    # $1 = path, or the single word "auto" to go back to the automatic rule.
-    #
-    # Refuses a path that is not a wine prefix we can see. Writing a DEFAULT_PREFIX
-    # that no longer exists is worse than writing none: default_prefix() hands it
-    # straight to wine, which creates an empty prefix on the next install instead
-    # of failing, and the user gets a manager that quietly stopped isolating
-    # plugin installs from their other wine apps.
     case "${1:-auto}" in
       auto|"") DEFAULT_PREFIX="" ;;
       *)
         p="$1"
         [[ -d $p ]] || { warn "not a directory: $p"; exit 1; }
-        # A wine prefix has a drive_c. ~/.wine-vst and friends do; a stray folder
-        # does not, and installing into it produces a broken prefix.
         if [[ ! -d "$p/drive_c" ]]; then
           warn "$p does not look like a wine prefix (no drive_c)."
           exit 1
@@ -175,15 +121,6 @@ case "$cmd" in
     ;;
 
   list-execs-in-prefix)
-    # Every .exe under <prefix>/drive_c, as JSON, for "launch an executable".
-    #
-    # drive_c/windows is EXCLUDED: it is the emulated C:\Windows, and on a real
-    # prefix it holds ~200 system exes (notepad.exe, wbem\mofcomp.exe, …) that
-    # nobody wants in a menu whose purpose is launching a plugin's own GUI.
-    # Measured 224 exes with that folder included, of which 4 were real.
-    #
-    # Depth-limited as well, for the same reason: an installer's bundled helpers
-    # can sit several folders down. $1 = prefix, empty meaning the default one.
     pfx="${1:-}"; [[ -n $pfx ]] || pfx="$(default_prefix)"
     dc="$pfx/drive_c"
     if [[ ! -d $dc ]]; then
@@ -191,9 +128,6 @@ case "$cmd" in
         '{prefix:$prefix, error:$err, execs:[]}'
       exit 0
     fi
-    # print0/read -d '' so a filename with a space (the normal case:
-    # "iZotope Neutron v5.0.0 CE.exe") survives. The sort key is a lowercased
-    # basename, so the listing groups by program rather than by folder depth.
     while IFS= read -r -d '' f; do
       [[ -n $f ]] || continue
       rel="${f#"$dc"/}"
@@ -211,38 +145,16 @@ case "$cmd" in
     ;;
 
   launch-exe)
-    # $1 = prefix (empty = default), $2 = path to the .exe, wherever it is.
-    #
-    # Launched detached on purpose: this is a plugin's own GUI, which stays open
-    # for as long as the user needs it. Waiting on it would keep the manager
-    # blocked on a Runner that never returns.
     pfx="${1:-}"; [[ -n $pfx ]] || pfx="$(default_prefix)"
     exe="${2:?exe path required}"
     [[ -f $exe ]] || { echo "no such executable: $exe" >&2; exit 1; }
 
-    # An exe OUTSIDE the prefix is accepted, and that is the whole point: an
-    # installer or a tool the user just downloaded lives in ~/Downloads, not in
-    # drive_c, and refusing it made the row useless for the most obvious file to
-    # point it at.
-    #
-    # wine takes a Z: path, and the Z: drive IS the prefix's own drive_c. So an
-    # exe outside it is reached by giving wine its REAL path and letting the
-    # loader resolve it: the file is not moved, copied or linked into the prefix,
-    # and nothing is written anywhere. It simply RUNS as if it were in there —
-    # which is what "run this exe with the dedicated wine" means.
-    #
-    # What it still refuses: a path that is not a file. No such thing as a
-    # directory or a missing path, whatever it looks like.
     case "$exe" in
       "$pfx/drive_c"/*) target="$exe" ;;
       /*)                target="$exe" ;;
       *)                 target="$PWD/$exe" ;;
     esac
 
-    # A manager installs its plugins from INSIDE its own window. Launching it
-    # detached and returning would leave everything it writes untracked, so
-    # take the Kilohearts route: a detached watcher waits for it to close and
-    # adopts the result. The TUI returns immediately either way.
     if is_plugin_manager_exe "$exe"; then
       self="$(command -v -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
       log="${XDG_CACHE_HOME:-$HOME/.cache}/mosquito-audio-plugin-manager/manager-watch.log"
@@ -253,18 +165,12 @@ case "$cmd" in
       exit 0
     fi
 
-    # WINEPREFIX selects the prefix. The CWD is the exe's own folder, because a
-    # program that resolves data files relative to itself stops finding them when
-    # launched from the manager's folder.
     msg "launching: $(basename "$exe") (in $(basename "$pfx"))"
     WINEPREFIX="$pfx" setsid -f bash -c 'cd "$(dirname "$1")" && exec wine "$1"' _ "$target" \
       >/dev/null 2>&1 </dev/null
     ;;
 
   pick-folder)
-    # Generic folder picker for the two Settings entries above (plugins
-    # root / downloads dir) -- same dialog chain as pick-any-plugin-file,
-    # directory mode instead of file mode.
     dir=""
     title="${1:-Pick a folder}"
     start="${2:-$HOME}"
@@ -287,30 +193,23 @@ case "$cmd" in
     ;;
 
   page)
-    # "page <which> <verb> ..." — run a list verb with that page's stored sort
-    # applied first. One place, so every page can't forget to set it.
     which="${1:?page required}"; shift
     apply_page_sort "$which"
     _apm_page="$which" "$0" "$@"
     ;;
 
   get-sort)
-    # The sort a given PAGE last chose (plugins / uninstall / fixes).
     page="${1:?page required}"
     v="$(sort_mode_for_page "$page")"
     printf '%s\n' "$v"
     ;;
 
   set-sort-for-page)
-    # Remember one page's choice without touching the others.
     page="${1:?page required}"; mode="${2:?mode required}"
     save_sort_for_page "$page" "$mode"
     ;;
 
   set-sort-and-list)
-    # Sets PLUGIN_SORT_MODE then immediately re-lists -- one round trip for
-    # the btop-style "arrow key cycles sort live" interaction, instead of a
-    # separate set + separate re-fetch.
     PLUGIN_SORT_MODE="${1:?vendor, name, format or date required}"
     save_prefs
     _apm_rows="${TMPDIR:-/tmp}/apm-rows.$$"
@@ -341,11 +240,6 @@ case "$cmd" in
     ;;
 
   list-all-plugins)
-    # The unified Plugin list -- VST + native together, one row shape, per
-    # explicit request ("la plugin list est donc commune"). value is
-    # self-describing ("vst:<type>:<path>" or "native:<path>") so
-    # uninstall-batch/toggle-hidden never have to guess the origin back out
-    # of a bare path.
     _apm_rows="${TMPDIR:-/tmp}/apm-rows.$$"
     _apm_vals="${TMPDIR:-/tmp}/apm-vals.$$"
     all_plugin_list_rows_sorted > "$_apm_rows"
@@ -369,9 +263,6 @@ case "$cmd" in
     ;;
 
   readme-text)
-    # REAPER's External Editors needs an executable, not a .desktop file. APM
-    # drops one per installed RX version at install time; show them here so
-    # the full path is visible from Installed plugins → Readme.
     rx_section=""
     rx_w=""
     for rx_w in "$BIN_DIR"/rx*-external-editor; do
@@ -382,8 +273,6 @@ case "$cmd" in
     done
     text=$'Where to point your DAW plugin folders:\n\n  vst\t→ '"$VST_VST2"$'\n  vst3\t→ '"$VST_VST3"$'\n  clap\t→ '"$VST_CLAP"
     if [[ -n $rx_section ]]; then
-      # The TUI stretches {{RULE}} to the full width of its viewport; a
-      # backend-sized line would be too short on a wide window.
       text+=$'\n\n{{RULE}}\nREAPER external editor\n\n'
       text+="$rx_section"
       text+=$'\nPoint REAPER → Preferences → External Editors → Add, then Browse... to the full path above.'
@@ -391,17 +280,6 @@ case "$cmd" in
     jq -nc --arg text "$text" '{text:$text}'
     ;;
 
-    # Windows-program-folder entries (a whole wine install, not just one
-    # plugin file). Parent assignment is the shared wine_program_parent_of
-    # heuristic (see lib-audio-plugin-manager-core.sh) — the exact same
-    # helper list-all-plugins uses for the "Installed plugins" setup list,
-    # so the uninstall tree and the setup list can never drift apart:
-    #   1. a plugin file whose install path IS under a scan_wine_programs
-    #      folder belongs to that folder (direct ancestry);
-    #   2. OR when its DAT mentions the product stem (case-insensitive);
-    #   3. OR the classic "installed-with" cluster: the folder's
-    #      unins000.exe mtime within ±1 hour of the plugin file's mtime;
-    #   4. OR the plugin's vendor folder name matches the installer folder.
   list-uninstallable)
     apply_page_sort "${_apm_page:-uninstall}"
     _apm_rows="${TMPDIR:-/tmp}/apm-rows.$$"
@@ -422,34 +300,12 @@ case "$cmd" in
 
   list-plugin-folders)
     apply_page_sort "${_apm_page:-plugins}"
-    # The list the plugin MANAGER draws: one row per logical plugin, carrying
-    # the formats it is installed in, grouped under a folder per vendor.
-    #
-    # The other list actions emit one row per FILE, so a plugin installed as
-    # vst2 + vst3 + clap appeared three times under the same name: the same
-    # plugin had to be picked three times to act on it, and a vendor's count
-    # read as a file count. One row per plugin is the unit a person thinks in.
-    #
-    # "variants" is every installed file of that plugin (semicolon-separated
-    # "vst:<type>:<path>"), so the Go side can hide, show or uninstall all of
-    # them from the single row.
-    #
-    # The whole list is printed by ONE jq.
-    #
-    # It used to be one jq PER ROW, so drawing the plugin list meant spawning a
-    # JSON printer once per plugin — 27 spawns for 27 rows, and start-up cost
-    # dwarfing the work. The rows are now tagged with their kind and handed to a
-    # single filter, which emits them in the same order: plugins first, then one
-    # folder per vendor.
     _apm_g="${TMPDIR:-/tmp}/apm-groups.$$"
     _apm_v="${TMPDIR:-/tmp}/apm-vals.$$"
     plugin_group_rows > "$_apm_g"
     cut -f6 < "$_apm_g" > "$_apm_v"
     _wpm_cache_populate "$_apm_v"
 
-    # The wine-parent lookup is a per-row shell read over the already-built
-    # cache, so it spawns nothing. It is a plain linear walk, which is fine
-    # because a suite is tens of rows, not thousands.
     _wpm_parents=()
     if [[ -s ${_wpm_cache_file:-} ]]; then
       while IFS=$'\t' read -r _wp_k _wp_v; do
@@ -464,19 +320,6 @@ case "$cmd" in
       return 0
     }
     {
-      # p<tab>label<tab>value<tab>vendor<tab>formats<tab>enabled<tab>variants<tab>wineParent
-      # f<tab>display<tab>vendor:<name>
-      #
-      # Parent is the VENDOR row value and has to match the folder rows emitted
-      # below ("vendor:<name>"). It used to be the wine program folder
-      # ("win:/…/FabFilter"), which that set never contains, so every plugin came
-      # out parentless: the vendor row showed a 0/N count and expanding it
-      # revealed nothing.
-      # The group column is "vendor" or "vendor/subgroup" (a suite that keeps
-      # several product lines in one folder). The vendor is the TREE's top
-      # level; the subgroup is a folder INSIDE it. Emitting "iZotope/Neutron 5"
-      # as the folder itself produced two sibling iZotope rows instead of one
-      # you can open, which is not what "sorted inside the vendor" means.
       while IFS=$'\t' read -r _sk _gk _label grp formats enabled value _variants _key; do
         [[ -n $value ]] || continue
         vendor="$(vendor_display_name "${grp%%/*}")"
@@ -485,12 +328,6 @@ case "$cmd" in
         printf 'p\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
           "$_label" "$value" "$vendor" "$formats" "$enabled" "$_variants" "$(_wpm_parent_lookup "$value")" "$subgroup"
       done < "$_apm_g"
-      # One folder row per VENDOR (never per subgroup), the tree's top level.
-      # Folder order follows the SORTED plugin rows, not a separate
-      # alphabetical list: pressing `s` must move the folders too, otherwise
-      # the tree looks identical even when the plugins inside changed order.
-      # Deduplicate by display name so two groups that normalise to the same
-      # vendor label ("Airwindows (…)") never produce two identical rows.
       declare -A _apm_folders=()
       while IFS= read -r grp; do
         [[ -n $grp ]] || continue
@@ -515,25 +352,10 @@ case "$cmd" in
     ;;
 
   uninstall-batch)
-    # One or more "vst:<type>:<path>", "native:<path>" or "win:<path>"
-    # tokens (list-all-plugins/list-uninstallable's own value shape) --
-    # routes each to the right uninstall function, so a batch pick (Tab in
-    # the Go TUI) can remove several plugins of mixed origin in one go.
     (($#)) || { echo "at least one plugin required" >&2; exit 2; }
     rc=0
-    # ONE sync for the whole batch.
-    #
-    # Every plugin used to run the full post-install, and that ends in a
-    # complete `yabridgectl sync` which re-reads every prefix. Removing a suite
-    # therefore synced once per plugin — the bulk of the time an uninstall took.
-    # The removals are all that matters between the steps; only the final state
-    # has to reach yabridge, so it is synced once here.
-    # No `local` here: this dispatcher is a top-level `case`, not a function,
-    # and `local` outside a function is a hard bash error.
     APM_DEFER_SYNC=1
     export APM_DEFER_SYNC
-    # A fresh run has not quarantined anything yet, and the whole batch shares
-    # ONE timestamped quarantine directory instead of one per plugin.
     APM_SEEN_FOLDERS=
     APM_SEEN_UNINSTALLERS=
     APM_QUARANTINE_DIR=
@@ -557,10 +379,6 @@ case "$cmd" in
     ;;
 
   open-folder)
-    # $1 = a list value ("win:<dir>", "vst:<type>:<path>", "native:<path>")
-    # or a bare path: opens the plugin's containing folder in the system
-    # file manager. The Go TUI's uninstall screen invokes this with "x" on
-    # the highlighted row.
     target="${1:?path required}"
     case "$target" in
       win:*)    dir="${target#win:}" ;;
@@ -586,13 +404,6 @@ case "$cmd" in
     ;;
 
   list-prefixes)
-    # The DEFAULT prefix FIRST (recommended); a plugin's known prefix carries
-    # a RECOMMENDED note when the installer matches a recorded plugin.
-    # The installer is $1 here, NOT $2: the dispatcher does `cmd="${1:-}"; shift`
-    # before the case, so every option reads its arguments from $1. Reading $2
-    # here always found an empty string, `rec` stayed empty, and the RECOMMENDED
-    # marker never reached the list -- which is why a known plugin's prefix was
-    # never highlighted, for any plugin.
     rec=""
     [[ -n ${1:-} ]] && rec="$(recommended_prefix_for "$1")" || rec=""
     dp="$(default_prefix)"
@@ -603,10 +414,6 @@ case "$cmd" in
       [[ $p == "$dp" ]] && continue
       ordered+=("$p")
     done
-    # The recommended prefix is very often the default one. It is already in
-    # `ordered` by then, and appending the default unconditionally listed it
-    # twice -- the same path under the same RECOMMENDED label, so selecting the
-    # second entry installed into a prefix the list had already shown.
     seen_dp=0
     for p in "${ordered[@]}"; do [[ $p == "$dp" ]] && seen_dp=1; done
     [[ $seen_dp == 0 ]] && ordered+=("$dp")
@@ -623,14 +430,6 @@ case "$cmd" in
     ;;
 
   pick-exe-in-prefix)
-    # $1 = prefix (empty = default). A file picker limited to .exe, starting in
-    # the prefix's drive_c so the user browses the prefix's own filesystem.
-    #
-    # Same chain as the other pickers (portal → omarchy → zenity), because the
-    # point of this option is that nautilus/superfile ONLY designate the file:
-    # the manager stays on top and does the wine launch itself. So this returns
-    # the path and the TUI runs launch-exe with it — it does not ask the file
-    # manager to run anything.
     pfx="${1:-}"; [[ -n $pfx ]] || pfx="$(default_prefix)"
     start="$pfx/drive_c"
     [[ -d $start ]] || start="$pfx"
@@ -647,13 +446,6 @@ case "$cmd" in
     ;;
 
   install-into-prefix)
-    # $1 = installer file, $2 = the prefix the user picked from the list.
-    #
-    # Validates the pick is a real wine prefix before the Go side commits to it,
-    # so a stale list entry cannot point the install at a directory that does not
-    # exist. The install itself is the SAME `install` verb as every other path —
-    # this only echoes the validated path back so the TUI has one code path for
-    # "I know which prefix now, start the install".
     file="${1:?installer required}"
     pfx="${2:?prefix required}"
     if [[ ! -d "$pfx/drive_c" ]]; then
@@ -663,29 +455,15 @@ case "$cmd" in
     jq -nc --arg path "$pfx" '{path:$path}'
     ;;
 
-  # ── known-plugin detection (the install wizard's RECOMMENDED prefix) ──────
-  # The TUI asks these two before showing the prefix choice. They MUST exit 0
-  # and answer in JSON, otherwise the wizard silently degrades to "no
-  # recommendation" (the bug: neither verb existed, so the RECOMMENDED line
-  # never appeared for Serum / SmartEQ).
   recommended-prefix)
-    # A known plugin gets a recommendation on three axes, not one.  Reporting
-    # only the prefix is what made the wizard look like it "did not detect
-    # Serum": the prefix was already right, so nothing on screen changed, while
-    # the thing that actually mattered -- that Serum 2's editor is a
-    # DirectComposition surface needing the d2d1-nspa runtime -- was not
-    # expressible in the old two-column table.
     file="${1:?installer path required}"
     rec="$(known_plugin_record "$file" 2>/dev/null || true)"
     known=false; [[ -n $rec ]] && known=true
     IFS='|' read -r token prefix_rel runtime needs32 fixes recommended note <<<"$rec"
-    # The leading dot of ".wine-vst" is part of the directory name, so the
-    # relative prefix is joined verbatim; stripping it yielded ~/wine-vst.
     prefix=""
     if [[ -n $prefix_rel ]]; then
       case "$prefix_rel" in /*) prefix="$prefix_rel" ;; *) prefix="$HOME/$prefix_rel" ;; esac
     fi
-    # The active runtime, so the TUI can say "already using it" vs "switching".
     active_rt="$(apm_wine_runtime 2>/dev/null || echo system)"
     rt_installed=false
     if [[ $runtime == ableton && -x "$HOME/.local/opt/wine-d2d1-nspa-11.13/bin/wine" ]]; then
@@ -718,8 +496,6 @@ case "$cmd" in
     ;;
 
   yabridge-ensure)
-    # Fast, throttled remote check + rebuild when master moved (the "frequent
-    # seamless update" hook). `force` bypasses the throttle, used by post_install.
     yabridge_ensure "${1:-}" >/dev/null 2>&1 || true
     yabridge_state_json
     ;;
@@ -729,10 +505,6 @@ case "$cmd" in
     ;;
 
   check-all-plugins)
-    # One JSON line per known plugin in the shared folders, for a health report.
-    # No `local` here: this dispatcher is a top-level `case`, not a function,
-    # and `local` outside a function is a hard bash error -- the command failed
-    # outright with "local: can only be used in a function".
     _apm_p=""
     while IFS= read -r _apm_p; do
       [[ -n $_apm_p ]] || continue
@@ -742,15 +514,11 @@ case "$cmd" in
     ;;
 
   recommended-fixes)
-    # The fixes worth offering for this installer, before it is even run.
-    # $1 = installer path (falls back to matching against the plugin name once
-    # installed, via list-plugin-fixes).
     file="${1:?installer path required}"
     fixes_for_installer_json "$file"
     ;;
 
   known-plugin-record)
-    # The raw row from known-plugins.tsv, for docs and debugging.
     file="${1:?installer path required}"
     rec="$(known_plugin_record "$file" 2>/dev/null || true)"
     if [[ -z $rec ]]; then
@@ -774,12 +542,6 @@ case "$cmd" in
     ;;
 
   known-plugin-name)
-    # The PRODUCT name to use in the post-install question.
-    #
-    # The file the installer happened to write first is not the name the user
-    # recognises, and for a suite it is whichever module sorted first. The
-    # record's first column is the token the library is written against, which
-    # is the product ("crisptuner"), so that is what the question says.
     file="${1:?installer or plugin path required}"
     rec="$(known_plugin_record "$file" 2>/dev/null || true)"
     if [[ -n $rec ]]; then
@@ -789,7 +551,6 @@ case "$cmd" in
     ;;
 
   known-plugins)
-    # Every token the detection knows about (for the TUI hint / docs).
     recommended_prefix_for_plugins
     ;;
 
@@ -822,7 +583,6 @@ case "$cmd" in
       '{auto_fix:$auto, fix_prompt:$prompt, auto_gui_input:$gui}'
     ;;
   set-fix-prefs)
-    # $1 = AUTO_FIX|FIX_PROMPT, $2 = yes|no
     apm_fix_pref_set "${1:?key required}" "${2:?value yes|no required}" >/dev/null 2>&1 \
       || { echo "could not save the fix preference" >&2; exit 1; }
     jq -nc --arg auto "$(apm_fix_pref_get AUTO_FIX)" --arg prompt "$(apm_fix_pref_get FIX_PROMPT)" \
@@ -838,43 +598,23 @@ case "$cmd" in
     jq -nc --arg rt "$(apm_wine_runtime)" '{runtime:$rt}'
     ;;
   set-plugin-handler)
-    # $1 = classic|hyprland (persisted through prefs, applied to future
-    # installs AND re-applied to the shared yabridge.toml write)
     set_plugin_handler "${1:?handler mode required}"
     ;;
 
   list-fixes)
-    # The general fix catalog shown by the "Apply fixes for Wine VSTs" screen.
     fixes_list_json
     ;;
 
   list-plugin-fixes)
-    # $1 = plugin label; every fix with an "applied" flag for that plugin.
     fixes_for_plugin_json "${1:?plugin required}"
     ;;
 
   list-applied-fix-plugins)
-    # One JSON line {"plugin": <stem>} per plugin that has at least one fix
-    # recorded as applied. The fixes plugin chooser badges those rows in the
-    # theme accent; a single cheap call avoids N list-plugin-fixes round trips.
-    #
-    # One jq for the whole set, not one per plugin: a jq process costs about as
-    # much as the work it does, so the per-plugin form spent its budget on
-    # start-up — a suite of twenty-one paid twenty-one spawns, which is where
-    # most of the wait on the plugin list went.
     fixes_applied_plugins |
       jq -R -s -c 'split("\n") | map(select(length > 0) | {plugin: .})[]'
     ;;
 
   list-applied-global-fixes)
-    # One JSON line per GLOBAL fix, {"id":..,"applied":bool}.
-    #
-    # Separate from list-applied-fix-plugins by design rather than by accident.
-    # That verb SKIPS "__global__" — correctly, since a global cursor option
-    # must not badge every plugin row — but it left the fixes screen with no
-    # source at all for "is the global one on": the per-plugin list was empty,
-    # and an empty list is indistinguishable from never-applied. This answers the
-    # question where the marker actually lives.
     fixes_state_init
     while IFS='|' read -r id _t scope _d _c _p _r _v; do
       [[ -n $id ]] || continue
@@ -885,20 +625,12 @@ case "$cmd" in
     ;;
 
   list-vendor-plugins)
-    # Every plugin of one vendor, as list-plugin-folders rows. Used to build the
-    # vendor-wide fix catalog, which is the union over exactly this set.
     vendor="${1:?vendor required}"
     _apm_lv="${TMPDIR:-/tmp}/apm-lv.$$"
     plugin_group_rows > "$_apm_lv"
-    # NINE fields: sortkey, gkey, label, group ("vendor" or "vendor/subgroup"),
-    # formats, enabled, value, variants, key. Reading this as the old eight-field
-    # shape matched NOTHING, which is why a vendor-wide fix visit opened an
-    # empty catalog.
     while IFS=$'\t' read -r _sk _gk label grp formats enabled value variants _key; do
       [[ -n $value ]] || continue
       [[ "$(vendor_display_name "${grp%%/*}")" == "$vendor" ]] || continue
-      # LV2 bundles take no fixes (every fix is a Wine affair) — they are not
-      # offered as fix targets at all, instead of opening an empty list.
       case "$value" in native:*.lv2|native:*.lv2.disabled) continue ;; esac
       jq -nc --arg display "$label" --arg value "$value" --arg vendor "$vendor" \
         --arg formats "$formats" --argjson enabled "$enabled" --arg variants "$variants" \
@@ -908,12 +640,6 @@ case "$cmd" in
     ;;
 
   plugin-vendor)
-    # $1 = a plugin list value. Echoes the vendor folder it groups under.
-    #
-    # Needed because the post-install question must offer the fixes for the
-    # WHOLE VENDOR, not just the one plugin that was just installed: the user
-    # installed a suite, and asking per plugin means the same dialog for every
-    # member of it.
     target="${1:?plugin value required}"
     _apm_pv="${TMPDIR:-/tmp}/apm-pv.$$"
     plugin_group_rows > "$_apm_pv"
@@ -926,28 +652,16 @@ case "$cmd" in
     ;;
 
   apply-fixes)
-    # $1 = plugin label, then one or more fix ids (idempotent).
     plugin="${1:?plugin required}"; shift
     fix_apply "$plugin" "$@"
     ;;
 
   apply-fixes-vendor)
-    # $1 = vendor, then one or more fix ids. Applies the fixes to EVERY plugin of
-    # that vendor, in one call.
-    #
-    # The user installed a whole suite (FabFilter) and wants the fix for the
-    # suite, not the same dialog per plugin. Applying a fix is per-plugin under
-    # the hood, so this is a loop over the vendor's plugins rather than a new
-    # kind of fix — the recorded state, the Hyprland rule and the "applied for:"
-    # comment are all exactly what a single-plugin apply produces.
     vendor="${1:?vendor required}"; shift
     (($#)) || { echo "apply-fixes-vendor needs at least one fix id." >&2; exit 2; }
     _apm_rows="${TMPDIR:-/tmp}/apm-vendor-rows.$$"
     _apm_plugs="${TMPDIR:-/tmp}/apm-vendor-plugs.$$"
     plugin_group_rows > "$_apm_rows"
-    # Only the label is needed to apply: fix_apply() takes the plugin NAME. The
-    # value ("vst:vst2:/path") is only for hide/show/uninstall. The vendor is
-    # normalised for display, so match the same way list-vendor-plugins does.
     while IFS=$'\t' read -r _sk _gk label grp _formats _enabled _value _variants _key; do
       [[ -n $label ]] || continue
       [[ "$(vendor_display_name "${grp%%/*}")" == "$vendor" ]] && printf '%s\n' "$label"
@@ -974,25 +688,11 @@ case "$cmd" in
     ;;
 
   remove-fixes)
-    # $1 = plugin label, then one or more fix ids (idempotent).
     plugin="${1:?plugin required}"; shift
     fix_remove "$plugin" "$@"
     ;;
 
   apply-fixes-plugins)
-    # $@ = fix ids. Plugin LABELS on stdin, one per line. The plugins the fix
-    # does not already cover.
-    #
-    # This exists for the PARTIAL fix. A vendor-wide visit merges one report per
-    # plugin, so a fix can be recorded on some of a suite and not the others —
-    # and the only two ways to change that were "apply to every plugin of the
-    # vendor", which flipped a half-applied fix to fully applied across the
-    # whole suite, or "remove from the one plugin you picked by hand", which on
-    # a vendor visit named NO plugin at all and failed with "plugin required".
-    # Neither is what a partial row means.
-    #
-    # Taking the labels on stdin keeps an arbitrary set expressible without
-    # inventing a separator between "the fixes" and "the plugins".
     (($#)) || { echo "apply-fixes-plugins needs at least one fix id." >&2; exit 2; }
     _apm_fpl_fix=("$@")
     _apm_fpl_n=0
@@ -1011,9 +711,6 @@ case "$cmd" in
     ;;
 
   remove-fixes-plugins)
-    # $@ = fix ids. Plugin LABELS on stdin, one per line. The plugins the fix
-    # IS already on — the other half of apply-fixes-plugins, and the operation
-    # a vendor visit could not express at all before.
     (($#)) || { echo "remove-fixes-plugins needs at least one fix id." >&2; exit 2; }
     _apm_rpl_fix=("$@")
     _apm_rpl_n=0
@@ -1032,18 +729,9 @@ case "$cmd" in
     ;;
 
   pick-any-plugin-file)
-    # One unified picker for BOTH plugin universes -- the Go TUI decides
-    # what to do with the result by extension (exe/msi -> wine install;
-    # lv2/clap/vst3/zip/tar/tar.gz/tgz/run -> native install), the user never
-    # has to say which kind it is up front. Only reached when the picker
-    # preference is "default" — the Go TUI handles "superfile" itself
-    # (pickFileViaSuperfileEmbedded(), tea.ExecProcess, its own terminal),
-    # so it never spawns a separate window.
     file=""
     title="Install a plugin — pick a Windows installer (exe/msi) or a native plugin (lv2/clap/vst3/archive/.run)"
     if command -v omarchy-file-select >/dev/null 2>&1 && { [[ -n ${DISPLAY:-} || -n ${WAYLAND_DISPLAY:-} || -n ${OMARCHY_WL:-} ]]; }; then
-      # The portal chooser has no "starting folder" option to pass --
-      # DOWNLOADS_DIR only shapes the fallback pickers below.
       file=$(omarchy-file-select --title "$title" --extensions "exe msi lv2 clap vst3 zip tar.gz tgz run" 2>/dev/null | head -1)
     elif command -v omarchy-menu-file >/dev/null 2>&1; then
       file=$(omarchy-menu-file "$title" "$DOWNLOADS_DIR:$HOME/" "exe msi lv2 clap vst3 zip tar.gz tgz run" 2>/dev/null | head -1)
@@ -1062,11 +750,6 @@ case "$cmd" in
 
   launch-standalone)
     exe="${1:?exe path required}"
-    # A manager is not a plugin GUI: launching it with a plain `wine start`
-    # detaches the only watcher that would register the plugins it installs, so
-    # they come back untracked on the next launch. Re-exec the watch-manager
-    # action detached: it stays with the app until it closes (even if the TUI
-    # quits), then adopts + syncs. Its output goes to a log, not the terminal.
     if is_plugin_manager_exe "$exe"; then
       self="$(command -v -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
       log="${XDG_CACHE_HOME:-$HOME/.cache}/mosquito-audio-plugin-manager/manager-watch.log"
@@ -1084,8 +767,6 @@ case "$cmd" in
     ;;
 
   list-standalones-detailed)
-    # Every registered standalone, saying whether its file is still there and
-    # whether it is a manager, so a stale row can be told from a live one.
     while IFS=$'\t' read -r base f; do
       [[ -n $f ]] || continue
       miss=false
@@ -1099,11 +780,6 @@ case "$cmd" in
     ;;
 
   manager-installed)
-    # Is this vendor's manager already in the prefix?
-    #
-    # Re-running an installed manager as a fresh installer installs nothing and
-    # leaves every plugin it writes untracked, so the warning is worth raising
-    # before the prefix question rather than after a wasted run.
     v="${1:?vendor required}"
     if [[ -n $(find "$(default_prefix)/drive_c/ProgramData" -maxdepth 2 -iname "*${v}*" 2>/dev/null | head -1) ]]; then
       echo yes
@@ -1113,8 +789,6 @@ case "$cmd" in
     ;;
 
   forget-standalone)
-    # Untrack one executable. The file stays where it is: this clears a row,
-    # it does not uninstall anything.
     exe="${1:?exe path required}"
     base="${exe##*/}"
     state_forget_standalone "$base" || true
@@ -1122,9 +796,6 @@ case "$cmd" in
     ;;
 
   list-managers)
-    # Managers are listed apart from the toggleable executables: they belong in
-    # "Launch a standalone executable" and NOT in the Omarchy menu, because opening
-    # one from the menu drops the watcher that registers what it installs.
     while IFS=$'\t' read -r base f; do
       [[ -n $f ]] || continue
       [[ -e $f ]] || continue
@@ -1136,8 +807,6 @@ case "$cmd" in
   list-executables-toggle)
     while IFS=$'\t' read -r base f; do
       [[ -n $f ]] || continue
-      # Managers are launched from "Launch a standalone executable", where the
-      # adoption watcher is attached — a menu entry would bypass it.
       is_plugin_manager_exe "$f" && continue
       slug="$APPS_DIR/$DESKTOP_SLUG-$(basename "${base%.exe}" | tr ' ' '-' | tr -cd '[:alnum:]-').desktop"
       shown=false
@@ -1147,13 +816,6 @@ case "$cmd" in
     ;;
 
   toggle-executable)
-    # Delegates to the core, which owns the .desktop shape.
-    #
-    # This verb had its own copy of the writer and the Go TUI calls THIS one,
-    # so the fixes made in the core — the name without the extension, the
-    # generated icon — were never applied to anything: this copy still wrote
-    # "Name=$base" and no Icon= at all, and it kept overwriting entries the
-    # core had repaired.
     exe="${1:?exe path required}"
     toggle_executable_menu "$exe"
     ;;
@@ -1163,14 +825,6 @@ case "$cmd" in
     ;;
 
   reconcile-missing)
-    # Same shape as reconcile-orphans: decide in the shell, print with ONE jq.
-    # This also runs on every launch.
-    #
-    # Read straight out of the snapshot arrays. The previous form asked the log
-    # per key through "$(state_bulk_files …)", and a command substitution is a
-    # fork: one per tracked plugin, before the menu appeared. No `local` here
-    # either — the dispatcher is a top-level `case`, not a function, and `local`
-    # there is an error that aborts the whole action.
     state_bulk_load
     _apm_rm_miss=()
     for _apm_rm_k in ${_state_keys_all[@]+"${!_state_keys_all[@]}"}; do
@@ -1181,8 +835,6 @@ case "$cmd" in
       [[ -n $_apm_rm_f ]] || _apm_rm_miss+=("$_apm_rm_k")
     done
     for _apm_rm_k in ${_apm_rm_miss[@]+"${_apm_rm_miss[@]}"}; do
-      # The label is the last path segment, which is what plugin_prefix_label
-      # computed — inlined so it costs no fork.
       printf '%s\t%s\n' "$_apm_rm_k" "${_apm_rm_k##*/}"
     done |
       jq -R -s -c 'split("\n")
@@ -1191,19 +843,6 @@ case "$cmd" in
     ;;
 
   rekey-files)
-    # One log entry per FILE, each under its own plugin_key.
-    #
-    # Installs used to write every file an installer dropped under the key of
-    # whichever file it wrote first, so a suite became ONE entry holding every
-    # path while the scan produces one key per file. Everything but the first
-    # was then permanently untracked: it came back on every launch, and
-    # installing again wrote the same single entry.
-    #
-    # A collapsed entry is dropped ONLY when every file it holds now has an
-    # entry of its own. Matching on "this file's key exists in the log" is not
-    # enough: a single-file entry matches ITSELF, so every healthy entry looked
-    # safe to drop and the log was emptied — 41 entries to 1, twice, before the
-    # rule was fixed.
     state_init
     _apm_rk=0
     while IFS= read -r _apm_rk_key; do
@@ -1217,21 +856,14 @@ case "$cmd" in
         _apm_rk=$((_apm_rk + 1))
       done < <(jq -r --arg k "$_apm_rk_key" '.plugins[$k].files[]?' "$STATE_FILE")
     done < <(jq -r '.plugins | keys[]' "$STATE_FILE")
-    # Second pass over a SNAPSHOT of the keys: the deletion below edits the
-    # file this loop reads.
     jq -r '.plugins | keys[]' "$STATE_FILE" > "${TMPDIR:-/tmp}/apm-rekey-keys.$$"
     while IFS= read -r _apm_rk_key; do
       [[ -n $_apm_rk_key ]] || continue
       _apm_rk_drop=1
-      # Counted up front: the loop below breaks early on the first
-      # disqualifying file, so counting inside it only ever reached 1 and the
-      # "still collapsed" branch never ran.
       _apm_rk_n=$(jq -r --arg k "$_apm_rk_key" '.plugins[$k].files | length' "$STATE_FILE")
       while IFS= read -r _apm_rk_f; do
         [[ -n $_apm_rk_f ]] || continue
         _apm_rk_want="$(plugin_key "$_apm_rk_f")"
-        # This file's own entry must exist AND be a DIFFERENT one: otherwise
-        # dropping this row would take the only record of that file with it.
         if [[ -z $_apm_rk_want || $_apm_rk_want == "$_apm_rk_key" ]]; then
           _apm_rk_drop=0
           break
@@ -1243,9 +875,6 @@ case "$cmd" in
         jq -S --arg k "$_apm_rk_key" 'del(.plugins[$k])' "$STATE_FILE" > "$STATE_FILE.tmp.$$" \
           && mv "$STATE_FILE.tmp.$$" "$STATE_FILE"
       elif [[ $_apm_rk_n -gt 1 ]]; then
-        # Still holds its own file, so it cannot go — but it also still lists
-        # every file it used to absorb, which are now other entries' business.
-        # Keep only the paths this key actually owns.
         _apm_rk_mine="${TMPDIR:-/tmp}/apm-rekey-mine.$$"
         : > "$_apm_rk_mine"
         while IFS= read -r _apm_rk_f; do
@@ -1253,9 +882,6 @@ case "$cmd" in
           [[ "$(plugin_key "$_apm_rk_f")" == "$_apm_rk_key" ]] && printf '%s\n' "$_apm_rk_f" >> "$_apm_rk_mine"
         done < <(jq -r --arg k "$_apm_rk_key" '.plugins[$k].files[]?' "$STATE_FILE")
         if [[ -s $_apm_rk_mine ]]; then
-          # --rawfile, not --slurpfile: the file holds one PATH PER LINE, and
-          # slurpfile parses it as JSON ("Bad JSON in --slurpfile"). jq turns the
-          # text into the array itself, splitting on newlines.
           jq -S --arg k "$_apm_rk_key" --rawfile f "$_apm_rk_mine" \
             '.plugins[$k].files = ($f | split("\n") | map(select(length > 0)))' "$STATE_FILE" > "$STATE_FILE.tmp.$$" \
             && mv "$STATE_FILE.tmp.$$" "$STATE_FILE"
@@ -1268,46 +894,20 @@ case "$cmd" in
     ;;
 
   add-missing)
-    # Keep a missing plugin in the shared log (it belongs to another machine
-    # or will be synced/mounted back later), but stop flagging it on this one:
-    # its tracked files are emptied, mirroring how a fresh registration looks
-    # before any file is picked. The key + prefix remain listed as installed.
     keep_missing_keys "$@"
     jq -nc --argjson n "$#" '{kept:$n}'
     ;;
 
   remove-missing)
-    # Remove a missing plugin everywhere (this computer + the shared log) and
-    # clean up any standalone .desktop menu entry it generated.
     purge_missing_keys "$@"
     jq -nc --argjson n "$#" '{removed:$n}'
     ;;
 
   reconcile-orphans)
-    # ONE ROW PER PLUGIN, like every other list in this TUI.
-    #
-    # It walked scan_plugins, which is one line per FILE, so a plugin present
-    # as vst2 + vst3 + clap was announced as three separate untracked plugins —
-    # 50 rows for 23 plugins on this machine, most of them the same name with a
-    # different extension. The user reads that as the manager having lost the
-    # plot, and they then have to tick the same plugin three times.
-    #
-    # The row is the same shape list-plugin-folders emits, and the value is the
-    # plugin's own list value so "add" can act on it the way every other screen
-    # acts on a plugin.
     _apm_ro="${TMPDIR:-/tmp}/apm-orphans.$$"
     plugin_group_rows > "$_apm_ro"
-    # Field 8 is the canonical plugin_key the state log indexes on.
-    #
-    # One jq for the whole sweep, not one per row — and this action runs on
-    # EVERY launch, so its per-row spawns were paid before the menu even
-    # appeared. The shell loop still decides what is an orphan (it has to ask
-    # the state log, which jq cannot see), it just hands the survivors to a
-    # single filter.
     while IFS=$'\t' read -r sortkey gkey label grp formats enabled value variants key; do
       [[ -n $value ]] || continue
-      # state_bulk_has, not state_has: one jq for the whole log instead of one
-      # per plugin. Safe here because this sweep writes nothing.
       state_bulk_has "$key" && continue
       printf '%s\t%s\t%s\t%s\t%s\n' "$label" "$value" "$grp" "$formats" "$variants"
     done < "$_apm_ro" |
@@ -1320,29 +920,9 @@ case "$cmd" in
     ;;
 
   add-orphan)
-    # $@ = one or more plugin list values ("vst:<type>:<path>") or bare paths,
-    # as the reconcile screen holds them.
-    #
-    # Registers EVERY file of each plugin, not just the one that was picked. The
-    # reconcile screen is one row per plugin, so adding one row used to leave
-    # the other formats untracked — the plugin then came BACK on the next open
-    # as an orphan, once per format. That is the "it still says untracked"
-    # loop this closes.
-    #
-    # ALL targets in one call, with ONE scan and ONE yabridge sync at the end.
-    # The old per-plugin calls paid a full sync each, which is why ticking a
-    # batch took 15 seconds and the screen stayed interactive the whole time.
     (($#)) || { echo "file required" >&2; exit 2; }
-    # plugin_group_rows already merged each plugin's formats into field 8
-    # (semicolon-separated). Reading them from there is exact: re-matching by
-    # label across rows was not, because two plugins can share a name
-    # ("FabFilter Micro" and "FabFilter Micro (Mono)").
     _apm_ao="${TMPDIR:-/tmp}/apm-ao.$$"
     plugin_group_rows > "$_apm_ao"
-    # plugin_group_rows emits NINE fields (sortkey, gkey, label, group,
-    # formats, enabled, value, variants, key). The target is field 7 and the
-    # plugin's complete file set is field 8; the old $6/$7 pair matched
-    # nothing and silently tracked only one variant.
     first=""
     n=0
     for target in "$@"; do
@@ -1366,17 +946,12 @@ case "$cmd" in
           native:*) bare="${f#native:}" ;;
         esac
         [[ -n $first ]] || first="$bare"
-        # Key EXACTLY the way plugin_group_rows keys the row: native plugins
-        # (lv2/clap/vst3 loaded directly) are "native/<label>", not plugin_key()
-        # ("lv2/<label>"), which is why LV2s came back untracked after adding.
         key="$(plugin_group_key_for "$f" "$bare")"
         state_register_install "$key" "$prefix" "$bare"
       done <<< "$files"
       n=$((n + 1))
     done
     rm -f "$_apm_ao"
-    # A tracked plugin is not yet a loadable one for a native host: yabridge
-    # must rebuild the chainloader. stderr, so stdout stays one clean line.
     apm_yabridge_sync >&2
     if ((n == 1)); then
       echo "added to the manager: $(basename "$first")"
@@ -1386,9 +961,6 @@ case "$cmd" in
     ;;
 
   watch-manager)
-    # Launch a manager app with the plugins folder watched, so whatever it
-    # installs while it is open is registered instead of coming back as
-    # untracked next time.
     exe="${1:?manager exe required}"
     pfx="${2:-$(default_prefix)}"
     source "$(dirname "${BASH_SOURCE[0]}")/lib-audio-plugin-manager-core.sh"
@@ -1398,24 +970,9 @@ case "$cmd" in
     ;;
 
   adopt-plugins)
-    # Register every plugin found on disk into the log, in ONE pass, grouped per
-    # plugin, and report what happened.
-    #
-    # This is the "I already have a pile of plugins, stop asking me about them
-    # one at a time" answer. The orphan screen asked for a tick per FILE, so a
-    # suite installed outside the manager came back on EVERY launch: 50 rows for
-    # 23 plugins, and the user had to walk the list each time. A log that knows
-    # about the machine's plugins is the fix; the screen is only for a genuine
-    # reconciliation, not for adoption.
-    #
-    # Non-destructive and idempotent: running it twice registers nothing the
-    # second time.
     _apm_ad="${TMPDIR:-/tmp}/apm-adopt.$$"
     plugin_group_rows > "$_apm_ad"
     n=0
-    # Read the log once and resolve the prefix once: the old loop called
-    # default_prefix() (which itself scans the log) per plugin, making the
-    # sweep quadratic in jq processes.
     declare -A _apm_known=()
     while IFS= read -r _apm_k; do
       [[ -n $_apm_k ]] && _apm_known["$_apm_k"]=1
@@ -1426,10 +983,6 @@ case "$cmd" in
       [[ -n $key ]] || continue
       [[ -n ${_apm_known[$key]:-} ]] && continue
       _apm_known["$key"]=1
-      # A native plugin lives in the system tree, not in a wine prefix. Filing
-      # it under the default prefix would claim it was installed by an
-      # installer, and the uninstall tree would then offer to remove a wine
-      # program that never contained it.
       _apm_rowpfx="$_apm_pfx"
       case "$value" in native:*) _apm_rowpfx="" ;; esac
       while IFS= read -r f; do
@@ -1439,58 +992,36 @@ case "$cmd" in
           vst:*:*) bare="${f#vst:*:}" ;;
           native:*) bare="${f#native:}" ;;
         esac
-        # Native rows are keyed "native/<label>" by plugin_group_rows, not
-        # plugin_key() ("lv2/<label>") — the mismatch add-orphan documents.
         _apm_k="$(plugin_group_key_for "$f" "$bare")"
         _apm_pending+=("$(printf '%s\t%s\t%s' "$_apm_k" "$_apm_rowpfx" "$bare")")
       done <<< "$(printf '%s' "$variants" | tr ';' '\n')"
-      # n=$((n+1)), NOT (( n++ )): under `set -e` the arithmetic command
-      # returns the value it was BEFORE the increment, so (( n++ )) on n=0
-      # returns 1 and KILLS the script. The first plugin registered and the
-      # action stopped there, reporting one of twenty-three.
       n=$((n + 1))
     done < "$_apm_ad"
     rm -f "$_apm_ad"
     if ((${#_apm_pending[@]})); then state_register_batch "${_apm_pending[@]}"; fi
     if ((n > 0)); then
-      # Tracked ≠ loadable: rebuild the chainloaders for what was just added.
       apm_yabridge_sync >&2
     fi
     jq -nc --argjson n "$n" '{registered:$n}'
     ;;
 
   cleanup)
-    # "cleanup!" -- fix every plugin/log inconsistency, non-destructively
-    # (missing stay in the log, untracked files get registered, dangling
-    # launchers removed). Only the final JSON report line is echoed.
     cleanup | tail -1
     ;;
 
   empty-quarantine)
-    # Permanently delete everything parked by previous uninstalls
-    # (~/.cache/vst-quarantine and ~/.cache/audio-plugin-manager-quarantine).
-    # Deliberately destructive — the Go TUI double-confirms before calling.
-    # Only the final JSON report line is echoed.
     empty_quarantine | tail -1
     ;;
 
   cleanup-drive-aliases)
-    # Remove duplicate/broken/raw-only dosdevices symlinks from every detected
-    # prefix. Only symlinks are touched; letters referenced by registry state
-    # or the manager's own log are preserved. JSON report for the TUI.
     apm_cleanup_drive_aliases_json
     ;;
 
   cleanup-prefix-temps)
-    # Empty the wine/installer temp folders of every detected prefix. Busy
-    # prefixes are skipped; JSON report for the TUI.
     apm_cleanup_prefix_temps_json
     ;;
 
   install-native-plugin)
-    # The core prints ok() lines then one bare path per installed plugin: an
-    # archive may hold several bundles. Keep them all so the TUI can say how
-    # many landed; other install/toggle paths still end in a single path.
     out="$(install_native_plugin_from_file "${1:?file required}")"
     mapfile -t paths < <(printf '%s\n' "$out" | grep '^/')
     printf '%s\n' "${paths[@]}" | jq -R . | jq -sc '{paths:., path:(.[-1] // "")}'

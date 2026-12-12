@@ -2,24 +2,15 @@ package main
 
 import "testing"
 
-// A GLOBAL fix is recorded under the marker "__global__", which the per-plugin
-// list filters out on purpose. That filter used to be the only source the fixes
-// screen had, so an applied global fix read as "not applied": its list was
-// empty, and empty is exactly what off looks like.
-//
-// These tests pin the two halves: a global fix is never PARTIAL, and its mark
-// comes from the separate global-state map.
 func TestGlobalFixIsNeverPartial(t *testing.T) {
 	g := FixItem{ID: "cursor_no_warp", Scope: "global", AppliedTo: nil, Candidates: 21}
 	if g.IsPartial() {
 		t.Error("a global fix must never be partial — it is on for the whole desktop or off")
 	}
-	// Even when a merge hands it a plugin list, a global scope must ignore it.
 	g2 := FixItem{ID: "cursor_no_warp", Scope: "global", AppliedTo: []string{"a"}, Candidates: 21}
 	if g2.IsPartial() {
 		t.Error("a global fix with a stray AppliedTo must still not be partial")
 	}
-	// A per-plugin fix keeps the ◐ behaviour.
 	p := FixItem{ID: "wine_gui_input", Scope: "plugin", AppliedTo: []string{"a"}, Candidates: 21}
 	if !p.IsPartial() {
 		t.Error("a per-plugin fix on 1 of 21 must still be partial")

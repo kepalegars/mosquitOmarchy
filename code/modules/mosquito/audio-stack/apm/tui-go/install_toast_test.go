@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// An install confirmation must survive leaving the install screen. pop()
-// clears non-critical toasts, so setting the OK toast BEFORE the pop swallowed
-// every "plugin installed" message — the user saw no confirmation at all.
 func TestActionOKToastSurvivesPop(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

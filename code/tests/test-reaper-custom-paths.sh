@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The shipped REAPER config is home-relative: the snapshot rewrites $HOME to ~
-# and drops paths that belong to this machine only (another /home, removable
-# drives under /run/media/<user>), so no username can be committed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

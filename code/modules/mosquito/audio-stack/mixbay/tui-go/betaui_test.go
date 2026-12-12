@@ -20,8 +20,6 @@ func TestIsNativeCard(t *testing.T) {
 	}
 }
 
-// Add an audio interface lists the name only: the PipeWire profile string
-// ("output:analog-surround-40+input:analog-surround-71") is noise there.
 func TestAddInterfaceShowsNameOnly(t *testing.T) {
 	m := initialModel()
 	m.scanCards = []scanCard{{Name: "PreSonus Quantum ES 4", Match: "Quantum ES 4"}}

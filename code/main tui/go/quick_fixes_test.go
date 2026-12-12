@@ -26,10 +26,6 @@ func qfSetup() model {
 	return m
 }
 
-// The Setup page dropped the quick fixes entirely, so nothing in the TUI could
-// reach a single one of them. The backend emitted the `fixes` folder and its
-// rows the whole time; the TUI skipped that folder in two places and nothing
-// ever carried the category across from the shell launcher it replaced.
 func TestTheQuickFixesFolderIsOnTheSetupPage(t *testing.T) {
 	m := qfSetup()
 	want := tuikit.TreeValue(tuikit.TreeFolderPrefix, "fixes")
@@ -44,8 +40,6 @@ func TestTheQuickFixesFolderIsOnTheSetupPage(t *testing.T) {
 	}
 }
 
-// The fixes screen is a tree too: `l` folds the category under the cursor and
-// must never apply the ticked fixes (that would act on a stray keypress).
 func TestQuickFixesLFoldsInsteadOfApplying(t *testing.T) {
 	m := qfSetup()
 	m.nav = append(m.nav, scrQuickFixes)
@@ -72,12 +66,6 @@ func TestQuickFixesLFoldsInsteadOfApplying(t *testing.T) {
 	}
 }
 
-// Enter on the folder must NOT open a second list.
-//
-// The fixes are already child rows of the folder in the same tree as every
-// other category, so the folder expands in place and Enter keeps you on the
-// page. It used to push scrQuickFixes, which showed the same rows again behind
-// an extra keystroke — a sub-screen for a category the tree already renders.
 func TestEnterOnTheFolderStaysOnTheSameScreen(t *testing.T) {
 	m := qfSetup()
 	m.setupPicker = m.setupPicker.KeepCursor(tuikit.TreeValue(tuikit.TreeFolderPrefix, "fixes"))
@@ -90,8 +78,6 @@ func TestEnterOnTheFolderStaysOnTheSameScreen(t *testing.T) {
 	}
 }
 
-// Ticked fix rows must not turn the fixes folder into an install plan: fixes
-// have their own action and their own confirmation.
 func TestFolderEnterOnTickedFixesStaysInert(t *testing.T) {
 	m := qfSetup()
 	m.selected[setupValue("fixes", "wine-menu")] = true
@@ -101,12 +87,8 @@ func TestFolderEnterOnTickedFixesStaysInert(t *testing.T) {
 	}
 }
 
-// And the fixes must actually be IN that tree, or removing the sub-screen
-// would leave no way to reach them at all.
 func TestTheFixesAreRowsInTheTreeNotASubScreen(t *testing.T) {
 	m := qfSetup()
-	// The folder ships collapsed, like every category: open it the way the
-	// user does, with the arrow.
 	m.folderOpen = map[string]bool{"fixes": true}
 	m.setupPicker = m.rebuildSetup()
 	want := tuikit.TreeValue(tuikit.TreeItemPrefix, "fixes:wine-menu")
@@ -118,9 +100,6 @@ func TestTheFixesAreRowsInTheTreeNotASubScreen(t *testing.T) {
 	t.Fatalf("no %q row on the Setup page: removing the sub-screen would strand the fixes", want)
 }
 
-// Enter on a fix's own row asks to run THAT fix rather than offering to
-// install a module called "wine-menu" — and rather than opening the whole
-// fixes screen for a single row.
 func TestEnterOnAFixRowDoesNotTryToInstallAModule(t *testing.T) {
 	m := qfSetup()
 	next, _ := m.update(tuikit.PickerResultMsg{Value: "item:fixes:wine-menu"})
@@ -138,8 +117,6 @@ func TestEnterOnAFixRowDoesNotTryToInstallAModule(t *testing.T) {
 	}
 }
 
-// Tab marks, Enter applies the marked set through a confirmation. Nothing runs
-// before the answer.
 func TestFixesAreAppliedOnlyAfterConfirmation(t *testing.T) {
 	m := qfSetup()
 	m.nav = []screen{scrQuickFixes}
@@ -154,12 +131,10 @@ func TestFixesAreAppliedOnlyAfterConfirmation(t *testing.T) {
 	if got.pendingAction != "quick-fixes" {
 		t.Fatalf("pendingAction = %q", got.pendingAction)
 	}
-	// The MARKED fix is the one that goes, not the one under the cursor.
 	if len(got.pendingFixIDs) != 1 || got.pendingFixIDs[0] != "tui-theme" {
 		t.Errorf("pendingFixIDs = %v, want [tui-theme]", got.pendingFixIDs)
 	}
 
-	// Declining runs nothing.
 	m3, cmd := got.update(tuikit.ConfirmResultMsg{Yes: false})
 	if cmd != nil {
 		t.Error("declining the confirmation started a command")
@@ -167,8 +142,6 @@ func TestFixesAreAppliedOnlyAfterConfirmation(t *testing.T) {
 	_ = m3
 }
 
-// With nothing marked, Enter is never a dead key: it asks about the row under
-// the cursor.
 func TestEnterWithNothingMarkedAsksAboutTheFocusedFix(t *testing.T) {
 	m := qfSetup()
 	m.nav = []screen{scrQuickFixes}
@@ -184,9 +157,6 @@ func TestEnterWithNothingMarkedAsksAboutTheFocusedFix(t *testing.T) {
 	}
 }
 
-// Tab must flip the tick. The global toggle switch runs first and returns
-// unconditionally, so a Tab branch inside the screen's own case would be dead
-// code — the same trap the menu entries screen fell into.
 func TestTabTicksAFix(t *testing.T) {
 	m := qfSetup()
 	m.nav = []screen{scrQuickFixes}
@@ -202,7 +172,6 @@ func TestTabTicksAFix(t *testing.T) {
 	}
 }
 
-// The list is grouped by category, the way the shell picker groups it.
 func TestTheFixesListIsGroupedByCategory(t *testing.T) {
 	m := qfSetup()
 	rows := m.quickFixesList()
@@ -218,10 +187,6 @@ func TestTheFixesListIsGroupedByCategory(t *testing.T) {
 	}
 }
 
-// A tweak is a Setup row of the "tweaks" folder just like a fix is a row of
-// "fixes". Enter on it must queue the TWEAKS catalog (run_tweaks), not the
-// fixes one — otherwise a preference would be run through the repair path, and
-// a key present in neither catalog would fall through to the module installer.
 func TestEnterOnATweakRowQueuesTheTweaksCatalog(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "tweaks", Label: "Tweaks"})
@@ -242,10 +207,6 @@ func TestEnterOnATweakRowQueuesTheTweaksCatalog(t *testing.T) {
 	}
 }
 
-// Quick fixes and tweaks run in the streamed Runner, exactly like a module:
-// the old silent path buffered the whole run until the end, showed one toast
-// and wrote no log. The runner shows the output live, writes a dated log and
-// ends on the "view the full log?" confirmation.
 func TestConfirmingAFixStartsTheStreamedRunner(t *testing.T) {
 	m := qfSetup()
 	m.w, m.h = 120, 40
@@ -283,8 +244,6 @@ func TestConfirmingATweakStartsTheStreamedRunner(t *testing.T) {
 	}
 }
 
-// A successful quick-fix run must leave a dated log on disk and end on the
-// confirmation that offers to read it.
 func TestASuccessfulFixRunWritesALogAndOffersIt(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MOSQUITOMARCHY_LOG_DIR", dir)
@@ -318,23 +277,16 @@ func TestASuccessfulFixRunWritesALogAndOffersIt(t *testing.T) {
 	}
 }
 
-// uninstallTweaksSetup is flatSetup plus a tickable tweak row, in the tree the
-// Uninstall screen shows.
 func uninstallTweaksSetup() model {
 	m := flatSetup()
 	m.treeMode = "uninstall"
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "tweaks", Label: "Tweaks"})
-	// The Uninstall tree prefixes routing keys, exactly as the backend emits
-	// them; a bare key would take the generic module path and hide the bug.
 	it := SetupItemRec{Folder: "tweaks", Key: "tweak:wine-theme", Label: "wine-theme", Info: "dark/light"}
 	m.setupItems = append(m.setupItems, it)
 	m.setupByValue[setupValue("tweaks", "tweak:wine-theme")] = it
 	return m
 }
 
-// In the Uninstall tree a tweak row is a REMOVAL, never "apply this tweak".
-// Enter used to fall into the apply branch: with a set ticked it offered to
-// apply the row under the cursor and ignored the selection.
 func TestEnterOnATweakRowInUninstallModeUninstallsTheSelection(t *testing.T) {
 	m := uninstallTweaksSetup()
 	m.selected[setupValue("tweaks", "tweak:wine-theme")] = true
@@ -354,9 +306,6 @@ func TestEnterOnATweakRowInUninstallModeUninstallsTheSelection(t *testing.T) {
 	}
 }
 
-// Enter on the tweaks FOLDER in Uninstall mode must confirm the ticked set.
-// The fixes/tweaks "folder does nothing" rule used to run first, so Enter on
-// the folder with items ticked did nothing at all.
 func TestEnterOnTheTweaksFolderInUninstallModeUninstallsTheSelection(t *testing.T) {
 	m := uninstallTweaksSetup()
 	m.selected[setupValue("tweaks", "tweak:wine-theme")] = true
@@ -370,9 +319,6 @@ func TestEnterOnTheTweaksFolderInUninstallModeUninstallsTheSelection(t *testing.
 	}
 }
 
-// Enter on a fix row applies the Tab-marked set, not the row under the cursor.
-// The old branch built the confirmation from the cursor alone, so ticking
-// three repairs and pressing Enter on one offered to run only that one.
 func TestEnterOnAFixRowAppliesTheTickedSet(t *testing.T) {
 	m := qfSetup()
 	m.selected[setupValue("fixes", "wine-menu")] = true
@@ -389,8 +335,6 @@ func TestEnterOnAFixRowAppliesTheTickedSet(t *testing.T) {
 	}
 }
 
-// A ticked fix plus a ticked tweak is one confirmation, but two backend
-// subcommands: fixes run first, the tweaks are queued as the next stage.
 func TestEnterOnAMixedSelectionRunsBothKinds(t *testing.T) {
 	m := qfSetup()
 	m.tweaks = []ItemRec{{Key: "wine-menu-tweak", Label: "Wine menu tweak"}}

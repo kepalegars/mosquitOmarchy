@@ -10,7 +10,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// foundationCard is one row of the Settings → Audio foundation menu.
 type foundationCard struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -48,17 +47,12 @@ func foundationStatusCmd() tea.Cmd {
 	}
 }
 
-// foundationActionMsg is the result of an install/remove/set-default action.
 type foundationActionMsg struct {
 	action string
 	id     string
 	err    error
 }
 
-// foundationActionCmd runs apply/remove in the real terminal (sudo/pkexec and
-// gum prompts must stay usable) and adds --restart: the menu warning already
-// told the user the audio graph may cut for a second. The transcript is kept
-// for the result popup.
 func foundationActionCmd(action, id string) tea.Cmd {
 	what := "Foundation install for " + id
 	if action == "remove" {
@@ -74,8 +68,6 @@ func foundationSetDefaultCmd(id string) tea.Cmd {
 	}
 }
 
-// foundationSplitCmd toggles the per-interface audio-panel split. The nodes
-// exist while the card is connected; only the visible entry count changes.
 func foundationSplitCmd(on, id string) tea.Cmd {
 	c := exec.Command("mixbay-audio-foundation", "--split", on, "--device", id)
 	return tea.ExecProcess(c, func(err error) tea.Msg {
@@ -85,16 +77,12 @@ func foundationSplitCmd(on, id string) tea.Cmd {
 
 type shellRestartMsg struct{ err error }
 
-// shellRestartCmd reloads the Omarchy shell so the bar/audio panel rebuilds
-// its cached device lists after a split toggle.
 func shellRestartCmd() tea.Cmd {
 	return func() tea.Msg {
 		return shellRestartMsg{err: exec.Command("omarchy-restart-shell").Run()}
 	}
 }
 
-// selectedSplitCard returns the highlighted interface when it has a
-// Mixbay-owned split (EVO 8/4). The split shortcut is offered only then.
 func (m model) selectedSplitCard() (foundationCard, bool) {
 	val := m.picker.SelectedValue()
 	if !strings.HasPrefix(val, "card:") {
@@ -116,24 +104,18 @@ func foundationResetHistoryCmd() tea.Cmd {
 
 type startupMsg struct{ err error }
 
-// startupApplyCmd re-reads ui.json and writes/removes the autostart line.
 func startupApplyCmd() tea.Cmd {
 	return func() tea.Msg {
 		return startupMsg{err: exec.Command("mixbay-startup", "--apply").Run()}
 	}
 }
 
-// startupPlaceCmd moves the window already open to (or out of) the
-// scratchpad, so toggling "launch in scratchpad" takes effect immediately.
 func startupPlaceCmd() tea.Cmd {
 	return func() tea.Msg {
 		return startupMsg{err: exec.Command("mixbay-startup", "--place").Run()}
 	}
 }
 
-// openExternal starts an external GUI through mixbay-startup, which applies
-// the scratchpad/tiling policy around the new window. With the policy off the
-// helper just launches it.
 func openExternal(bin string) error {
 	return exec.Command("mixbay-startup", "--external", bin).Start()
 }
@@ -227,8 +209,6 @@ func (m model) foundationCardByID(id string) (foundationCard, bool) {
 	return foundationCard{}, false
 }
 
-// foundationConnected reports whether the interface was ever plugged in. The
-// audio foundation is only offered after that first connection.
 func (m model) foundationConnected(id string) bool {
 	for _, c := range m.foundation.Connections {
 		if c.ID == id {

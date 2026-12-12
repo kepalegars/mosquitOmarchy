@@ -13,25 +13,8 @@ Panel {
   property var hostWidget: null
   property var service: null
 
-  // Clicking the red ♪ pins the panel: it stays open and only its card keeps
-  // receiving pointer input, so clicks fall through and other apps stay usable.
   property bool pinned: false
 
-  // Pinning has to survive the bar's single-popout coordinator too. The bar
-  // allows one popout at a time: opening any other toolbar panel (wifi,
-  // bluetooth…) makes it call closeForPopoutSwitch() on whoever currently holds
-  // the popout — Bar.qml requestPopout() — so the JamJamJam panel vanished the
-  // moment the wifi menu opened, pin or no pin. Pinning only shrank the input
-  // region; it never exempted the panel from that hand-off.
-  //
-  // While pinned we therefore decline the hand-off and both panels stay up,
-  // which is what "pinned" promises. Unpinned keeps the shell's behaviour
-  // (switch panels rather than stack them).
-  //
-  // The three lines below mirror Panel.closeForPopoutSwitch() instead of
-  // calling it: a same-named function here shadows the inherited one, and
-  // QML has no Panel.prototype to reach the base implementation through, so
-  // delegating would either be impossible or recurse into this override.
   function closeForPopoutSwitch() {
     if (root.pinned) return
     popoutSwitchClosing = true
@@ -55,13 +38,9 @@ Panel {
   readonly property var mic: snapshot.mic || ({ available: true, muted: false })
   readonly property bool micCut: mic.available === false || mic.muted === true
   readonly property bool paused: snapshot.paused === true
-  // Analysis is LIVE: the mic/monitor capture confirms it is on right now
-  // (subscriber = hold active or panel opened).
   readonly property bool analyzing: snapshot.recording === true
-  // Manual entry (right-click on the KEY/BPM cards): an inline editor. Only
-  // a reset returns those cards to their live state.
   property bool manualEditing: false
-  property string manualTarget: ""   // "key" | "bpm"
+  property string manualTarget: ""
   readonly property string dashGlyph: "—"
   readonly property bool needsReset: snapshot.needsReset === true
   readonly property var configState: snapshot.config || ({ noteNaming: "flats", showChordBox: false })
@@ -75,20 +54,12 @@ Panel {
   readonly property real metronomeBpm: root.bpm > 0 ? root.bpm : Number(metronome.bpm || 120)
   property bool beatPulse: false
   property bool settingsVisible: false
-  // FIXED settings size: the settings pane occupies the layout-cost of the
-  // main page it replaces (cards + tuner + chord zone + fretboard + the
-  // hidden column gaps minus the visible ones), CONSTANT — it does not
-  // follow whatever the main page was rendering at open time.
   function toggleSettings() {
     root.settingsVisible = !root.settingsVisible
-    // Ask for the capture sources as the settings OPEN, not at start-up: the
-    // list is only useful here, and reading PipeWire while the panel is doing
-    // anything else is what the audio panel warns about.
     if (root.settingsVisible)
       root.refreshTunerInputs();
   }
 
-  // One white flash per beat while the metronome runs, at the analysed BPM.
   Timer {
     running: root.metronomeEnabled
     interval: Math.max(80, 60000 / Math.max(40, root.metronomeBpm))
@@ -117,18 +88,6 @@ Panel {
   readonly property real cents: tunerActive ? Number(tuner.cents || 0) : 0
   readonly property bool inTune: tunerActive && Math.abs(cents) <= 4
 
-  // ── the reading outlives the detection ──
-  //
-  // A pitch detector drops out constantly: between two plucks, while the peg
-  // is still moving, on any frame that straddles two strings. Blanking the
-  // display on the first such frame means the note you were reading vanishes
-  // before you have read it — which is worse than useless on a tuner, because
-  // it is the one thing the display exists to tell you.
-  //
-  // So the last reading is kept and shown until it is genuinely stale. The clock
-  // is a timer rather than Date.now() read in a binding because a binding only
-  // re-evaluates when its inputs change, and "nothing changed" is exactly the
-  // case that has to expire on its own.
   readonly property real holdSeconds: 2.5
   property real clockMs: 0
   property string heldNote: ""
@@ -137,9 +96,6 @@ Panel {
   property real heldCents: 0
   property double heldAtMs: -1e9
 
-  // Live reading while there is one, the held one while there is not, nothing
-  // once the hold has expired. Everything below reads these, never the raw
-  // tuner fields, so the needle cannot snap back to the centre mid-gap.
   readonly property bool tunerShowing: tunerActive || (clockMs - heldAtMs) < holdSeconds * 1000
   readonly property string shownNote: tunerActive ? tunerNote : (tunerShowing ? heldNote : "")
   readonly property int shownOctave: tunerActive ? tunerOctave : (tunerShowing ? heldOctave : 0)
@@ -152,8 +108,6 @@ Panel {
     running: true
     onTriggered: {
       root.clockMs = Date.now();
-      // Sampled here rather than on the snapshot so the held copy is as fresh
-      // as the live one; the panel gets its snapshot every 250 ms.
       if (root.tunerActive) {
         root.heldNote = root.tunerNote;
         root.heldOctave = root.tunerOctave;
@@ -166,25 +120,12 @@ Panel {
   readonly property color foreground: Color.popups.text
   readonly property color accent: Color.accent
   readonly property color muted: Color.muted
-  // A cut microphone is a hard error, so it renders in the shell's error
-  // colour. Color has no `red` member (only foreground/background/accent/
-  // urgent/muted) — asking for one yields `undefined`, which QML rejects
-  // with "Unable to assign [undefined] to QColor" and then paints black on
-  // a near-black card. Color.urgent is the supported error token and is fed
-  // straight from the theme's `red`/`color1` key by Color.loadColors(), so
-  // on achraf67 it is #ed1c24; themes without either key still get the
-  // built-in #a55555 red rather than nothing at all.
   readonly property color micAlert: Color.urgent
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  // The fretboard is only drawn once a key is confidently established, and it
-  // follows the analysis INPUT (PC audio or microphone) automatically.
   readonly property bool showFretboard: root.keyStable && root.keyName !== ""
     && !root.noChordSignal && (guitar && guitar.dots && guitar.dots.length > 0)
 
-  // Input regions for the popup surface. Unpinned = the whole screen (so an
-  // outside click dismisses). Pinned = only the card rect, so the compositor
-  // routes clicks elsewhere to the apps below while the panel stays visible.
   property Region fullInputRegion: Region {
     width: popup.screenW
     height: popup.screenH
@@ -201,28 +142,17 @@ Panel {
   readonly property real cardAvailable: Math.max(0, keyCardsRow.width - keyCardsRow.spacing * Math.max(0, visibleCardCount - 1))
   readonly property int headerHeight: Style.space(44)
   readonly property int fretboardHeight: showFretboard ? Style.space(180) : 0
-  // Chord zone: LAST-DETECTED chord, separate from the fretboard, toggled
-  // from settings, ALWAYS its fixed max height (placeholder when empty).
   readonly property bool showChordBox: configState.showChordBox === true
   readonly property int chordBoxHeight: showChordBox ? Style.space(56) : 0
   readonly property bool aecEnabled: configState.aecEnabled === true
-  // Note at caption*4 (40px) + the 22px track + one body line, with the 14px
-  // card padding top and bottom, plus room for the mic-muted line.
   readonly property int tunerHeight: Style.space(132)
 
   function open() { controller.show() }
   function close() { controller.hide() }
   function toggle() { opened ? close() : open() }
 
-  // Black or white, whichever reads best on the given fill (BT.601 luminance).
   readonly property int valueRowHeight: Style.space(34)
-  // Every settings row's label uses this fixed width so all the buttons /
-  // interactive zones start on the SAME vertical line.
   readonly property int settingsLabelWidth: Style.space(120)
-  // Tuner input picker. The list comes from the backend rather than from
-  // Pipewire.nodes directly: this plugin creates a capture stream every time the
-  // panel opens, and the audio panel documents that reading node.properties
-  // while capture streams appear can destabilise Quickshell's Pipewire service.
   property var tunerInputs: []
   property string tunerInput: ""
   property bool tunerInputsLoading: false
@@ -248,9 +178,6 @@ Panel {
   }
   readonly property int cardMetaHeight: Style.space(13)
 
-  // ── Manual entry (right-click on the KEY / BPM cards) ─────────────
-  // Pins a value that survives until a reset ('r' / resetAnalysis). The
-  // inline editor takes the keyboard (the key catcher is blocked meanwhile).
   function beginManual(target) {
     root.manualTarget = String(target)
     root.manualEditing = true
@@ -276,9 +203,6 @@ Panel {
     if (root.service) root.service.setManualBpm(String(next))
   }
 
-  // TAP TEMPO: sum of the last inter-taps (mean of ≤6, clamped 40-240);
-  // a gap > 2.5 s starts a fresh phrase. Focus returns to the field so
-  // Enter applies without an extra click.
   property real tapLast: 0
   property real tapSum: 0
   property int tapCount: 0
@@ -291,7 +215,6 @@ Panel {
       root.tapSum += (now - root.tapLast)
       root.tapCount += 1
       if (root.tapCount > 6) {
-        // Classic tap decaying average: keep the tail smooth.
         root.tapSum = Math.max(50, root.tapSum * 0.8)
         root.tapCount = 5
       }
@@ -309,10 +232,6 @@ Panel {
     return (0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b) < 0.5 ? "#ffffff" : "#000000"
   }
 
-  // AUTO-CONTRAST helper: what color is actually BEHIND a text sitting on an
-  // alpha-tinted card? Compose the theme background with the tint first, then
-  // pick black/white for that composite (white text can make a card
-  // unreadable when its accent tint brightens the panel bg, and vice versa).
   function toneComposite(fill, a) {
     var bgc = Qt.color(Color.background)
     var f = Qt.color(fill)
@@ -326,11 +245,7 @@ Panel {
     return root.contrastText(root.toneComposite(fill, a))
   }
 
-  // KEY→Hz root hint: approximate frequency of the SCALE ROOT note the key
-  // implies (A4 = 440 Hz). Parsing handles flats/sharps names (Bb = A#, C#…).
   function keyRootHz(keyLabel) {
-    // The lone keyLabel may be "F", "F♯m", "B♭ major" — trim to "m2" and cut
-    // at the first which is neither a note letter nor accidental.
     var name = String(keyLabel || "")
     if (name === "") return ""
     var pc = { "C":0, "D":2, "E":4, "F":5, "G":7, "A":9, "B":11 }
@@ -347,14 +262,8 @@ Panel {
   readonly property real gridRowHeight: Style.space(30)
 
   onOpenedChanged: {
-    // Analysis follows the panel lifecycle: reset + start on open,
-    // stop as soon as the panel is not visible.
     if (!opened) {
       root.pinned = false
-      // A manual editor left open when the panel closes used to keep
-      // manualEditing true, and on the NEXT open the key catcher was still
-      // `blocked` -- every shortcut (p, m, r, comma) silently dead until
-      // Escape was pressed on a field that was no longer there.
       root.manualEditing = false
     }
     if (root.service) root.service.setVisible(opened)
@@ -367,8 +276,6 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    // Pinned: shrink the input region to the card so the rest of the screen
-    // stays clickable (other apps usable) while the panel remains open.
     mask: root.pinned ? root.pinnedInputRegion : root.fullInputRegion
     contentWidth: popup.fittedContentWidth(Style.space(440), Style.space(560))
     contentHeight: popup.fittedContentHeight(column.implicitHeight, Style.space(760))
@@ -376,18 +283,9 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      // While the inline manual editor is open, all keys go to the editor.
       blocked: root.manualEditing
       onCloseRequested: root.close()
       onTextKey: function(text) {
-        // When the panel is PINNED, only capture keys if the popup actually
-        // holds the keyboard focus — otherwise let the key fall through to
-        // the app under the (semi-transparent) panel. The old test compared
-        // against contentItem, which is wrong the moment ANY inner item
-        // (the pin button, a card…) is focused — that is why unpinning with
-        // 'p' "never worked". Compare against the keyCatcher's OWN focus
-        // state instead: the catcher is the panel's focusTarget, so if the
-        // user is typing inside the panel, IT has the focus chain.
         var key = String(text || "").toLowerCase()
         if (root.pinned && !keyCatcher.activeFocus && key !== "p") {
           return
@@ -397,19 +295,9 @@ Panel {
           return
         }
         if (key === "r" && root.service) root.service.resetAnalysis()
-        // 'p' pins AND unpins; ',' pauses (single key — Shift+P was
-        // unreliable through the catcher).
-        //
-        // There is deliberately NO 'h' binding here: Omarchy's
-        // PanelKeyCatcher matches `event.text === "h"` as a cursor-left move
-        // and sets event.accepted BEFORE the single-char textKey branch, so an
-        // 'h' case in this handler is unreachable. Arrow/hjkl all feed
-        // moveRequested, which this panel does not use. 'p' is the only pin
-        // key, which is also what the panel's own hint and tooltip advertise.
         else if (key === "p") root.pinned = !root.pinned
         else if (key === "," && root.service) root.service.togglePaused()
         else if (key === "s") root.toggleSettings()
-        // 'm' toggles the METRONOME.
         else if (key === "m" && root.service) root.service.setMetronome(!root.metronomeEnabled)
         else if (key === "+" || key === "=") root.nudgeBpm(5)
         else if (key === "-" || key === "_") root.nudgeBpm(-5)
@@ -422,7 +310,6 @@ Panel {
         anchors.top: parent.top
         spacing: Style.spacing.md
 
-        // ─── Header: title + reset icon ───────────────────────────
         Item {
           id: headerItem
           width: parent.width
@@ -435,8 +322,6 @@ Panel {
             spacing: Style.spacing.sm
             readonly property int pinIconSize: Style.space(24)
 
-            // Red music-note icon: click to pin the panel. Hovering shows the
-            // hint. Pinned, the panel stays open and other apps stay usable.
             Button {
               id: pinButton
               anchors.verticalCenter: parent.verticalCenter
@@ -444,9 +329,6 @@ Panel {
               height: Style.space(26)
               text: ""
               bordered: false
-              // `active` paints the selected FILL without the `selected`
-              // icon-recolor (Button.qml recolors the glyph only for
-              // `selected`), so the ♪ keeps its red identity while pinned.
               active: root.pinned
               foreground: Color.urgent
               accent: root.accent
@@ -456,26 +338,16 @@ Panel {
                 ? "Pinned — click (or press p) to unpin and let it close normally"
                 : "Pin the panel (p) — keep it open while you use other apps"
 
-              // The pin button's mark is the plugin's DRAWN note, the same
-              // component the bar widget uses. It used to be a "♪" font glyph,
-              // so this mark and the one in the bar were two different drawings
-              // that happened to look similar — this one took its weight and
-              // slant from whatever font the panel resolved.
               NoteGlyph {
                 anchors.centerIn: parent
                 width: Style.space(17)
                 height: width
-                // Always the theme's red, pinned or not: the `active` state
-                // paints the button's fill without recolouring the glyph, which
-                // was the whole point of drawing it here.
                 color: Color.urgent
               }
               onClicked: root.pinned = !root.pinned
             }
 
             Item {
-              // Align the visual centre of the lowercase x-height body with
-              // the centre of the ♪ box, independent of font size.
               width: titleText.implicitWidth
               height: titleText.implicitHeight
 
@@ -490,7 +362,6 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: Math.round(titleFm.ascent - titleFm.xHeight / 2 - titleFm.height / 2)
                 text: "jamjamjam"
-                // Red while the analyzer is LIVE (mic/monitor capture running)
                 color: root.analyzing ? Color.urgent : root.foreground
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.heading
@@ -500,7 +371,6 @@ Panel {
             }
           }
 
-          // Header controls: reset · pause · input · settings (gear).
           Row {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -547,8 +417,6 @@ Panel {
               text: ""
               selected: root.inputIsMic
               bordered: false
-              // Both the PC-audio and the mic icons are drawn in the theme
-              // accent (same treatment as the other header buttons).
               foreground: root.accent
               accent: root.accent
               horizontalPadding: 0
@@ -578,7 +446,6 @@ Panel {
           }
         }
 
-        // ─── Key / BPM / chord cards ──────────────────────────────
         Item {
           visible: !root.settingsVisible && root.visibleCardCount > 0
           width: parent.width
@@ -590,7 +457,6 @@ Panel {
             anchors.fill: parent
             spacing: Style.spacing.sm
 
-            // ── KEY card: right-click to pin a manual key (reset clears) ──
             Rectangle {
               id: keyCard
               visible: root.showKeyCard
@@ -650,8 +516,6 @@ Panel {
               }
             }
 
-            // ── BPM card: left-click toggles the metronome, right-click pins
-            //    a manual tempo (reset clears) ──
             Rectangle {
               id: bpmCard
               visible: root.showBpmCard
@@ -692,7 +556,6 @@ Panel {
                   font.pixelSize: Style.space(32)
                   font.bold: true
                 }
-                // Same reserved meta row as KEY so the labels line up.
                 Text {
                   anchors.horizontalCenter: parent.horizontalCenter
                   height: root.cardMetaHeight
@@ -719,8 +582,6 @@ Panel {
               }
             }
 
-            // ── CHORD card: same three-row layout (label / value / meta) and
-            //    the SAME dash as the other cards ──
             Rectangle {
               id: chordCard
               visible: root.showChordCard
@@ -764,7 +625,6 @@ Panel {
             }
           }
 
-          // Inline manual editor overlay (right-click on KEY/BPM).
           Rectangle {
             id: manualEditor
             visible: root.manualEditing && root.visibleCardCount > 0
@@ -773,18 +633,11 @@ Panel {
             color: Util.alpha(Color.background, 0.92)
             border.width: 1
             border.color: root.accent
-            // The overlay keeps the focus chain and forwards keys to the
-            // field, so Esc (and Enter) work even if the inner editor loses
-            // focus (e.g. after clicking TAP or anywhere else).
             focus: root.manualEditing
             Keys.forwardTo: [manualInput]
             Keys.onEscapePressed: root.cancelManual()
             Keys.onReturnPressed: root.commitManual()
             Keys.onEnterPressed: root.commitManual()
-            // Clicking anywhere outside the fields (the TAP button, the card
-            // itself, the panel background) must end the edit. Otherwise the
-            // overlay keeps the focus chain AND keeps the catcher blocked, so
-            // the shortcuts stay dead with nothing on screen to explain it.
             MouseArea {
               anchors.fill: parent
               z: -1
@@ -813,8 +666,6 @@ Panel {
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }
-              // Manual-input row: the text field sits LEFT and stretches to
-              // just before the TAP button (no overlap at any width).
               Item {
                 width: parent.width
                 height: Style.space(30)
@@ -845,9 +696,6 @@ Panel {
                   }
                 }
 
-                // TAP: tap repeatedly on the beat; the BPM is the average of
-                // the last inter-taps (smoothed), resets after 2.5 s of
-                // silence. For the BPM editor only.
                 Button {
                   id: tapButton
                   anchors.right: parent.right
@@ -869,16 +717,6 @@ Panel {
         }
 
 
-        // ─── Tuner ───────────────────────────────────────────────────────
-        // The reading, laid out the way Pitchfork lays it out: one surface
-        // that the in-tune state tints as a whole, a note at display size, and
-        // a cents track whose centre band IS the tolerance rather than a mark
-        // that has to be interpreted.
-        //
-        // Colours are jamjamjam's (root.accent / root.muted / root.foreground);
-        // only the shape and the proportions are forked. Notably NOT taken: the
-        // instrument switcher and its dropdowns. jamjamjam has its own, and they
-        // have nothing to do with hearing a pitch.
         Item {
           visible: !root.settingsVisible
           width: parent.width
@@ -889,20 +727,11 @@ Panel {
             id: tunerCard
             anchors.fill: parent
             radius: Style.cornerRadius * 2
-            // The whole surface tints, not just the note text. A colour change
-            // buried inside a wall of text is something the player has to look
-            // for, which is the opposite of what a tuner is for while both
-            // hands are on the instrument.
             color: root.micCut
               ? "transparent"
               : (root.tunerActive
                 ? (root.inTune ? Util.alpha(root.accent, 0.16) : Util.alpha(root.foreground, 0.06))
                 : Util.alpha(root.foreground, 0.04))
-            // Always one pixel wide, and coloured rather than removed when in
-            // tune. A border that APPEARS shrinks the card's inner box by a
-            // pixel on each side, so hitting the note nudged every child inside
-            // the card by one pixel — a small jump at exactly the moment the
-            // reading is supposed to feel solid.
             border.width: 1
             border.color: root.inTune ? Util.alpha(root.accent, 0.55) : "transparent"
 
@@ -915,40 +744,24 @@ Panel {
               anchors.rightMargin: Style.space(14)
               spacing: Style.space(8)
 
-              // ── the note ──
               Text {
                 textFormat: Text.PlainText
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                // shownNote / shownOctave, not the raw tuner fields: the held
-                // reading keeps the last note on screen instead of the "—".
                 text: root.micCut
                   ? "—"
                   : (root.tunerShowing
                     ? (root.shownNote + (root.shownOctave > 0 ? String(root.shownOctave) : ""))
                     : "—")
-                // Held readings are dimmed rather than blanked, so it is obvious
-                // that the note is being remembered and not heard right now.
                 color: root.tunerActive && !root.micCut
                   ? (root.inTune ? root.accent : root.foreground)
                   : (root.tunerShowing && !root.micCut ? root.muted : root.muted)
                 opacity: root.tunerActive ? 1 : 0.55
                 font.family: root.fontFamily
-                // Pitchfork scales subtitle by 2.2 against a larger base
-                // token; on jamjamjam's scale that lands around 29px, smaller
-                // than the 40px the old tuner used. Pinning the note to the
-                // height it had before keeps the reading the most prominent
-                // thing in the box, which is the whole point of a tuner.
                 font.pixelSize: Math.round(Style.font.caption * 4)
                 font.bold: true
               }
 
-              // ── cents track ──
-              // The needle spans -50..+50 cents, the full distance to the
-              // neighbouring semitone either way, so a reading can never leave
-              // the track. The centre band is the +/-5 cents that counts as in
-              // tune, drawn to scale, so the tolerance is visible rather than
-              // implied.
               Rectangle {
                 id: tunerTrack
                 width: parent.width
@@ -971,8 +784,6 @@ Panel {
                   color: Util.alpha(root.foreground, 0.45)
                 }
 
-                // Which way the peg turns. The sign in the line below states it
-                // but cannot show it.
                 Text {
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
@@ -999,20 +810,12 @@ Panel {
                   width: Style.space(3)
                   height: parent.height
                   radius: width / 2
-                  // Always drawn, like the track and the ticks around it, so
-                  // the gauge is never half-drawn when the tuner goes idle.
                   color: root.micCut
                     ? Util.alpha(root.foreground, 0.25)
                     : (root.tunerActive ? (root.inTune ? root.accent : Color.urgent) : Util.alpha(root.foreground, 0.4))
-                  // shownCents, so a dropout holds the needle where the last
-                  // reading put it instead of snapping to the centre and back.
                   x: Math.max(0, Math.min(tunerTrack.width - width,
                       (tunerTrack.width - width) * (Math.max(-50, Math.min(50, root.shownCents)) + 50) / 100))
 
-                  // Short, and eased out: the needle has to arrive before the
-                  // next reading replaces it. At 90 ms a fast passage visibly
-                  // trailed the pitch; 55 ms with an out-cubic keeps small
-                  // corrections crisp without snapping on the big jumps.
                   Behavior on x {
                     NumberAnimation {
                       duration: 55
@@ -1022,28 +825,17 @@ Panel {
                 }
               }
 
-              // ── the reading, in words ──
-              // Cents AND frequency on one line. The sign says which way the peg
-              // turns, and the hertz is the number a player can check against a
-              // tuner app while tuning by feel.
               Text {
                 textFormat: Text.PlainText
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 visible: !root.micCut
-                // Fixed height, always. With the natural height this Text was
-                // empty whenever no note was detected, so it collapsed to zero
-                // and everything anchored below it jumped DOWN by one line the
-                // moment a reading appeared — and back up when it went. The
-                // height is pinned to a single body line and the text is
-                // centred inside it, so the layout is the same in both states.
                 height: Style.font.body * 1.4
                 verticalAlignment: Text.AlignVCenter
                 text: root.tunerShowing && root.shownFreq > 0
                   ? (root.shownCents > 0 ? "+" : "") + Math.round(root.shownCents) + " cents  ·  " + root.shownFreq.toFixed(2) + " Hz"
                   : ""
                 color: root.muted
-                // Dimmed while held, for the same reason as the note.
                 opacity: root.tunerActive ? 1 : 0.55
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.body
@@ -1053,8 +845,6 @@ Panel {
               }
             }
 
-            // "mic muted" sits OUTSIDE the card so the card never pretends to
-            // hold a reading it does not have.
             Text {
               anchors.centerIn: parent
               visible: root.micCut && !root.tunerActive
@@ -1072,10 +862,6 @@ Panel {
         }
 
 
-        // ─── Detected-chord naming zone (the RED one) ─────────────
-        // Toggleable from settings and ALWAYS at its fixed max size when
-        // shown — even with nothing detected (placeholder dots) — and it is
-        // a separate block from the fretboard (independent of its height).
         Item {
           id: chordZone
           visible: !root.settingsVisible && root.showChordBox
@@ -1127,7 +913,6 @@ Panel {
           }
         }
 
-        // ─── Guitar fretboard ─────────────────────────────────────
         Item {
           visible: !root.settingsVisible
           width: parent.width
@@ -1135,7 +920,6 @@ Panel {
           implicitHeight: root.fretboardHeight
           clip: true
 
-          // (grey wrapper removed — show the content directly)
           Column {
             anchors.fill: parent
             anchors.margins: Style.spacing.sm
@@ -1196,8 +980,6 @@ Panel {
                 width: parent.width
                 height: Math.max(Style.space(90), parent.height - fretLegend.height - Style.spacing.xs)
 
-                // String-note column to the LEFT of the fretboard (high E at
-                // the top, low E at the bottom — standard guitar orientation).
                 Column {
                   id: stringNoteColumn
                   width: Style.space(14)
@@ -1210,7 +992,6 @@ Panel {
                     delegate: Item {
                       width: parent.width
                       height: parent.height / 6
-                      // High E (string index 5) at the top, low E at the bottom.
                       property string note: {
                         var arr = root.guitar.strings || []
                         var i = 5 - index
@@ -1229,9 +1010,6 @@ Panel {
                 }
 
                 GuitarFretboard {
-                  // The 12th-fret case (double-dot octave marker) is hidden
-                  // (12-fret boards stop before the standard 12/14 double dot,
-                  // so a marker there reads as "12" written on the neck).
                   anchors.left: stringNoteColumn.right
                   anchors.leftMargin: Style.spacing.xs
                   anchors.right: parent.right
@@ -1247,11 +1025,6 @@ Panel {
             }
           }
 
-        // ─── Plugin settings (gear) — FIXED pane, SCROLLABLE content ──
-        // The toggling via 's' / the gear only swaps the CONTENT of the same
-        // pane: the panel size never changes, and the content scrolls inside
-        // a bounded, wheel/drag-friendly Flickable so the whole set of
-        // settings fits whatever the configured panel height is.
         Column {
           id: settingsContent
           visible: root.settingsVisible
@@ -1279,10 +1052,6 @@ Panel {
           Flickable {
             id: settingsFlick
             width: parent.width
-            // The settings pane sizes to its CONTENT (no big empty area):
-            // it shrinks to whatever the settings rows need, capped so a
-            // long list still scrolls. The pinned footer (version) sits
-            // below, always at the very bottom.
             height: Math.min(settingsRows.implicitHeight, Style.space(360))
             implicitHeight: height
             contentWidth: width
@@ -1297,19 +1066,6 @@ Panel {
               spacing: Style.spacing.sm
               topPadding: Style.space(4)
 
-              // Tuner input. Which device the tuner listens to.
-              //
-              // A dropdown, not a pair of arrows. The list is every capture
-              // source on the machine — a desktop with an interface, a laptop
-              // mic and a webcam has several, and stepping through them one at a
-              // time to find the right one is a worse way to pick than looking
-              // at the list.
-              //
-              // Shaped like every other settings row (caption Text + control in a
-              // Row) rather than as its own stacked block: PitchDropdown grows a
-              // caption of its own whenever `label` is set, which made this row
-              // taller than its neighbours and pushed the rest of the list down.
-              // The caption is this row's Text, so `label` stays empty.
               Row {
                 id: tunerInputRow
                 width: parent.width
@@ -1329,18 +1085,7 @@ Panel {
                   width: Math.max(0, parent.width - root.settingsLabelWidth - Style.spacing.sm)
                   label: ""
                   fontFamily: root.fontFamily
-                  // Matches the kit Button these rows use: a caption line plus
-                  // the vertical padding twice. PitchDropdown's own default is
-                  // Style.spacing.controlHeight (28), which is taller than a
-                  // caption Button (~19) and left the dropdown sticking out.
                   rowHeight: Math.round(Style.font.caption * 1.3) + Style.spacing.xs * 2
-                  // Pitchfork's options are {value, label}; the backend returns
-                  // {name, label}, so the value key is mapped across here rather
-                  // than duplicated in the backend.
-                  //
-                  // The backend's list ALREADY starts with the "System default"
-                  // entry, so it is used as-is: prepending another one here is
-                  // what put two System default rows in the open menu.
                   options: {
                     var rows = [];
                     for (var i = 0; i < root.tunerInputs.length; i++)
@@ -1357,7 +1102,6 @@ Panel {
                 }
               }
 
-              // Note naming (flats / sharps)
               Row {
                 width: parent.width
                 spacing: Style.spacing.sm
@@ -1397,7 +1141,6 @@ Panel {
                 }
               }
 
-              // Note card below the tuner (chordZone visibility), off by default.
               Row {
                 width: parent.width
                 spacing: Style.spacing.sm
@@ -1438,7 +1181,6 @@ Panel {
                 }
               }
 
-              // Per-card visibility and automatic analysis.
               Repeater {
                 model: [
                   { label: "KEY CARD", key: "showKeyCard", value: root.showKeyCard },
@@ -1486,9 +1228,6 @@ Panel {
                 }
               }
 
-              // AEC (mic↔PC-audio phase subtraction for the tuner).
-              // Off by default; the hint is about output audio, NOT
-              // "speaker monitor" (the user despised that phrasing).
               Row {
                 width: parent.width
                 spacing: Style.spacing.sm
@@ -1530,7 +1269,6 @@ Panel {
                 }
               }
 
-              // ─── Metronome sound: volume + preset + custom import ──
               Row {
                 width: parent.width
                 spacing: Style.spacing.sm
@@ -1609,7 +1347,6 @@ Panel {
                   onClicked: if (root.service) root.service.setClickCustom(!(root.metronome.custom === true))
                 }
                 Item {
-                  // fill so the row below the buttons (custom file names) wraps
                   height: Style.font.caption
                   width: Style.space(4)
                 }
@@ -1631,7 +1368,6 @@ Panel {
             }
           }
 
-          // ─── Pinned footer (always at the very bottom of the pane) ──
           Text {
             width: parent.width
             color: Util.alpha(root.foreground, 0.6)

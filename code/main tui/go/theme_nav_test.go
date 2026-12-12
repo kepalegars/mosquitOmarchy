@@ -7,12 +7,6 @@ import (
 	"mosquitomarchy.local/tui-kit"
 )
 
-// "Back" on the theme success screen must land on the main menu.
-//
-// It landed on the runner instead. The create path replaced the stack with
-// [working] and then PUSHED the success screen, so Back popped exactly one
-// screen and uncovered the runner: the raw log, no frame, no way off it. That
-// read as "Back takes me to the log and traps me there", which is what it did.
 func TestThemeDoneBackReachesTheMenu(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -30,8 +24,6 @@ func TestThemeDoneBackReachesTheMenu(t *testing.T) {
 		t.Fatalf("stack is %v, want the success screen alone over the menu", mm.nav)
 	}
 
-	// The log is the end of the flow: Esc off it must reach the MENU, in one
-	// press, not go back to the success screen and need a second one.
 	logFile := t.TempDir() + "/create.log"
 	if err := os.WriteFile(logFile, []byte("out\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,9 +47,6 @@ func TestThemeDoneBackReachesTheMenu(t *testing.T) {
 	}
 }
 
-// Applying must not leave the success screen under the runner: the run then
-// finishes on top of it again, and Esc pops whatever is left rather than the
-// menu.
 func TestThemeApplyDoesNotStack(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

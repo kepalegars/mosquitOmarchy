@@ -6,10 +6,6 @@ import (
 	"path/filepath"
 )
 
-// labelsPath is per-card block naming. Keys are "<node>" for a whole block or
-// "<node>|<channel>" for one channel, so a name follows the card across every
-// recipe instead of being retyped. Values are the short label shown in the
-// picker; an empty value is deleted by the caller.
 func labelsPath() string { return filepath.Join(Dir(), "labels.json") }
 
 func LoadLabels() map[string]string {

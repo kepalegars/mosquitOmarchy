@@ -18,9 +18,6 @@ func moveModel(t *testing.T) model {
 	return m
 }
 
-// The Move page is the Levels page only, with a single Levels tab like the
-// UGM192's, and the 44.1 kHz limitation is on screen even when the card is
-// online: that note is the whole point.
 func TestMovePageShowsLevelsAndTheRateNote(t *testing.T) {
 	out := stripANSI(moveModel(t).moveView())
 	for _, want := range []string{"Levels", "Ableton Move", "Capture", "Playback (USB)", "44.1kHz", "reset peaks"} {
@@ -33,8 +30,6 @@ func TestMovePageShowsLevelsAndTheRateNote(t *testing.T) {
 	}
 }
 
-// The title sits on the right edge like the UGM192/EVO headers: the card's
-// dot + name end where the section border ends, not at the left margin.
 func TestMoveHeaderIsRightAligned(t *testing.T) {
 	m := moveModel(t)
 	out := stripANSI(m.moveView())
@@ -54,8 +49,6 @@ func TestMoveHeaderIsRightAligned(t *testing.T) {
 	t.Fatalf("right-aligned header not found:\n%s", out)
 }
 
-// The preset routes to the Move renderer even when the id is a downloaded
-// card with the same preset.
 func TestMovePresetRoutesToMovePage(t *testing.T) {
 	m := model{deviceID: "some-imported-card", preset: "move"}
 	if !m.isMoveDevice() || m.isUGMDevice() || m.isEvoDevice() {

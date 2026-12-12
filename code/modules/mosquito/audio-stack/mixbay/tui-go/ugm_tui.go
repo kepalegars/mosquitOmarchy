@@ -1,7 +1,3 @@
-// UGM192 panel — the EVO 4 frame for what the ESI actually exposes in
-// software. The card is class-compliant with one USB Feature Unit: output
-// volume (0..64 = -64..0 dB, L/R joined) and a joined mute. GAIN, MONITOR and
-// 48V are front-panel hardware, so they never become rows here.
 package main
 
 import (
@@ -14,10 +10,7 @@ import (
 )
 
 const (
-	ugmContentW = 62
-	// Tab body heights: the controls card is 7 rows, the EVO-style Levels
-	// page (titles, readouts, 12-row bars, channel labels) is 15. The panel
-	// reserves the taller one so the tab bar never jumps between views.
+	ugmContentW  = 62
 	ugmBodyRows  = 7
 	ugmLevelRows = 2 + 12 + 1
 	ugmTotalH    = 2 + ugmLevelRows + 5
@@ -30,7 +23,6 @@ func (m model) isUGMDevice() bool {
 	return m.deviceID == drivers.DevUGM192
 }
 
-// ugmVolFrac maps the UGM192's -64..0 dB scale onto the fader's 0..1.
 func ugmVolFrac(spec drivers.Spec, db float64) float64 {
 	span := spec.VolMax - spec.VolMin
 	if span <= 0 {
@@ -53,7 +45,6 @@ func (m model) ugmView() string {
 		sectionW = w
 	}
 	cx := (w - sectionW) / 2
-	// The EVO status line must not leak onto the UGM panel.
 	u := m.evo
 	u.statusMsg = ""
 	page, ok := m.currentPage()
@@ -70,9 +61,6 @@ func (m model) ugmView() string {
 	if bodyRows == 0 {
 		bodyRows = ugmBodyRows
 	}
-	// A one-model panel keeps its title bar even when an older card's blocks
-	// predate the tabBar entry: the bar is the page's chrome, not a tab strip
-	// the card can turn off without losing its name and connection dot.
 	header := 2
 	totalH := header + bodyRows + 5
 	if w < 44 || h < totalH {
@@ -116,7 +104,6 @@ func (m model) ugmView() string {
 	return c.render(pal)
 }
 
-// ugmTabBar is the EVO tab bar with only the two views the UGM192 has.
 func (r *evoRender) ugmTabBar(row, cx, sectionW int, levels bool) {
 	const ctrlLabel, levLabel = " Controls ", " Levels "
 	lineAttr := evoStyle{col: cAccent}
@@ -140,8 +127,6 @@ func (r *evoRender) ugmTabBar(row, cx, sectionW int, levels bool) {
 	r.put(activeX, row+1, strings.Repeat(" ", activeW), lineAttr)
 }
 
-// singleTabBar is the same bar for a page with one view: the tab still says
-// where the page is, and the card name keeps the right edge.
 func (r *evoRender) singleTabBar(row, cx, sectionW int, label string) {
 	lineAttr := evoStyle{col: cAccent}
 	r.put(cx+1, row, label, evoStyle{col: cOnAccent, bg: cAccent, bold: true})
@@ -150,7 +135,6 @@ func (r *evoRender) singleTabBar(row, cx, sectionW int, label string) {
 	r.put(cx+1, row+1, strings.Repeat(" ", len([]rune(label))), lineAttr)
 }
 
-// cardTitle draws the online dot and the card name against the right edge.
 func (r *evoRender) cardTitle(row, cx, sectionW int) {
 	name := r.spec.Display
 	if r.spec.Version != "" {
@@ -172,8 +156,6 @@ func (r *evoRender) cardTitle(row, cx, sectionW int) {
 	r.put(rightX+len([]rune(dot)), row, name, nameAttr)
 }
 
-// ugmControlsBody draws the single software control exactly like an EVO
-// section: fader, value + [m], then the USB meter row.
 func (r *evoRender) ugmControlsBody(row, cx, sectionW int) {
 	bw := sectionW - 2
 	sw := bw - evoSliderOff
@@ -199,8 +181,6 @@ func (r *evoRender) ugmControlsBody(row, cx, sectionW int) {
 	r.boxBot(row+4, cx, bw)
 }
 
-// ugmLevelsBody is the EVO 8 Levels page reduced to what the card carries:
-// Capture (IN1/IN2) left, Playback (USB) right, dB barometer on the left.
 func (r *evoRender) ugmLevelsBody(row, cx, sectionW int) {
 	const (
 		barW     = 4

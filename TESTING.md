@@ -176,7 +176,7 @@ did, with the same user-visible result.
 - [ ] Settings → Launch Mixbay at startup / Launch in scratchpad: both on by
       default; toggling startup adds/removes the `o.launch_on_start` line;
       scratchpad parks the TUI in `special:scratchpad` at login.
-- [ ] PipeWire settings bar icon: centred, slightly smaller, aligned with the
+- [ ] PipeWire Settings bar icon: centred, slightly smaller, aligned with the
       other bar icons (shell restart may be needed to reload the QML).
 - [ ] EVO header: `Audient EVO 8 - v1.0.0`; offline blinks only the hollow
       connection dot, not the name/version; no duplicate card version on the
@@ -253,7 +253,7 @@ did, with the same user-visible result.
 
 ## Live mode
 
-Plan dédié, plus détaillé, pour les agrégats Mixbay et la chaîne de verrouillage
+Dedicated, more detailed plan for Mixbay aggregates and the locking chain
 Live Mode / `pipewire-settings` / Levels Guard / patchbay / hot-plug :
 `TESTING-AGGREGATE-DEVICES.md`.
 
@@ -278,7 +278,7 @@ Live Mode / `pipewire-settings` / Levels Guard / patchbay / hot-plug :
       `performance` when the watchdog starts.
 - [ ] Manager hint bar: "enter toggle / select" and "←/→ change value".
 - [ ] Manager rows: `Disable passwordless sudo on activation` and `Lock
-      PipeWire settings during live mode`, both On by default.
+      PipeWire Settings during live mode`, both On by default.
 - [ ] PipeWire Settings during live mode: Force/Remember hidden, values greyed
       with no arrows, no selection when autolock is on; `l` opens the inline
       confirmation (same panel size); Enter on "Unlock" restores arrows/editing;

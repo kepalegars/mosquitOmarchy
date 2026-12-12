@@ -1,18 +1,3 @@
-// douze backend — Solid State Logic SSL 12 control through the douze daemon.
-//
-// douze (https://github.com/xenicle/douze) owns the card's vendor-specific
-// USB control interface and exposes a local HTTP API on 127.0.0.1:1212:
-//
-//	GET  /state   → full mixer/state snapshot
-//	POST /api     → one command, returns {ok, state}
-//
-// Mixbay never talks USB for this card. It maps the generic Driver interface
-// onto douze's command vocabulary (fader/pan/mute/solo, route, master, bus,
-// mon, preamp, ...). The SSL 12's preamps/48V are intentionally not exposed
-// yet: `Caps.Gain/Phantom` stay false until the mapping is verified against a
-// real card. The Omarchy360 overlay (douze's native front end) remains the
-// complete control surface; Mixbay gives it a native entry, setup and a
-// generic mixer/volume view.
 package drivers
 
 import (
@@ -99,8 +84,6 @@ func (d *douzeDriver) demoStatus(note string) Status {
 
 func (d *douzeDriver) Spec() Spec { return d.spec }
 
-// douzeState is the subset of /state Mixbay needs. Unknown fields are ignored
-// so a douze update cannot break the driver.
 type douzeState struct {
 	Channels map[string]struct {
 		Fader any     `json:"fader"`
@@ -120,8 +103,6 @@ type douzeState struct {
 
 func douzeGet() (douzeState, error) {
 	var st douzeState
-	// Local daemon: 500 ms is plenty. A dead daemon must not freeze the TUI
-	// device list, which probes every native card on selection.
 	c := &http.Client{Timeout: 500 * time.Millisecond}
 	r, err := c.Get(douzeBase + "/state")
 	if err != nil {
@@ -354,7 +335,6 @@ func (d *douzeDriver) SetMonitor(v int) error {
 }
 
 func douzeSource(bus int) (string, bool) {
-	// 0 = main mix (channel faders), 1..3 = aux buses.
 	if bus == 0 {
 		return "", true
 	}

@@ -6,12 +6,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// InfoConfirm is a yes/no dialog whose message is rendered through the SAME
-// bounded, wrapping, scrollable, StyleModal-framed body the Info (Readme)
-// screen uses — instead of a raw Confirm, whose long unwrapped paragraph
-// overflows the terminal. Semantics are identical to Confirm: a Yes result
-// means "apply", No and Esc both mean "drop" (ConfirmResultMsg keeps
-// Canceled distinct so hosts can tell them apart, but both read as no).
 type InfoConfirm struct {
 	Message  string
 	NoLabel  string
@@ -21,8 +15,6 @@ type InfoConfirm struct {
 	viewport viewport.Model
 }
 
-// NewInfoConfirm builds a framed confirm. Empty button labels fall back to
-// No/Yes, matching NewConfirm.
 func NewInfoConfirm(message, noLabel, yesLabel string) InfoConfirm {
 	if noLabel == "" {
 		noLabel = "No"
@@ -38,9 +30,6 @@ func NewInfoConfirm(message, noLabel, yesLabel string) InfoConfirm {
 	}
 }
 
-// SetSize bounds the modal to fit within a w x h terminal area, using the
-// same border/padding reserve as Info.SetSize and leaving two rows for the
-// button line.
 func (c InfoConfirm) SetSize(w, h int) InfoConfirm {
 	c.w, c.h = w, h
 	vpW := w - 6
@@ -78,7 +67,6 @@ func (c InfoConfirm) Update(msg tea.Msg) (InfoConfirm, tea.Cmd) {
 	case "enter", "l":
 		return c, func() tea.Msg { return ConfirmResultMsg{Yes: c.yesFocus} }
 	}
-	// Anything else (arrows/page keys) scrolls a long message.
 	var cmd tea.Cmd
 	c.viewport, cmd = c.viewport.Update(msg)
 	return c, cmd
@@ -88,16 +76,8 @@ func (c InfoConfirm) View() string {
 	btn := func(label string, focused bool) string {
 		s := lipgloss.NewStyle().Padding(0, 2)
 		if focused {
-			// The focused answer is carried by the FILLED BACKGROUND; the
-			// label itself stays a neutral instead of the lime accent, which
-			// read as a status ("go!") rather than as one of the answers. It has
-			// to be the light neutral: ColorSubtle on the accent fill is
-			// unreadable, so the two states differ in weight and background,
-			// not in hue.
 			s = s.Background(ColorAccent).Foreground(BestContrastOn(ColorAccent)).Bold(true)
 		} else {
-			// Same tone as the shortcut legends under the dialog — see
-			// confirm.go: an unfocused answer is still a real option.
 			s = s.Foreground(ColorSubtle)
 		}
 		return s.Render(label)
@@ -108,7 +88,6 @@ func (c InfoConfirm) View() string {
 	return StyleModal.Render(body)
 }
 
-// ShortcutsHint is the same hint line a Confirm shows.
 func (c InfoConfirm) ShortcutsHint() string {
 	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h/q back")
 }

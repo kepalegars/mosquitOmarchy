@@ -12,18 +12,14 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/config"
 )
 
-// ErrNoPresets is the empty state, not a failure.
 var ErrNoPresets = errors.New("no patchbay presets")
 
-// Preset records the hardware set it was saved on and the links to restore.
-// Links are stored by node/port name, not PipeWire IDs (IDs are per-boot).
 type Preset struct {
 	Name        string   `json:"name"`
 	Fingerprint []string `json:"fingerprint"`
 	Links       []Link   `json:"links"`
 }
 
-// Dir is the patchbay preset directory.
 func Dir() string { return filepath.Join(config.Dir(), "pipewire") }
 
 func presetPath(name string) string { return filepath.Join(Dir(), name+".json") }
@@ -35,8 +31,6 @@ func validName(name string) error {
 	return nil
 }
 
-// List returns the presets sorted by name. A malformed preset fails loudly:
-// silently ignoring it would make an explicit apply look available.
 func List() ([]Preset, error) {
 	entries, err := os.ReadDir(Dir())
 	if os.IsNotExist(err) {
@@ -78,7 +72,6 @@ func loadFrom(path string) (Preset, error) {
 	return p, nil
 }
 
-// LoadPreset reads one named preset.
 func LoadPreset(name string) (Preset, error) {
 	if err := validName(name); err != nil {
 		return Preset{}, err
@@ -86,14 +79,10 @@ func LoadPreset(name string) (Preset, error) {
 	return loadFrom(presetPath(name))
 }
 
-// SavePreset snapshots the current hardware links as a named preset,
-// replacing an existing file (the CLI keeps its historical overwrite).
 func SavePreset(name string, g Graph) error {
 	return writePreset(name, g, true)
 }
 
-// CreatePreset saves a new preset and refuses to overwrite an existing one.
-// The TUI uses it so a typo cannot silently destroy a working routing.
 func CreatePreset(name string, g Graph) error {
 	return writePreset(name, g, false)
 }
@@ -144,10 +133,8 @@ func sameFingerprint(a, b []string) bool {
 	return true
 }
 
-// Applies reports whether the preset's interface set matches this graph.
 func (p Preset) Applies(g Graph) bool { return sameFingerprint(p.Fingerprint, g.Fingerprint()) }
 
-// ApplyResult summarises one explicit apply.
 type ApplyResult struct {
 	Added   int
 	Present int
@@ -155,9 +142,6 @@ type ApplyResult struct {
 	Missing []string
 }
 
-// Apply ensures every preset link exists. With replace, it first removes
-// hardware-touching links that are not in the preset. Links unrelated to
-// hardware are never touched.
 func Apply(p Preset, g Graph, replace bool) (ApplyResult, error) {
 	var res ApplyResult
 	if !p.Applies(g) {
@@ -208,14 +192,12 @@ func describe(fp []string) string {
 	return strings.Join(fp, ", ")
 }
 
-// State is one preset's status for the UI/JSON.
 type State struct {
 	Preset
 	Applies bool   `json:"applies"`
 	Reason  string `json:"reason,omitempty"`
 }
 
-// States lists presets with their live applicability.
 func States(g Graph) ([]State, error) {
 	presets, err := List()
 	if err != nil {

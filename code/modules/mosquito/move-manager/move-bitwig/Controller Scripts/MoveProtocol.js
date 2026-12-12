@@ -25,13 +25,11 @@ var MoveProtocol = (function () {
     var lastPongMs = 0;
     var pingSeq = 0;
 
-    // Desired state (what modules asked for)
     var wantNote = [];   // note -> palette color
     var wantCC = [];     // cc -> palette color
     var wantRGB = [];    // idx -> [r7, g7, b7]
     var wantText = ["", "", "", ""];
     var wantBars = null;     // array of 8 ints 0-127, or null = hidden
-    // Sent state (what the device has)
     var sentNote = [];
     var sentCC = [];
     var sentRGB = [];
@@ -84,7 +82,6 @@ var MoveProtocol = (function () {
         onSysex: function (data) {
             var msg = data.toLowerCase().replace(/\s+/g, "");
             if (msg.indexOf("f0" + HEADER) !== 0) return false;
-            // Layout: f0(0-1) header(2-7) cmd(8-9) payload(10..) f7
             var cmd = parseInt(msg.substr(8, 2), 16);
             if (cmd === 0x40) { // PONG
                 lastPongMs = Date.now();
@@ -172,7 +169,6 @@ var MoveProtocol = (function () {
             if (out === null) return;
             var payload, i, n;
 
-            // LED_NOTE diffs
             payload = [];
             for (n = 0; n < 128; n++) {
                 if (wantNote[n] !== undefined && wantNote[n] !== sentNote[n]) {
@@ -186,7 +182,6 @@ var MoveProtocol = (function () {
             }
             if (payload.length > 0) sendCmd(0x02, payload);
 
-            // LED_CC diffs
             payload = [];
             for (n = 0; n < 128; n++) {
                 if (wantCC[n] !== undefined && wantCC[n] !== sentCC[n]) {
@@ -200,7 +195,6 @@ var MoveProtocol = (function () {
             }
             if (payload.length > 0) sendCmd(0x03, payload);
 
-            // LED_RGB diffs
             payload = [];
             for (n = 0; n < 128; n++) {
                 if (wantRGB[n] !== undefined && wantRGB[n] !== sentRGB[n]) {
@@ -215,14 +209,12 @@ var MoveProtocol = (function () {
             }
             if (payload.length > 0) sendCmd(0x04, payload);
 
-            // BARS diff
             var barsKey = wantBars === null ? "" : wantBars.join(",");
             if (barsKey !== sentBars) {
                 sendCmd(0x06, wantBars === null ? [] : wantBars);
                 sentBars = barsKey;
             }
 
-            // TEXT diffs
             for (i = 0; i < 4; i++) {
                 if (wantText[i] !== sentText[i]) {
                     payload = [i];

@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# daw-wine-runtime-install.sh — REAPER, Bitwig and native Live use the ableton wine runtime.
-#
-# ableton-linux's wine fork (wine-d2d1-nspa) implements Windows
-# DirectComposition properly. Stock wine-staging crashes VST3 editors whose GUI
-# uses DComp (Serum 2 verified: unhandled exception c0000409 inside dcomp during
-# editor init → libyabridge throws → REAPER SIGABRT). The same plugins load
-# perfectly inside Ableton — which uses THIS runtime.
-#
-# The fix is a few thin wrappers in ~/.local/bin that prepend the runtime's bin
-# to PATH, so yabridge's host runs through the patched wine for windows plugins.
-# Native Live is one of them: its own menu entry launched AbletonLive12 straight
-# and so opened ~/.wine-vst with the system wine (see the apply function).
-# Idempotent; reversible (--remove).
-#
-# WHICH WRAPPERS MATTER, and this is where the original version failed:
-#   * Bitwig is launched as `bitwig-studio`, and ~/.local/bin precedes /usr/bin
-#     in PATH, so a wrapper by that name takes effect.
-#   * REAPER is NOT: its desktop entry (cockos-reaper.desktop) execs the
-#     absolute path ~/.local/bin/reaper-launch, set up by setup-reaper.sh. The
-#     first version of this script wrote ~/.local/bin/reaper instead, which
-#     nothing launches — so the fix was installed, reported OK, and REAPER kept
-#     crashing on the Serum 2 editor. Both are handled now, from one place.
-#
-# The runtime path is resolved by code/lib/wine-runtime-daw.bash, which also
-# matches the runtime directory by exact name (a plain glob would let an aborted
-# *.transaction-installer.* sibling sort last and win).
-#
-# Usage:
-#   daw-wine-runtime-install.sh             # install/refresh the wrappers (idempotent)
-#   daw-wine-runtime-install.sh --status    # what each DAW currently launches under
-#   daw-wine-runtime-install.sh --remove    # delete the wrappers (stock wine)
 set -euo pipefail
 
 BIN="$HOME/.local/bin"
@@ -68,8 +37,6 @@ case "${1:-apply}" in
     status
     ;;
   apply)
-    # The generator no longer produces it, and leaving it around is how the two
-    # wrappers drifted apart in the first place.
     if [[ -f $BIN/reaper ]]; then
       rm -f "$BIN/reaper"
       ok "removed the obsolete ~/.local/bin/reaper (nothing launched it)"

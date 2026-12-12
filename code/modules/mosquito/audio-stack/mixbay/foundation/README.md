@@ -10,7 +10,7 @@ share a channel layout:
 | Audient EVO 4 | 4 / 4 | ALSA UCM ≥ 1.2.16 already exposes the right graph |
 | RME Fireface (802, UCX, UCX II, UFX, UFX II, UFX III, UFX+) | multichannel | oscmix + GTK/Qt mixer (card-specific setup; the foundation never writes to the card) |
 | ESI UGM192 | stereo | class-compliant |
-| PreSonus Quantum ES 4 | beta | base de test reverse engineering (pas native) |
+| PreSonus Quantum ES 4 | beta | reverse-engineering test base (not native) |
 | SSL 12 (douze) | 8 / 8 in Pro Audio | split already owned by the douze module |
 
 So the pack has **one shared floor** and **per-card extensions**:

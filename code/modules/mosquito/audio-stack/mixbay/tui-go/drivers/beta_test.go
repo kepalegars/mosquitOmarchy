@@ -32,11 +32,10 @@ func TestBetaDeviceRoundTrip(t *testing.T) {
 	if d.Spec().ID != b.ID || !d.Spec().Beta {
 		t.Fatalf("opened %+v, want beta %s", d.Spec(), b.ID)
 	}
-	// Adding again must not duplicate.
 	if _, err := AddBetaDevice("PreSonus Quantum ES 4", "Quantum ES"); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(BetaDevices()); got != 6 { // five seeded cards + this beta
+	if got := len(BetaDevices()); got != 6 {
 		t.Fatalf("duplicate add: %d entries", got)
 	}
 	if err := RemoveBetaDevice(b.ID); err != nil {

@@ -1,46 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# version: 0.0.3 — MEGA BETA (still many adjustments)
-# mosquitOmarchy - MX Master: logiops DPI/scroll settings (no SUPER remap)
-# =============================================================================
-# Configures DPI and the ratchet wheel of a Logitech MX Master (any model).
-# The thumb gesture button is deliberately NOT remapped to SUPER: logiops has an
-# unfixed "sticky key after gesture" bug (PixlOne/logiops#172) that leaves the
-# modifier logically held and freezes the desktop. Use the keyboard's own key.
-#
-# Uses logiops (unsupported Logitech HID++ daemon), not the Logitech Options
-# Plus app (Windows/macOS only):
-#   /etc/logid.cfg   device blocks for every known MX Master model name,
-#                    each setting DPI + ratchet scroll; only the block whose
-#                    name matches the connected device is applied (logid
-#                    ignores the others).
-#   logid.service    systemd unit (root), enabled + started by this script.
-#
-# What this script does:
-#   1. Installs logiops from the AUR if missing (yay).
-#   2. Writes /etc/logid.cfg (idempotent, keeps a .bak of any existing file).
-#   3. Enables + starts logid (systemctl, root).
-#
-# The wheel is pinned to ratchet + low-resolution mode: free-spin/hi-res sends
-# sub-notch events that Wine/XWayland turns into delayed, irregular scrolls.
-# SCROLL SPEED is not set per device: the mouse inherits input:scroll_factor
-# (keep that an integer, or XWayland accumulates fractional wheel units).
-# The rest of the pointing behavior is untouched.
-#
-# Default values (environment variables to change them):
-#   MX_MASTER_NAME     exact device name to use  (else all known MX Master
-#                      model names are configured)
-#   MX_MASTER_SCROLL_FACTOR  per-device wheel factor (default: inherit
-#                      input:scroll_factor; keep it an integer for Wine)
-#
-# Usage:
-#   ./mx-master.sh          # install + configure (idempotent)
-#   ./mx-master.sh --status # status (package, config, service)
-#   ./mx-master.sh --remove # removes config + service, restores .bak
-#   ./mx-master.sh -y       # non-interactive
-#
-# Root: /etc writes + systemctl require sudo; the script calls it internally.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 set -euo pipefail
@@ -53,12 +11,6 @@ err()  { echo -e "\033[1;31m ✗\033[0m $*" >&2; }
 CFG="/etc/logid.cfg"
 BLOCK="mosquitOmarchy-mx-master"
 
-# ── Mouse-only pointer block (combinable with the touchpad module) ──────────
-# Besides the gesture button, this module also writes a per-DEVICE block for
-# the MX Master itself: pointer settings RESERVED to the mouse (they never
-# touch the touchpad, which the touchpad module configures separately). Both
-# modules use their own marker-delimited files + require blocks, so applying
-# them in ANY order composes cleanly; removing one never touches the other.
 HYPR_DIR="$HOME/.config/hypr"
 HYPRLAND_LUA="$HYPR_DIR/hyprland.lua"
 MM_LUA="$HYPR_DIR/mx-master.lua"
@@ -69,9 +21,6 @@ MM_DPI="${MX_MASTER_DPI:-1000}"            # logid per-dpi (400–4000; 1000 is 
 MM_SCROLL="${MX_MASTER_SCROLL_FACTOR:-}"   # empty = inherit input:scroll_factor (keep it INTEGER for Wine/XWayland)
 MM_ACCEL="${MX_MASTER_ACCEL:-flat}"        # global input.lua mouse profile
 
-# The exact device names Hyprland matches hl.device({ name = ... }) on: the
-# libinput name as hyprctl reports it, NOT the HID product name and NOT the
-# human description. The "-1"/"-2" suffix is Hyprland's duplicate-name counter.
 mx_lib_names(){
   command -v jq >/dev/null 2>&1 || return 0
   hyprctl -j devices 2>/dev/null | jq -r '.mice[].name | select(test("mx.?master"; "i"))'
@@ -120,7 +69,6 @@ ensure_mx_require(){
     ok "require hypr.mx-master refreshed in hyprland.lua"
     return 0
   fi
-  # Append our OWN block (the touchpad module has its separate one).
   printf '\n%s\nrequire("hypr.mx-master")\n%s\n' "$MM_BLOCK_START" "$MM_BLOCK_END" >> "$HYPRLAND_LUA"
   ok "require hypr.mx-master added to hyprland.lua"
 }
@@ -138,14 +86,6 @@ remove_mx_pointer_block(){
   fi
 }
 
-# Known MX Master model names as logid reports them (HID++ device name) —
-# TESTED.md in the logiops upstream. Only the block matching the connected
-# device is applied; the others are inert.
-# The EXACT names /sys/class/hidraw/*/device/uevent HID_NAME reports — these
-# are the strings logid matches its blocks on. NOT the hyprctl (libinput) ids
-# (those are lowercased "logitech-wireless-mouse-mx-master-3", a surface the
-# logid config can't use). The connected block only fires with an exact
-# substring of whichever model we physically have connected.
 KNOWN_NAMES=(
   "MX Master 3S"
   "Wireless Mouse MX Master 3"
@@ -173,16 +113,12 @@ priv() {  # run a command as root (already root → direct, else mq_sudo)
   mq_sudo "$@"
 }
 
-# -----------------------------------------------------------------------------
-# Device name → the block logid applies. MX_MASTER_NAME overrides detection.
-# -----------------------------------------------------------------------------
 device_names() {
   if [[ -n ${MX_MASTER_NAME:-} ]]; then printf '%s\n' "$MX_MASTER_NAME"; return 0; fi
   printf '%s\n' "${KNOWN_NAMES[@]}"
 }
 
 connected_mx() {
-  # Print the normalized model names whose HID device is physically present.
   local n
   for h in /sys/class/hidraw/hidraw*; do
     [[ -e $h/device/uevent ]] || continue
@@ -200,9 +136,6 @@ connected_mx() {
   done
 }
 
-# -----------------------------------------------------------------------------
-# 1. install logiops (AUR) if missing
-# -----------------------------------------------------------------------------
 ensure_logid() {
   command -v logid >/dev/null 2>&1 && { ok "logiops installed ($(command -v logid))"; return 0; }
   if ((YES == 0)); then
@@ -219,13 +152,9 @@ ensure_logid() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# 2. write /etc/logid.cfg (idempotent, marker-guided, user file backed up)
-# -----------------------------------------------------------------------------
 gen_cfg() {
   local out="$1" n
   {
-    # libconfig comment; a marker lets us spot "generated by our module".
     echo "// $BLOCK — generated by mx-master/mx-master.sh"
     echo "// DPI + ratchet scroll only; the thumb gesture button is NOT remapped"
     echo "// (logiops#172 leaves a modifier stuck after a gesture). Leftovers:"
@@ -284,10 +213,8 @@ install_cfg() {
   gen_cfg "$tmp"
   if [[ -f $CFG ]]; then
     if grep -q -- "$BLOCK" "$CFG"; then
-      # Our block already managed — replace whole file from our pristine copy.
       ok "existing /etc/logid.cfg (ours) refreshed"
     else
-      # Preserve the user's previous config once.
       if [[ ! -f $CFG.bak ]]; then
         priv cp "$CFG" "$CFG.bak"
         info "backed up your previous config: $CFG.bak"
@@ -299,9 +226,6 @@ install_cfg() {
   ok "/etc/logid.cfg written (dpi + ratchet scroll, no Super remap)"
 }
 
-# -----------------------------------------------------------------------------
-# 3. systemd: enable + start logid
-# -----------------------------------------------------------------------------
 ensure_service() {
   priv systemctl daemon-reload >/dev/null 2>&1 || true
   if ! priv systemctl is-enabled logid >/dev/null 2>&1; then
@@ -314,9 +238,6 @@ ensure_service() {
     || warn "logid.service not active — device may be off (reconnect) or unsupported."
 }
 
-# -----------------------------------------------------------------------------
-# --status
-# -----------------------------------------------------------------------------
 do_status() {
   info "MX Master pointer/scroll settings (logiops, no Super remap)"
   echo "  • logid:             $(command -v logid >/dev/null 2>&1 && echo "present $(command -v logid)" || echo "NOT installed")"
@@ -338,9 +259,6 @@ do_status() {
   done <<< "$(device_names)"
 }
 
-# -----------------------------------------------------------------------------
-# --remove
-# -----------------------------------------------------------------------------
 do_remove() {
   priv systemctl disable --now logid >/dev/null 2>&1 && ok "logid.service disabled+stopped" || warn "logid.service not active/enabled."
   if [[ -f $CFG.bak ]]; then
@@ -356,9 +274,6 @@ do_remove() {
   hyprctl reload >/dev/null 2>&1 || true
 }
 
-# -----------------------------------------------------------------------------
-# MAIN
-# -----------------------------------------------------------------------------
 if [[ $STATUS_ONLY == true ]]; then
   do_status
   exit 0
@@ -373,9 +288,6 @@ ensure_logid
 install_cfg
 ensure_service
 
-# Mouse-only pointer block (per-device, never touches the touchpad).
-# One hl.device block per connected MX Master name, so the mouse keeps its
-# pointer profile whichever way it is connected (BT or USB receiver).
 if [[ -n ${MX_MASTER_DEVICE:-} ]]; then
   lib_names=("$MX_MASTER_DEVICE")
 else
@@ -390,9 +302,6 @@ fi
 
 hyprctl reload >/dev/null 2>&1 || true
 
-# Bluetooth LE path: logiops does not touch the radio. Micro-stutters on BT
-# (Latency=44 / USB autosuspend / A2DP reconnect spam) are handled by the
-# sibling fix-bluetooth.sh — apply it when the mouse is on Bluetooth HID.
 BT_FIX="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../Fixes/fix-bluetooth.sh"
 mx_on_bluetooth() {
   local h line
@@ -401,7 +310,6 @@ mx_on_bluetooth() {
     while IFS= read -r line; do
       [[ $line == HID_NAME=* ]] || continue
       case "${line#HID_NAME=}" in *MX\ Master*) ;; *) continue ;; esac
-      # HID_ID bus 0005 = Bluetooth (0003 = USB).
       if grep -q '^HID_ID=0005:' "$h/device/uevent" 2>/dev/null; then
         return 0
       fi

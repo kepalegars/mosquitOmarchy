@@ -28,7 +28,6 @@ var MoveBrowser = {
         this.resultsItem = this.browser.resultsColumn().createCursorItem();
         this.resultsItem.name().markInterested();
 
-        // Repaint (display takeover) whenever the browser opens/closes
         this.browser.exists().addValueObserver(function () {
             host.requestFlush();
         });

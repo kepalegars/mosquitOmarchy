@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# mixbay-aggregate-guard — event-driven repair of an active aggregate.
-#
-# qpwgraph can remove the links combine-stream created. pw-mon reports object
-# removals as events, so this guard never polls the graph; on a removal it asks
-# Mixbay to re-add only the links that were present when the aggregate was
-# activated. It cannot disconnect anything and does nothing when no aggregate
-# is active (aggregate-repair returns immediately).
 set -uo pipefail
 
 ACTIONS="${HOME}/.local/bin/mosquito-mixbay-actions"

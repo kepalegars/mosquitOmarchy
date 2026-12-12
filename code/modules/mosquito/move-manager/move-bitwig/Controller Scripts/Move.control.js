@@ -1,4 +1,3 @@
-/// <reference path="./bitwig-api.d.ts" />
 
 /**
  * Move.control.js
@@ -17,7 +16,6 @@ host.defineController("Ableton", "Move", "0.6", "7bc8983f-638b-40ab-8c23-95f4c86
 host.defineMidiPorts(1, 1);
 host.addDeviceNameBasedDiscoveryPair(["Ableton Move"], ["Ableton Move"]);
 
-// Load modules
 load("MoveHardware.js");
 load("MoveProtocol.js");
 load("MoveTransport.js");
@@ -28,15 +26,12 @@ load("MoveTrackControls.js");
 load("MoveNotes.js");
 load("MoveBrowser.js");
 
-// Global states
 var midiIn = null;
 var midiOut = null;
 
-// UI mode: "session" | "note" | "mixer" (+ Session Overview sub-mode)
 var ui = { mode: "session", overview: false };
 var MODE_CYCLE = ["session", "note", "mixer"];
 
-// Held-modifier state, shared with all handler modules.
 var modifiers = {
     shift: false,
     del: false,
@@ -47,10 +42,8 @@ var modifiers = {
     loopUsed: false  // set by any handler that consumes Loop as a modifier
 };
 
-// Blink phase for queued clips (~3 Hz)
 var blinkPhase = false;
 
-// Quantize amount used by Shift+Step 16 (cycled with Shift+Step 3)
 var quantizeAmount = 1.0;
 
 function init() {
@@ -60,7 +53,6 @@ function init() {
     midiIn.setMidiCallback(onMidi0);
     midiIn.setSysexCallback(onSysex0);
 
-    // Protocol first (handshake), then feature modules.
     MoveProtocol.init(midiOut);
     MoveTransport.init(host);
     MoveNavigation.init(host); // creates trackBank/cursorTrack (+ shared observers)
@@ -98,7 +90,6 @@ function setMode(mode) {
 function onMidi0(status, data1, data2) {
     var msgType = status & 0xF0;
 
-    // 1. Track held modifiers globally
     if (msgType === 0xB0) {
         switch (data1) {
             case MoveHardware.CC.SHIFT:
@@ -111,10 +102,8 @@ function onMidi0(status, data1, data2) {
             case MoveHardware.CC.COPY:
                 modifiers.copy = (data2 > 64);
                 if (!modifiers.copy) {
-                    // Release abandons a pending Copy+Pad gesture
                     MoveGrid.copySource = null;
                 }
-                // Loop held + Copy = double the clip content (Move-style)
                 if (modifiers.copy && modifiers.loop) {
                     modifiers.loopUsed = true;
                     if (MoveNotes.cursorClip.exists().get()) {
@@ -126,7 +115,6 @@ function onMidi0(status, data1, data2) {
                 }
                 return;
             case MoveHardware.CC.LOOP:
-                // Hold = modifier (loop-length gestures); tap = arranger loop.
                 if (data2 > 64) {
                     modifiers.loop = true;
                     modifiers.loopUsed = false;
@@ -139,7 +127,6 @@ function onMidi0(status, data1, data2) {
             case MoveHardware.CC.MENU:
                 if (data2 === 127) {
                     if (modifiers.shift) {
-                        // Shift+Menu: Session Overview (in SESSION mode)
                         if (ui.mode !== "session") setMode("session");
                         ui.overview = !ui.overview;
                         MoveNavigation.toast(ui.overview ? "Session Overview" : "Session");
@@ -153,8 +140,6 @@ function onMidi0(status, data1, data2) {
         }
     }
 
-    // 2. CC handlers (browser, overlay, Transport, Track Controls, mode
-    //    module, Navigation)
     if (msgType === 0xB0) {
         if (MoveBrowser.isOpen()
             && MoveBrowser.handleCC(data1, data2, modifiers)) return;
@@ -167,7 +152,6 @@ function onMidi0(status, data1, data2) {
         if (MoveNavigation.handleCC(data1, data2, modifiers)) return;
     }
 
-    // 3. Note handlers (Knob touch, Shift+Step settings, then the mode module)
     if (msgType === 0x90 || msgType === 0x80) {
         if (data1 <= 9) {
             if (MoveNavigation.handleTouch(status, data1, data2, modifiers,
@@ -196,7 +180,6 @@ function onMidi0(status, data1, data2) {
         }
     }
 
-    // println("Unhandled MIDI: " + status + " " + data1 + " " + data2);
 }
 
 /**
@@ -279,11 +262,9 @@ function updateShiftStepLEDs() {
 
 function onSysex0(data) {
     if (MoveProtocol.onSysex(data)) return;
-    // Other sysex ignored.
 }
 
 function flush() {
-    // Modules write desired LED/text state into MoveProtocol caches...
     MoveTransport.updateLEDs();
     if (ui.mode === "note") {
         MoveNotes.updateLEDs();
@@ -294,8 +275,6 @@ function flush() {
     } else {
         MoveGrid.updateLEDs(blinkPhase, ui.overview);
     }
-    // Icon row below the steps (CC 16-31): Shift+Step function map while
-    // Shift is held, dark otherwise
     updateShiftStepLEDs();
     MoveTrackControls.updateLEDs();
     if (ui.mode === "mixer") MoveMixer.updateKnobLEDs();
@@ -307,15 +286,12 @@ function flush() {
     } else {
         MoveNavigation.updateDisplay();
     }
-    // Menu button LED shows the mode (bright = NOTE, dim = MIXER)
     var menuLed = 0;
     if (ui.mode === "note") menuLed = 127;
     else if (ui.mode === "mixer") menuLed = 32;
     MoveProtocol.ledCC(MoveHardware.CC.MENU, menuLed);
-    // Loop button LED follows the arranger loop
     MoveProtocol.ledCC(MoveHardware.CC.LOOP,
         MoveTransport.transport.isArrangerLoopEnabled().get() ? 127 : 0);
-    // ...and one flush sends only the diffs.
     MoveProtocol.flush();
 }
 

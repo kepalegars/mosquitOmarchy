@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Remove the theme built by the emoticon addon. The images stay in the addon's
-# images/ folder: they are the user's own files and re-installing reuses them.
 set -euo pipefail
 NAME="${EMOTICON_THEME_NAME:-Emoticon}"
 slug="$(printf '%s\n' "$NAME" | tr '[:upper:]' '[:lower:]' \

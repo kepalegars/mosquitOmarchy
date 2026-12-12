@@ -1,42 +1,6 @@
 #!/bin/bash
-# =============================================================================
-# mosquitOmarchy - Setup Omarchy VM (QEMU/KVM + UEFI/OVMF)
-# =============================================================================
-# Provisions a virtual machine that boots the official Omarchy ISO, so you can
-# install Omarchy *inside* Omarchy (disposable sandbox, tests, demos…). It
-#
-#   1. Downloads the latest official Omarchy ISO into a cache dir and verifies
-#      its SHA-256 (iso.omarchy.org; the version is resolved from the latest
-#      GitHub release, with a local ISO used only when it is current).
-#   2. Creates a QEMU/KVM VM: q35 + UEFI/OVMF, virtio-blk disk, virtio-net
-#      (SSH port-forward), virtio-vga (3D accel via virgl), HDA audio,
-#      optional 9p shared folder, optional USB / GPU (vfio) passthrough.
-#   3. Deploys the launcher "omarchy-vm", a ".desktop" entry, the gum manager
-#      "omarchy-vm-tui.sh" and the Omarchy menu entry "Setup > Omarchy VM"
-#      (floating window rule + the SUPER+ALT+V guest-shortcuts toggle).
-#
-# Usage :
-#   ./setup-omarchy-vm.sh               # deploy + provision the default VM (idempotent)
-#   ./setup-omarchy-vm.sh --status      # show what is installed, change nothing
-#   ./setup-omarchy-vm.sh --create-vm   # only create/resume the VM (used by the TUI)
-#   ./setup-omarchy-vm.sh --vm NAME     # target another VM name
-#   ./setup-omarchy-vm.sh --iso FILE    # use a local ISO instead of downloading
-#   ./setup-omarchy-vm.sh --no-verify   # skip the SHA-256 check (local ISOs)
-#   ./setup-omarchy-vm.sh --remove      # remove helpers/menus (keeps the VM dir + ISO cache)
-#   ./setup-omarchy-vm.sh --purge       # --remove + delete the VM dir and the ISO cache
-#
-# First boot: the VM starts on the ISO (BOOT_ORDER=d). Install Omarchy, then
-# mark the install as done (TUI: "Mark installation complete") or edit
-# BOOT_ORDER="c" in ~/VMs/omarchy/vms/<name>/.vm-config.
-# =============================================================================
-# gui-run: reopen in a terminal when launched from a file manager. Optional, so
-# the self-deployed copy in ~/.local/bin works without the repo tree.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="$HERE/../../../lib"
-# Deployed copy in ~/.local/bin: follow the mosquitomarchy-actions symlink back
-# into the checkout so mq_sudo/kb_* are still available. Without this, the copy
-# ran with undefined helpers (only --remove/deps use them, but that is exactly
-# when it broke).
 if [[ ! -d $LIB_DIR ]]; then
   _actions="$(command -v mosquitomarchy-actions 2>/dev/null || echo "$HOME/.local/bin/mosquitomarchy-actions")"
   _repo="$(dirname "$(readlink -f "$_actions" 2>/dev/null)")/../.."
@@ -63,11 +27,9 @@ warn()  { echo -e "\033[1;33m !\033[0m $*"; }
 die()   { warn "$*"; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Save each VM's shared files before --purge deletes the VM dirs.
 BACKUP_SHARED_LIB="$SCRIPT_DIR/backup-vm-shared.bash"
 # shellcheck source=backup-vm-shared.bash
 [[ -f $BACKUP_SHARED_LIB ]] && source "$BACKUP_SHARED_LIB"
-# Version of THIS script (the installer), not of the Omarchy ISO/VM it builds.
 SCRIPT_VERSION="1.0.0"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
@@ -76,10 +38,6 @@ MENU="$MENU_DIR/omarchy-menu.jsonc"
 HYPR_DIR="$HOME/.config/hypr"
 HYPRLAND="$HYPR_DIR/hyprland.lua"
 
-# ─── Official Omarchy ISO (latest release, resolved at runtime) ─────────────
-# There is deliberately no pinned version/checksum: the latest non-prerelease
-# GitHub release is the source of truth, and the server publishes a matching
-# <iso>.sha256 which is verified when reachable.
 OMARCHY_RELEASES_API="https://api.github.com/repos/basecamp/omarchy/releases/latest"
 ISO_BASE_URL="https://iso.omarchy.org"
 ISO_CACHE="${OMARCHY_VM_ISO_CACHE:-$HOME/.cache/omarchy-vm}"
@@ -88,16 +46,12 @@ OMARCHY_ISO_URL=""
 OMARCHY_ISO_SIG_URL=""
 ISO_PATH=""
 
-# ─── VM layout ─────────────────────────────────────────────────────────────
-# Flat: VMs live directly in $MOSQUITO_VM_ROOT (<name>/), shared/ beside them.
-# (The old nested omarchy/vms/<name> layout is moved up once, automatically.)
 MOSQUITO_VM_ROOT="${MOSQUITO_VM_ROOT:-$HOME/VMs}"
 VMS_ROOT="${OMARCHY_VM_ROOT:-$MOSQUITO_VM_ROOT}"
 VMS_DIR="$VMS_ROOT"
 migrate_flat_layout(){
   local old="$MOSQUITO_VM_ROOT/omarchy/vms" d name
   [[ -d $old ]] || return 0
-  # An explicit OMARCHY_VM_ROOT keeps its own tree: never move under it.
   [[ -n ${OMARCHY_VM_ROOT:-} ]] && return 0
   local moved=0
   for d in "$old"/*/; do
@@ -112,12 +66,10 @@ migrate_flat_layout(){
       || warn "Could not move $d — move it by hand."
   done
   if ((moved)); then
-    # Launchers carry their absolute dir: regenerate every moved VM.
     local cfg vm
     for d in "$VMS_DIR"/*/; do
       [[ -f "$d/.vm-config" ]] || continue
       vm="$(basename "$d")"
-      # Only VMs that came from the old tree (their launcher still points there).
       grep -qF "$old/$vm" "$d/start-omarchy.sh" 2>/dev/null || continue
       VM_NAME="$vm" write_launcher "$d" \
         && ok "Launcher regenerated: $d/start-omarchy.sh" \
@@ -128,13 +80,9 @@ migrate_flat_layout(){
 }
 DEFAULT_VM="omarchy"
 DISK_SIZE="64G"
-# Legacy shared-folder paths, kept only for migrating existing VMs.
 LEGACY_SHARED_DIR="${MOSQUITO_VM_ROOT}/shared"
-# NVRAM file name inside each VM dir (written to .vm-config, read back by the
-# generated launcher). Defined here so ensure_vm can reference it.
 OVMF_VARS="OVMF_VARS.fd"
 
-# Managed marker blocks (removal is --remove).
 BLOCK_BEGIN='// >>> mosquitOmarchy_OmarchyVm'
 BLOCK_END='// <<< mosquitOmarchy_OmarchyVm'
 HYPR_BEGIN='-- >>> mosquitOmarchy_OmarchyVm'
@@ -142,12 +90,6 @@ HYPR_END='-- <<< mosquitOmarchy_OmarchyVm'
 KEYBIND="SUPER + ALT + O"
 MENU_KEY='setup.omarchyvm'
 
-# ── Omarchy menu helpers (JSONC, marker-based) ─────────────────────────────
-# strip_menu_key removes a JSON key's object by brace counting — anywhere in
-# the file, so a legacy UNMARKED duplicate (from an older installer) is caught
-# too. normalize_menu drops trailing commas so a removed key never leaves an
-# invalid tail. Together with strip_marker_block they make insert_menu_block
-# idempotent and impossible to corrupt (the bug that wiped menu entries: a
 strip_marker_block() {
   [[ -f $MENU ]] || return 0
   local tmp; tmp=$(mktemp)
@@ -228,9 +170,6 @@ pkg_present() {
   case "$1" in
     qemu) command -v qemu-system-x86_64 >/dev/null 2>&1 && command -v qemu-img >/dev/null 2>&1 ;;
     ovmf) [[ -n ${OVMF_CODE:-} && -n ${OVMF_VARS_SRC:-} ]] ;;
-    # Package names are not always binary names. wl-clipboard ships wl-copy /
-    # wl-paste; testing `command -v wl-clipboard` always said "missing", then
-    # pacman answered "up to date -- skipping" on every run.
     wl-clipboard) command -v wl-copy >/dev/null 2>&1 && command -v wl-paste >/dev/null 2>&1 ;;
     python) command -v python3 >/dev/null 2>&1 ;;
     *) command -v "$1" >/dev/null 2>&1 ;;
@@ -252,32 +191,10 @@ detect_ovmf() {
            /usr/share/OVMF/OVMF_VARS.fd; do
     [[ -f $f ]] && { OVMF_VARS_SRC="$f"; break; }
   done
-  # Explicit: when nothing is found the loop's last test is false, and the
-  # caller runs under `set -e`. That silently aborted --remove/--status on a
-  # machine that no longer has edk2-ovmf installed.
   return 0
 }
 
 total_ram_mb() { awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo; }
-# Default VM sizing.
-#
-# Both figures were raised because they were sized for a machine nobody runs a
-# DAW class guest on. The CPU cap of 4 and the RAM cap of 16 GB are what a
-# lightly-used guest needs; a guest running Ableton or REAPER next to the host
-# needs more, and a guest that gets too little does not fail — it thrashes, or
-# the host audio thread gets preempted by the guest, which is far harder to
-# diagnose than "out of memory".
-#
-# RAM: half of what the machine has, rounded down to whole GiB, floor 4 GiB,
-# ceiling 32 GiB. Half leaves the host room to keep its own audio path and a
-# DAW; giving the guest everything would starve it.
-#
-# CORES: the PHYSICAL core count, not the thread count. `nproc` reports
-# hyperthreads, and a VCPU pinned to a sibling hyperthread does not get a full
-# core of throughput — it shares execution units with the host's other vCPU on
-# that core. So the guest is sized on physical cores, and half of them is the
-# default: an audio guest does not scale linearly past that, and leaving half
-# for the host is what keeps the host responsive while the guest is running.
 default_ram_mb() {
   local half=$(( $(total_ram_mb) / 2 / 1024 * 1024 ))
   (( half < 4096 )) && half=4096
@@ -285,14 +202,9 @@ default_ram_mb() {
   echo "$half"
 }
 
-# Physical cores, derived from the CPU topology rather than trusting nproc.
-# Falls back to nproc when the topology is unreadable, and to 2 when even that
-# comes back empty.
 physical_cores() {
   local n=""
   if [[ -r /proc/cpuinfo ]]; then
-    # "cpu cores" is absent on some kernels/architectures; count unique
-    # (physical id, core id) pairs instead, which is what it means anyway.
     n=$(awk '/^physical id/{p=$4} /^core id/{print p":"$4}' /proc/cpuinfo 2>/dev/null | sort -u | grep -c .)
   fi
   if [[ -z $n || $n == 0 ]]; then
@@ -305,9 +217,6 @@ physical_cores() {
 default_cores() {
   local physical c
   physical="$(physical_cores)"
-  # Half the physical cores, floor 2, ceiling 8. Capped at 8 deliberately: past
-  # that an x86-64 guest spends its time in the emulator's own overhead rather
-  # than doing work, and the host keeps more of the machine.
   c=$(( physical / 2 ))
   (( c < 2 )) && c=2
   (( c > 8 )) && c=8
@@ -333,14 +242,10 @@ iso_version_from_name() {
   printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# version_is_newer A B — true when A is a newer version than B.
 version_is_newer() {
   [[ $1 != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
 }
 
-# latest_omarchy_version — the latest non-prerelease release tag, cached for an
-# hour so listing/creating VMs does not hammer the GitHub API. Falls back to the
-# last good cache when offline.
 latest_omarchy_version() {
   local cache="$ISO_CACHE/latest-version" now ts v=""
   now="$(date +%s)"
@@ -370,8 +275,6 @@ latest_omarchy_version() {
   return 1
 }
 
-# configure_latest_iso resolves the version + URLs for this run. No pinned
-# version: the latest release is the default, and a local ISO is only a fallback.
 configure_latest_iso() {
   local v found
   if v="$(latest_omarchy_version)"; then
@@ -389,10 +292,6 @@ configure_latest_iso() {
   ISO_PATH="$ISO_CACHE/omarchy-${OMARCHY_VERSION}.iso"
 }
 
-# iso_checksum_ok <iso> [version] — verify against the server's <iso>.sha256.
-# The published checksum is downloaded once and cached next to the ISO. When it
-# cannot be fetched (offline/first run), verification is skipped rather than
-# failing the whole install; the file is still a release ISO chosen by version.
 iso_checksum_ok() {
   local iso="$1" ver="${2:-}" sumfile sum want got
   [[ -f $iso ]] || return 1
@@ -423,8 +322,6 @@ verify_iso() {
   verify_iso_file "$ISO_PATH" "${OMARCHY_VERSION:-$(iso_version_from_name "$ISO_PATH" || true)}"
 }
 
-# iso_remote_size <version> — Content-Length of that release ISO, cached for an
-# hour. Used to reject a truncated local download before hashing 6 GB of it.
 iso_remote_size() {
   local ver="$1" cache now ts sz
   cache="$ISO_CACHE/size-$ver"
@@ -445,9 +342,6 @@ iso_remote_size() {
   printf '%s\n' "$sz"
 }
 
-# iso_file_complete <iso> <version> — false when the server knows a size and the
-# local file is shorter (an interrupted 4 GB download). Offline, it returns true
-# and the checksum decides.
 iso_file_complete() {
   local iso="$1" ver="$2" want got
   [[ -f $iso ]] || return 1
@@ -503,11 +397,6 @@ show_status() {
   echo "────────────────────────────────────────────────────────────"
 }
 
-# -----------------------------------------------------------------------------
-# 0. Prerequisites / dependencies
-# -----------------------------------------------------------------------------
-# Removal must work anywhere: it only deletes our own helpers/menu/binding, so
-# an Omarchy install or edk2-ovmf is not a prerequisite for cleaning up.
 if [[ $REMOVE == false ]]; then
   [[ -d /usr/share/omarchy ]] || die "This script is meant for Omarchy."
 fi
@@ -521,8 +410,6 @@ pkg_present curl || MISSING+=(curl)
 pkg_present wl-clipboard || MISSING+=(wl-clipboard)
 pkg_present python || MISSING+=(python)
 
-# Migrate before anything lists, creates or launches: after this point every
-# path below sees the flat layout.
 migrate_flat_layout || true
 
 if [[ $STATUS_ONLY == 0 && $REMOVE == false && $SETUP_ONLY == false && ${#MISSING[@]} -gt 0 ]]; then
@@ -549,9 +436,6 @@ if [[ $STATUS_ONLY == 1 ]]; then
   exit 0
 fi
 
-# -----------------------------------------------------------------------------
-# 1. Removal
-# -----------------------------------------------------------------------------
 remove_menu_block() {
   [[ -f $MENU ]] || return 0
   strip_marker_block
@@ -588,8 +472,6 @@ if [[ $REMOVE == true ]]; then
   kb_remove "$KEYBIND" || warn "Could not remove $KEYBIND"
   hyprctl reload >/dev/null 2>&1 || true
   if [[ $PURGE == true ]]; then
-    # Preserve the shared files first: a purge that cannot save them aborts
-    # instead of silently destroying the user's data.
     if [[ -f $BACKUP_SHARED_LIB ]]; then
       backup_all_vm_shared_folders "$VMS_DIR" "$VMS_DIR/shared folder backup" \
         || { warn "Shared-folder backup failed; VMs and ISO cache kept."; exit 1; }
@@ -597,7 +479,6 @@ if [[ $REMOVE == true ]]; then
       warn "$BACKUP_SHARED_LIB missing; VMs and ISO cache kept to protect shared files."
       exit 1
     fi
-    # VM dirs only: VMS_ROOT also holds the shared-folder backup, which is data.
     for d in "$VMS_DIR"/*/; do
       case "${d%/}" in "$VMS_DIR/shared folder backup"|"$VMS_DIR/shared") continue ;; esac
       [[ -f "$d/.vm-config" || -f "$d/disk.qcow2" ]] || continue
@@ -613,12 +494,6 @@ if [[ $REMOVE == true ]]; then
   exit 0
 fi
 
-# -----------------------------------------------------------------------------
-# 2. ISO download + verification (cache dir)
-# -----------------------------------------------------------------------------
-# Searches the usual places for a locally-downloaded Omarchy ISO and returns
-# the highest-version one that is COMPLETE, or nothing. The resolved cache path
-# is excluded — ensure_iso handles it separately.
 find_latest_local_iso() {
   local d f ver
   local -a cands=()
@@ -636,7 +511,6 @@ find_latest_local_iso() {
     done < <(find "$d" -maxdepth 2 -type f -iname 'omarchy-*.iso' 2>/dev/null)
   done
   ((${#cands[@]})) || return 1
-  # Highest version first (version-aware sort on the basename).
   printf '%s\n' "${cands[@]}" | awk -F/ '{print $NF"\t"$0}' | sort -Vr | cut -f2- | head -1
 }
 
@@ -661,15 +535,11 @@ use_local_iso() {
 ensure_iso() {
   mkdir -p "$ISO_CACHE"
 
-  # An explicit --iso always wins, no prompt.
   if [[ -n $LOCAL_ISO ]]; then
     use_local_iso "$LOCAL_ISO"
     return 0
   fi
 
-  # A local ISO is only preferred when it IS the latest release (or newer).
-  # An older one is reported for what it is, and the default is to download
-  # the latest; -y always downloads the latest.
   local found lver
   if found="$(find_latest_local_iso)"; then
     lver="$(iso_version_from_name "$found" || true)"
@@ -721,8 +591,6 @@ ensure_iso() {
     fi
   fi
 
-  # Refuse to start/resume a download that cannot fit, instead of filling the
-  # disk and failing halfway (the usual interrupted-ISO story).
   local need_bytes have_bytes missing avail
   need_bytes="$(iso_remote_size "$OMARCHY_VERSION" 2>/dev/null || true)"
   if [[ -n $need_bytes ]]; then
@@ -748,25 +616,16 @@ ensure_iso() {
     warn "SHA-256 verification skipped (--no-verify)."
   fi
 }
-# VM creation is deferred to the manager when only the setup is requested.
 if [[ $SETUP_ONLY == false ]]; then
   configure_latest_iso
   ensure_iso
 fi
 
-# -----------------------------------------------------------------------------
-# 3. Deploy the helpers to ~/.local/bin
-# -----------------------------------------------------------------------------
 deploy_file() {
   local src="$1" dst="$2"
   [[ -f $src ]] || die "Missing file: $src"
   [[ "$(readlink -f "$src")" == "$(readlink -f "$dst" 2>/dev/null || echo __none__)" ]] && return 0
   install -m 0755 "$src" "$dst"
-  # Syntax-check with the file's OWN interpreter. The clipboard bridge is Python,
-  # and `bash -n` on it reports a syntax error at the first parenthesis, which
-  # killed the whole setup mid-run — so the bridge was never deployed, the
-  # launcher was never regenerated, and the bridge silently did nothing.
-  # ast.parse rather than py_compile: no __pycache__ dropped in ~/.local/bin.
   case "$(head -c 64 "$dst")" in
     *python*) python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$dst" \
                 || die "Syntax error in $dst" ;;
@@ -776,21 +635,11 @@ deploy_file() {
 
 info "Deploying the Omarchy VM helpers to $BIN_DIR"
 mkdir -p "$BIN_DIR"
-# The setup script is deployed too, so the TUI can create VMs without the
-# clone (its repo-relative deps are optional when run from ~/.local/bin).
-# omarchy-vm-share belongs here: it is the guest half of the shared folder, exactly
-# like omarchy-vm-clipboard-agent is the guest half of the clipboard. It was the one
-# helper left out, so a fresh machine kept the shared-folder command in the repo
-# only and "sudo omarchy-vm-share --install" answered "command not found" in the VM.
 for s in setup-omarchy-vm.sh omarchy-vm-tui.sh backup-vm-shared.bash launch-omarchy-tui.sh omarchy-vm-focus omarchy-vm-share; do
   deploy_file "$SCRIPT_DIR/$s" "$BIN_DIR/$s"
   ok "$s deployed"
 done
 
-# The clipboard bridge is a PAIR, and the host half serves the guest half over
-# HTTP, so the guest can install itself with one curl. They must therefore land
-# in the SAME directory: the host resolves the guest half next to itself, the
-# same way the TUI resolves its backend (tui-go actions.go actionsBin).
 for s in omarchy-vm-clipboard omarchy-vm-clipboard-agent; do
   deploy_file "$SCRIPT_DIR/$s" "$BIN_DIR/$s"
   ok "$s deployed"
@@ -815,11 +664,6 @@ chmod +x "$BIN_DIR/omarchy-vm"
 bash -n "$BIN_DIR/omarchy-vm"
 ok "omarchy-vm launcher deployed"
 
-# The Omarchy menu action and the app entry call
-# `omarchy-launch-or-focus-tui omarchy-vm-tui`, which resolves the command on
-# PATH — so a name WITHOUT the .sh is required (xdg-terminal-exec does not try
-# extensions). This tiny wrapper execs the real TUI; without it the menu entry
-# silently does nothing.
 cat > "$BIN_DIR/omarchy-vm-tui" << 'TUI_WRAPPER_EOF'
 #!/usr/bin/env bash
 # Wrapper so `omarchy-launch-or-focus-tui omarchy-vm-tui` (Omarchy menu /
@@ -830,9 +674,6 @@ chmod +x "$BIN_DIR/omarchy-vm-tui"
 bash -n "$BIN_DIR/omarchy-vm-tui"
 ok "omarchy-vm-tui wrapper deployed (menu/app launch)"
 
-# -----------------------------------------------------------------------------
-# 4. VM creation (disk, OVMF vars, config, per-VM launcher, .desktop)
-# -----------------------------------------------------------------------------
 write_config() {
   local dir="$1" port="$2"
   cat > "$dir/.vm-config" <<EOF
@@ -1188,8 +1029,6 @@ EOF
 ensure_vm() {
   local dir="$VMS_DIR/$VM_NAME"
   mkdir -p "$dir"
-  # Shared folder + clipboard are prepared at install time so every launch
-  # finds them ready: the export dir exists and the bridge script is deployed.
   mkdir -p "$dir/shared folder" 2>/dev/null \
     && ok "Shared folder ready: $dir/shared folder" \
     || warn "Could not create $dir/shared folder."
@@ -1223,8 +1062,6 @@ ensure_vm() {
   ok "Desktop entry: omarchy-vm-$VM_NAME.desktop"
 }
 
-# Migrate old global and per-VM `shared` folders. Existing files move only when
-# the new destination does not exist; if both exist, keep the configured path.
 migrate_shared_dirs(){
   local d cur new moved=0
   for d in "$VMS_DIR"/*/; do
@@ -1256,9 +1093,6 @@ if [[ $SETUP_ONLY == false ]]; then
   ensure_vm
 fi
 
-# -----------------------------------------------------------------------------
-# 5. Omarchy menu entry ("Setup > Omarchy VM")
-# -----------------------------------------------------------------------------
 read_menu_block() {
   cat <<BLOCK_EOF
 $BLOCK_BEGIN
@@ -1276,8 +1110,6 @@ BLOCK_EOF
 
 insert_menu_block() {
   mkdir -p "$MENU_DIR"
-  # Drop any previous marked block and any legacy unmarked key first, so we
-  # never end up with a duplicate (which is what corrupted the file).
   strip_marker_block
   strip_menu_key "$MENU_KEY"
   normalize_menu
@@ -1288,8 +1120,6 @@ insert_menu_block() {
   if [[ ! -f $MENU ]]; then
     { echo "{"; cat "$block_tmp"; echo "}"; } > "$MENU"
   else
-    # Insert right after the opening brace: the block ends with a comma, so
-    # whatever key follows stays valid, and normalize_menu cleans the tail.
     local open_line; open_line=$(grep -nE '^[[:space:]]*\{[[:space:]]*$' "$MENU" | cut -d: -f1 | head -1)
     if [[ -z $open_line ]]; then
       rm -f "$block_tmp"; warn "Could not find the opening brace in $MENU — entry not added."; return
@@ -1343,10 +1173,6 @@ end)
 BODY
 }
 
-# Section 5 is the SETUP wiring (menu entry, window rule). When the
-# manager creates an EXTRA VM it passes --create-vm: the wiring is already in
-# place, so re-running it (and its hyprctl reload, which flickers the session)
-# is skipped — that reload is what caused the "micro crash" on VM creation.
 if [[ $CREATE_ONLY == false ]]; then
   info "Configuring the 'Setup > Omarchy VM' entry in the Omarchy menu"
   insert_menu_block
@@ -1357,14 +1183,9 @@ if [[ $CREATE_ONLY == false ]]; then
     ok "Window rule added: org.omarchy.omarchy-vm-tui floats centered (computed TUI size)"
   fi
 
-  # No keybinding is registered on purpose: the VM manager is reached from the
-  # Omarchy menu (Setup > Omarchy VM) or the app entry — no global shortcut.
   hyprctl reload >/dev/null 2>&1 || true
 fi
 
-# -----------------------------------------------------------------------------
-# Summary
-# -----------------------------------------------------------------------------
 echo ""
 info "setup-omarchy-vm:"
 if [[ $SETUP_ONLY == true ]]; then

@@ -12,8 +12,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// openPicker expands every card folder, which is what most block-level tests
-// need. The picker itself starts collapsed.
 func openPicker(m model) model {
 	m.aggregate.open = map[string]bool{}
 	for _, g := range m.aggregateGroups() {
@@ -134,8 +132,6 @@ func TestAggregateDetailPageShowsOnlyItsBlocks(t *testing.T) {
 	if strings.Contains(view, "Not in the recipe") {
 		t.Fatalf("detail page leaked a node from outside the recipe:\n%s", view)
 	}
-	// The page is read-only: Enter on a block does nothing, but the cursor
-	// can sit on Back and Enter leaves from there.
 	next, _ := m.aggregateDetailKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
 	if next.(model).top() != scrAggregateDetail {
 		t.Fatalf("enter on a block must stay on the page, got %v", next.(model).top())
@@ -266,7 +262,6 @@ func TestAggregatePickGridNavigationAndBack(t *testing.T) {
 	if m.aggregate.column != 0 || active() != "folder:Test Card:in" {
 		t.Fatalf("left arrow must switch columns too, got column=%d active=%s", m.aggregate.column, active())
 	}
-	// Move back to the outputs column and down to the first block.
 	key("h")
 	key("j")
 	if m.aggregate.row != 1 || active() != "out_a" {
@@ -306,7 +301,7 @@ func TestAggregatePickHasOneMovingCursor(t *testing.T) {
 	}}
 	m = openPicker(m)
 	m.syncAggregatePick()
-	m.aggregate.row, m.aggregate.column = 1, 0 // the first block, below the header
+	m.aggregate.row, m.aggregate.column = 1, 0
 	view := m.aggregatePickView(100, 30)
 	if strings.Count(view, "◀") != 1 || !strings.Contains(view, "A microphone ○◀") {
 		t.Fatalf("one cursor on the active input cell, got:\n%s", view)
@@ -362,17 +357,14 @@ func TestAggregatePickerAlignsCardSidesAndDrawsTrees(t *testing.T) {
 	if rows[3].right == nil || rows[4].right == nil || rows[3].left == nil || rows[4].left != nil {
 		t.Fatalf("asymmetric Quantum block is wrong: %+v", rows[3:])
 	}
-	// Nothing is selected: no tree at all.
 	if view := m.aggregatePickView(100, 20); strings.Contains(view, "────") || strings.Contains(view, "│") {
 		t.Fatalf("no link has been validated yet:\n%s", view)
 	}
-	// One input validated, cursor hovering an output: tentative tree.
 	m.aggregate.picked = map[string]bool{"q_in_1": true}
 	m.aggregate.column, m.aggregate.row = 1, 3
 	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "────") {
 		t.Fatalf("hovering the other side must propose a tree:\n%s", view)
 	}
-	// Both validated: the tree stays even after the cursor moves away.
 	m.aggregate.picked["q_out_1"] = true
 	m.aggregate.column, m.aggregate.row = 0, 0
 	if view := m.aggregatePickView(100, 20); !strings.Contains(view, "────") {
@@ -392,8 +384,8 @@ func TestAggregateFoldersStartClosedAndToggle(t *testing.T) {
 	if rows := m.aggregatePickRows(); len(rows) != 1 || !rows[0].folder {
 		t.Fatalf("a closed picker is one folder row per card, got %+v", rows)
 	}
-	m.aggregate.row, m.aggregate.column = 0, 0 // the folder header
-	m.toggleAggregateActive()                  // tab on a folder selects the side
+	m.aggregate.row, m.aggregate.column = 0, 0
+	m.toggleAggregateActive()
 	if !m.aggregate.picked["evo8_mic_1_2#FL"] || !m.aggregate.picked["evo8_mic_1_2#FR"] {
 		t.Fatalf("tab on a folder must select its whole side: %+v", m.aggregate.picked)
 	}
@@ -420,7 +412,7 @@ func TestAggregateStereoLinkMovesThePair(t *testing.T) {
 	if !m.aggregate.picked["evo8_mic_1_2#FR"] {
 		t.Fatalf("enabling a link must align the pair: %+v", m.aggregate.picked)
 	}
-	m.aggregate.row = 1 // header, then block 1
+	m.aggregate.row = 1
 	m.aggregate.column = 0
 	m.toggleAggregateActive()
 	if m.aggregate.picked["evo8_mic_1_2#FL"] || m.aggregate.picked["evo8_mic_1_2#FR"] {
@@ -452,7 +444,7 @@ func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
 	}}
 	m = openPicker(m)
 	m.aggregate.picked = map[string]bool{"in": true, "out": true}
-	m.aggregate.row, m.aggregate.column = 1, 0 // first block, below the folder header
+	m.aggregate.row, m.aggregate.column = 1, 0
 	view := m.aggregatePickView(100, 26)
 	if strings.Contains(view, " ───") {
 		t.Fatalf("a dash must not start with a gap next to a circle/hook:\n%s", view)
@@ -462,9 +454,6 @@ func TestAggregateTreeDashesTouchTheirEndpoints(t *testing.T) {
 	}
 }
 
-// A dash that stops on a spine needs a glyph with an arm on that side. A
-// corner without the arm leaves a half-cell hole, so a bar row that is also a
-// branch must be a tee or a cross.
 func TestAggregateTreeJoinsEveryArm(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -495,7 +484,7 @@ func TestAggregateTreeJoinsEveryArm(t *testing.T) {
 			m.aggregate.graph = patchbay.Graph{Nodes: nodes}
 			m = openPicker(m)
 			m.aggregate.picked = picked
-			m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
+			m.aggregate.column, m.aggregate.row = 1, 99
 			view := stripANSI(m.aggregatePickView(100, 26))
 			for _, want := range tc.connects {
 				if !strings.Contains(view, want) {
@@ -506,8 +495,6 @@ func TestAggregateTreeJoinsEveryArm(t *testing.T) {
 	}
 }
 
-// A hover suggestion puts the bar on its own row, so the grey lead always
-// ends on the horizontal bar instead of somewhere along a spine.
 func TestAggregateSuggestionPutsBarOnItsRow(t *testing.T) {
 	var nodes []patchbay.Node
 	picked := map[string]bool{"in0": true, "out0": true}
@@ -521,7 +508,7 @@ func TestAggregateSuggestionPutsBarOnItsRow(t *testing.T) {
 	m.aggregate.graph = patchbay.Graph{Nodes: nodes}
 	m = openPicker(m)
 	m.aggregate.picked = picked
-	m.aggregate.column, m.aggregate.row = 0, 3 // header + In 0, In 1, so In 2 is row 3
+	m.aggregate.column, m.aggregate.row = 0, 3
 	view := stripANSI(m.aggregatePickView(100, 26))
 	if !strings.Contains(view, "──────┴───┘") {
 		t.Fatalf("the bar must sit on the hovered row:\n%s", view)
@@ -531,8 +518,6 @@ func TestAggregateSuggestionPutsBarOnItsRow(t *testing.T) {
 	}
 }
 
-// When the two sides do not share a row, the spine must still reach the bar:
-// corners close the gap instead of a vertical stopping in mid-air.
 func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 26
@@ -543,7 +528,7 @@ func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
 	}}
 	m = openPicker(m)
 	m.aggregate.picked = map[string]bool{"in2": true, "out1": true}
-	m.aggregate.column, m.aggregate.row = 1, 99 // cursor on Back: no suggestion
+	m.aggregate.column, m.aggregate.row = 1, 99
 	view := stripANSI(m.aggregatePickView(100, 26))
 	lines := strings.Split(view, "\n")
 	bar, branch := -1, -1
@@ -563,8 +548,6 @@ func TestAggregateTreeBridgesDisjointBlocks(t *testing.T) {
 	}
 }
 
-// Every output label starts on the same column as the "Outputs" title, even
-// on a row whose input side is empty.
 func TestAggregatePickerOutputLabelsAlignWithTitle(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 26
@@ -714,8 +697,6 @@ func TestAggregateItemsHideShortcutOnlyRows(t *testing.T) {
 	}
 }
 
-// The PipeWire-links status rows are children of that section: they sit one
-// indent to the right, exactly like "no aggregate yet" under the first one.
 func TestAggregateLinksEmptyStateIsIndented(t *testing.T) {
 	m := model{}
 	m.patchbay.states = nil
@@ -804,8 +785,6 @@ func TestAggregateBlocksGetShortNames(t *testing.T) {
 	if got := blockLabelsOf(t, m, 1); strings.Join(got, "|") != "1|2|3|4|Loopback" {
 		t.Fatalf("output blocks = %q", got)
 	}
-	// The raw Pro node duplicates the split's 1/2 path: it must not be
-	// offered while the split exists.
 	view := m.aggregatePickView(120, 30)
 	if strings.Contains(view, "Pro 1/2") || strings.Contains(view, "EVO8") {
 		t.Fatalf("raw Pro node still offered next to the split:\n%s", view)

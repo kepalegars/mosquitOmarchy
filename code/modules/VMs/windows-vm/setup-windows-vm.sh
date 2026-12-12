@@ -1,27 +1,4 @@
 #!/bin/bash
-# =============================================================================
-# mosquitOmarchy - Setup Windows VM (all-in-one, auto-detection)
-# =============================================================================
-# Merges the former setup-windows-vm.sh / setup-winvm-menu.sh /
-# setup-windows-vm-debloat.sh into a single script. One simple run detects what
-# is present and applies whatever is relevant:
-#
-#   1. Launcher "windows-vm-usb"  : starts the VM + redirects external drives
-#      via RDP (+ DPI/scale identical to the official launcher)
-#   2. Menu entry "Windows" pointing to this launcher
-#   3. Manager "winvm"      : RAM / CPU / disk / start / stop / status (gum TUI)
-#   4. Entry "Setup > Windows VM" launching winvm in the Omarchy menu
-#   5. Debloat (dockur /oem)     : registry + WinUtil + RDP drive mapping, applied
-#      automatically if the VM is detected as installed (otherwise skipped)
-#
-# Usage :
-#   ./setup-windows-vm.sh             # applies everything (idempotent, auto-detects)
-#   ./setup-windows-vm.sh --fresh     # debloat via Windows REINSTALL (overwrites data.img)
-#   ./setup-windows-vm.sh --remove    # removes helpers + menu entries (keeps the config)
-#
-# Prerequisites : Omarchy + (ideally) VM installed via 'omarchy-windows-vm install'.
-# If the VM is not there yet, the script offers it ; winvm remains usable.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
 
@@ -31,9 +8,6 @@ warn()  { echo -e "\033[1;33m !\033[0m $*"; }
 die()   { warn "$*"; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Omarchy moved the compose to a root-owned location and only rewrites it through
-# `omarchy-windows-vm`. Prefer it when present; fall back to the old per-user path
-# for pre-migration installs (and for the osx-style manual setups).
 OMARCHY_WINDOWS_COMPOSE="/var/lib/omarchy/windows/docker-compose.yml"
 LEGACY_COMPOSE="$HOME/.config/windows/docker-compose.yml"
 COMPOSE="$LEGACY_COMPOSE"
@@ -60,15 +34,8 @@ for a in "$@"; do
   esac
 done
 
-# -----------------------------------------------------------------------------
-# 0. Prerequisites / auto-detection
-# -----------------------------------------------------------------------------
 [[ -d /usr/share/omarchy ]] || die "This script is meant for Omarchy."
 
-# Omarchy's migration/launch require $HOME/.windows and $HOME/Windows to be
-# exactly mode 0700. A setgid bit or a default ACL makes `chmod 0700` leave the
-# mode at 2700, which silently blocks `omarchy-windows-vm remove|launch` ("Could
-# not safely migrate the VM"). Strip both so our helper never wedges it.
 harden_shared_dirs(){
   local d
   for d in "$HOME/.windows" "$HOME/Windows"; do
@@ -83,8 +50,6 @@ harden_shared_dirs(){
 }
 harden_shared_dirs
 
-# Defined up here, not in the helper block further down: the "no VM yet?" step
-# below runs BEFORE the launcher, and it needs to ask a question.
 have() { command -v "$1" >/dev/null 2>&1; }
 confirm() {
 	if have gum; then
@@ -95,27 +60,6 @@ confirm() {
 	fi
 }
 
-# -----------------------------------------------------------------------------
-# 0b. No VM yet? Install it, using Omarchy's own installer.
-# -----------------------------------------------------------------------------
-#
-# This script used to only WARN and stop there, which left the user with a
-# launcher that could not launch anything and a manager for a machine that did
-# not exist. The install is now offered, and it is DELEGATED rather than
-# reimplemented.
-#
-# Delegating is not laziness, it is the security model. Omarchy keeps the compose
-# in a root-owned directory on purpose: a root-invoked `docker compose up` must
-# never consume a file the user could have rewritten, or a process running as
-# the user could bind-mount / into a privileged container. Writing our own
-# compose would put that back exactly where it was removed from — the same
-# reason the /oem volume was abandoned for the shared folder.
-#
-# `omarchy-windows-vm install` is fully interactive (gum prompts for RAM, cores,
-# disk, username and password) and needs root, so it cannot be answered for the
-# user; the prompts are Omarchy's and the answers are the user's. We run it,
-# then re-detect: if it worked we carry straight on to the launcher, the
-# manager, the menu entries and the debloat in this same run.
 vm_installed() { [[ -f $OMPOSE ]]; }
 
 run_omarchy_install() {
@@ -129,20 +73,15 @@ run_omarchy_install() {
   if [[ -t 0 ]]; then
     confirm "Install the Windows VM now via omarchy-windows-vm?" || { warn "Skipped."; return 1; }
   else
-    # Non-interactive (CI, a menu action): never escalate without a human.
     warn "Not a terminal — not running a privileged install unattended."
     return 1
   fi
-  # `install` needs root; without sudoless docker it goes through a polkit
-  # prompt. Either way the user authorises it in front of the prompts.
   if [[ ${OMARCHY_SUDOLESS_DOCKER:-false} == true ]] || docker info >/dev/null 2>&1; then
     omarchy-windows-vm install || return 1
   else
     sudo -v || return 1
     sudo omarchy-windows-vm install || return 1
   fi
-  # Re-detect rather than trusting the exit code: the installer writes the
-  # compose near the end, and a partial run must not be reported as success.
   if vm_installed; then
     COMPOSE="$OMARCHY_WINDOWS_COMPOSE"
     [[ -f $COMPOSE ]] || COMPOSE="$LEGACY_COMPOSE"
@@ -163,9 +102,6 @@ if [[ $REMOVE == false ]] && ! vm_installed; then
   fi
 fi
 
-# -----------------------------------------------------------------------------
-# 1. Launcher windows-vm-usb
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == false ]]; then
   info "Deploying launcher $BIN_DIR/windows-vm-usb"
   mkdir -p "$BIN_DIR"
@@ -296,7 +232,6 @@ LAUNCHER_EOF
   bash -n "$BIN_DIR/windows-vm-usb"
   ok "windows-vm-usb deployed (-k to keep the VM running after closing)"
 
-  # Menu entry "Windows"
   info "Configuring the 'Windows' menu entry"
   DESKTOP="$APPS_DIR/windows-vm.desktop"
   if [[ -f $DESKTOP ]]; then
@@ -316,8 +251,6 @@ Type=Application
 Categories=System;Virtualization;
 EOF
   fi
-  # The second launcher, so the VM can be (re)installed from the app grid too and
-  # not only from the menu. It re-runs this script, which is idempotent.
   cat > "$APPS_DIR/windows-vm-setup.desktop" << EOF
 [Desktop Entry]
 Name=Setup Windows VM
@@ -333,9 +266,6 @@ EOF
   ok "Menu entries: 'Windows' launches the VM, 'Setup Windows VM' refreshes it"
 fi
 
-# -----------------------------------------------------------------------------
-# 2. winvm manager
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == false ]]; then
   info "Deploying the winvm manager"
   mkdir -p "$BIN_DIR"
@@ -682,9 +612,6 @@ WINVM_EOF
   ok "winvm deployed (status | ram | cpu | disk | start | stop | interactive menu)"
 fi
 
-# -----------------------------------------------------------------------------
-# 3. Omarchy menu entries (block "Setup > Windows VM")
-# -----------------------------------------------------------------------------
 read_menu_block() {
   cat <<BLOCK_EOF
 $BLOCK_WINVM_START
@@ -789,19 +716,12 @@ if [[ $REMOVE == false ]]; then
   info "Adding the 'Setup > Windows VM' entries to the Omarchy menu"
   insert_menu_block
   ok "Menu configured: Windows VM / Launch / Setup / Remove"
-  # Omarchy's own "Install > Windows" entry is gated on the .desktop NOT
-  # existing, so writing our launcher above already hides it. Its "Remove >
-  # Windows" entry is gated on the .desktop existing, so it is now visible —
-  # ours does the same job with a description that says the disk goes too.
   ok "Omarchy's native 'Install > Windows' entry is hidden (we ship a launcher)"
 else
   remove_menu_block
   rm -f "$BIN_DIR/setup-windows-vm" "$APPS_DIR/windows-vm-setup.desktop"
 fi
 
-# -----------------------------------------------------------------------------
-# 4. Debloat (auto-detected: skipped if the VM is not installed)
-# -----------------------------------------------------------------------------
 do_debloat() {
   command -v docker >/dev/null || die "docker not found"
   info "Generating the OEM payload ($OEM_DIR)"
@@ -853,11 +773,6 @@ exit /b 0
 EOF
   ok "install.bat / map-drives.cmd generated"
 
-  # The dockur /oem volume is NOT part of Omarchy's compose: its root-owned
-  # writer only emits /storage and /shared, so an injected /oem line is wiped on
-  # the next install/migration and can wedge Omarchy's migration. We therefore
-  # deliver the debloat payload through the shared folder ($HOME/Windows, seen in
-  # the VM as \\host.lan\Data) and never touch the compose.
   if grep -q ":/oem" "$COMPOSE" 2>/dev/null && [[ -w $COMPOSE && -w $(dirname "$COMPOSE") ]]; then
     info "Removing the legacy /oem volume (Omarchy's compose no longer supports it)"
     sed -i "\|$HOME/.config/windows/oem:/oem|d" "$COMPOSE"
@@ -911,9 +826,6 @@ if [[ $REMOVE == false ]]; then
   fi
 fi
 
-# -----------------------------------------------------------------------------
-# Summary
-# -----------------------------------------------------------------------------
 echo ""
 info "setup-windows-vm:"
 if [[ $REMOVE == true ]]; then

@@ -3,97 +3,100 @@
 USB-audio control bay for mosquitOmarchy — one TUI for the interfaces.
 EVO 8 first: the interface mirrors evotui (vanzaho/audient-evo-py).
 
-## Documentation de référence
+## Reference documentation
 
-Le rapport complet protocoles / matériel / reverse engineering est dans
-[`docs/AUDIO-PROTOCOLS-LINUX.md`](docs/AUDIO-PROTOCOLS-LINUX.md) : Dante,
+The full protocols / hardware / reverse engineering report is in
+[`docs/AUDIO-PROTOCOLS-LINUX.md`](docs/AUDIO-PROTOCOLS-LINUX.md): Dante,
 ADAT, MADI, AES3/S/PDIF, AES67/RAVENNA, AVB, AES50/SuperMAC, SoundGrid,
 EtherSound/CobraNet, Livewire/Q-LAN, SDI, USB/Thunderbolt/FireWire/PCIe,
-la liste des interfaces nativement supportées (support complet vs audio seul),
-et l'étude « Audio MIDI Setup » (aggregate devices + drift correction).
+the list of natively supported interfaces (full support vs audio only),
+and the "Audio MIDI Setup" study (aggregate devices + drift correction).
 
-Projets amont explicitement suivis (sourcés, pas copiés) :
+Upstream projects explicitly followed (sourced, not copied):
 
 - [`rolotrealanis98/open-apollo`](https://github.com/rolotrealanis98/open-apollo)
-  — driver Apollo Thunderbolt/USB, daemon mixer, console (GPL-2.0,
-  expérimental). Port complet en TODO.
-- [`teodly/inferno`](https://github.com/teodly/inferno) — implémentation Dante
-  non officielle, plugin ALSA + PTP (GPL-3.0/AGPL-3.0). À intégrer dans
-  l'audio foundation, pas dans le driver registry USB.
-- [`xenicle/douze`](https://github.com/xenicle/douze) — SSL 12 (déjà utilisé).
+  — Apollo Thunderbolt/USB driver, mixer daemon, console (GPL-2.0,
+  experimental). Full port in TODO.
+- [`teodly/inferno`](https://github.com/teodly/inferno) — unofficial Dante
+  implementation, ALSA + PTP plugin (GPL-3.0/AGPL-3.0). To be integrated into
+  the audio foundation, not into the USB driver registry.
+- [`xenicle/douze`](https://github.com/xenicle/douze) — SSL 12 (already used).
 - [`TheOnlyJoey/MixiD`](https://github.com/TheOnlyJoey/MixiD) — Audient iD.
 - [`geoffreybennett/alsa-scarlett-gui`](https://github.com/geoffreybennett/alsa-scarlett-gui)
   — Focusrite Scarlett/Clarett/Vocaster.
 - [`thomas-nelson23/Openface-Mixer`](https://github.com/thomas-nelson23/Openface-Mixer)
   — RME Digiface USB / Fireface 802/800 / RayDAT.
 - [`huddx01/oscmix`](https://github.com/huddx01/oscmix) — RME Fireface
-  802/UCX/UCX II/UFX/UFX II/UFX III/UFX+ en CC mode : moteur SysEx + mixer GTK
-  et UI Qt (fork de `michaelforney/oscmix`).
+  802/UCX/UCX II/UFX/UFX II/UFX III/UFX+ in CC mode: SysEx engine + GTK mixer
+  and Qt UI (fork of `michaelforney/oscmix`).
 
-| Interface | Backend | État |
+| Interface | Backend | Status |
 |---|---|---|
-| Audient EVO 8 | `evo_raw` kmod (`/dev/evo8` ioctl) | **plein contrôle** : volumes, gains 0…58 dB (échelle carte ; FU11/ALSA -8…50), mutes, 48V, loopback mixer 10×4 sur 2 bus (MIX 1\|2, MIX 3\|4) — **v1.0.0** |
-| Audient EVO 4 | même protocole | plein contrôle + monitor blend, Levels 4 canaux — **v1.0.0** |
-| Solid State Logic SSL 12 | douze (HTTP local) | volumes masters, mutes, mixer/sends, setup complet depuis Mixbay ; préamps/48V et surface SSL 360 complète via Omarchy360 — **v0.1.0** |
-| RME Fireface 802 / UCX / UCX II / UFX / UFX II / UFX III / UFX+ | oscmix (huddx01, CC mode) | aucun contrôle dans la TUI : le menu de la carte liste **Open web UI**, **Open GTK mixer**, **Open Qt UI**, **Set up / repair oscmix**. Tous les gains, 48 V, niveaux et le routage sont dans oscmix — **v1.0.0** (cartes dans `cards/rme/`) |
-| ESI UGM192 | ALSA | panneau dédié style EVO : volume de sortie (0…-64 dB) + mute réels, mètres 2 IN / 2 OUT ; GAIN, MONITOR et 48V restent matériels — **v1.0.0** |
-| PreSonus Quantum ES 4 | ALSA (profil communautaire) | **base de test reverse engineering**, pas natif : profil dans le dépôt, ou ajout via Settings → Add an audio interface, flag `beta`, volume/mute seulement |
-| Autres interfaces USB | ALSA niveau 1 (beta) | ajout via Settings → Add an audio interface ; flag `offline-beta`/`online-beta` tant que non supportées nativement |
+| Audient EVO 8 | `evo_raw` kmod (`/dev/evo8` ioctl) | **full control**: volumes, gains 0…58 dB (card scale; FU11/ALSA -8…50), mutes, 48V, 10×4 loopback mixer on 2 buses (MIX 1\|2, MIX 3\|4) — **v1.0.0** |
+| Audient EVO 4 | same protocol | full control + monitor blend, Levels 4 channels — **v1.0.0** |
+| Solid State Logic SSL 12 | douze (local HTTP) | master volumes, mutes, mixer/sends, full setup from Mixbay; preamps/48V and full SSL 360 surface via Omarchy360 — **v0.1.0** |
+| RME Fireface 802 / UCX / UCX II / UFX / UFX II / UFX III / UFX+ | oscmix (huddx01, CC mode) | no controls in the TUI: the card menu lists **Open web UI**, **Open GTK mixer**, **Open Qt UI**, **Set up / repair oscmix**. All gains, 48 V, levels and routing live in oscmix — **v1.0.0** (cards in `cards/rme/`) |
+| ESI UGM192 | ALSA | dedicated EVO-style panel: output volume (0…-64 dB) + real mute, 2 IN / 2 OUT meters; GAIN, MONITOR and 48V stay hardware — **v1.0.0** |
+| PreSonus Quantum ES 4 | ALSA (community profile) | **reverse engineering test base**, not native: profile in the repository, or added via Settings → Add an audio interface, `beta` flag, volume/mute only |
+| Other USB interfaces | ALSA level 1 (beta) | added via Settings → Add an audio interface; `offline-beta`/`online-beta` flag until natively supported |
 
-Sans hardware (ou sans kmod), chaque driver sert un **état DEMO persistant**
-(même JSON) : la TUI, le CLI et les répètes live-mode marchent débranché.
-La démo respecte les capacités du hardware : un boîtier ALSA n'y expose que
-volumes et mutes, jamais de gain, 48V ni mixer.
+Without hardware (or without the kmod), each driver serves a **persistent DEMO
+state** (same JSON): the TUI, the CLI and the live-mode rehearsals work
+unplugged. The demo respects the hardware capabilities: an ALSA box only
+exposes volumes and mutes there, never gain, 48V or the mixer.
 
-## Profils communautaires (mosquito mixbay profiles)
+## Community profiles (mosquito mixbay profiles)
 
-Les définitions d'interfaces ne sont plus codées en dur dans Mixbay : chaque
-carte est un profil JSON. Le dépôt
+Interface definitions are no longer hard-coded in Mixbay: each
+card is a JSON profile. The
 [`mosquito mixbay profiles`](https://github.com/kepalegars/mosquito-mixbay-profiles)
-est la source de vérité ; cinq cartes (`evo8`, `evo4`, `ugm192`,
-`fireface-ucx2`, `ssl12`) sont aussi embarquées dans le binaire comme
-amorçage hors ligne. Elles sont copiées dans le store local au premier
-lancement et deviennent des profils ordinaires : tout est désinstallable, et
-réinstallable depuis le dépôt.
+repository is the source of truth; five cards (`evo8`, `evo4`, `ugm192`,
+`fireface-ucx2`, `ssl12`) are also bundled in the binary as
+offline bootstrap. They are copied into the local store on first
+launch and become ordinary profiles: everything is uninstallable, and
+reinstallable from the repository.
 
-- **Vérification du dépôt** : Mixbay compare `index.json` aux interfaces
-  installées à la première ouverture de **Settings** (une fois par session),
-  puis seulement sur `r`. Hors ligne, rien n'est proposé et les profils
-  locaux continuent de marcher.
-- **Un seul fichier par carte** : `profiles-import` ne télécharge que le
-  `card.json` sélectionné (les captures restent dans le dépôt), vérifie son
-  `sha256`, le valide, puis l'écrit atomiquement.
-- **Plus de carte « built-in »** : une carte embarquée se désinstalle comme
-  les autres (marqueur `.removed`, elle ne réapparaît pas au démarrage) et
-  revient dans l'onglet **Available** pour être réinstallée.
-- **Layout local remplacé proprement** : si la carte a un
-  `user/layout.json` et que le profil du dépôt va le remplacer, Mixbay demande
-  confirmation et sauvegarde l'ancien layout dans
-  `~/.local/share/mosquitomixbay/backups/<id>-<date>.json` avant de l'effacer.
-  Le layout du dépôt devient alors le principal, sans doublon.
-- **Export prêt pour une PR** : `profiles-export` aplatit la carte effective
-  (upstream + surcharges), retire numéros de série et chemins bus/dev des
-  captures distilléees, et écrit `cards/<id>/`, `index.json`, `README.md`,
+- **Repository check**: Mixbay compares `index.json` against the installed
+  interfaces on first opening **Settings** (once per session),
+  then only on `r`. Offline, nothing is offered and the local
+  profiles keep working.
+- **One file per card**: `profiles-import` downloads only the
+  selected `card.json` (captures stay in the repository), verifies its
+  `sha256`, validates it, then writes it atomically.
+- **Signed index**: `index.json.sig` (Ed25519) is verified before any
+  card or integration is trusted; an unsigned index is refused, except for a
+  loopback mirror. See `docs/SECURITY.md`.
+- **No more "built-in" card**: a bundled card is uninstalled like
+  any other (`.removed` marker, it does not come back at startup) and
+  returns to the **Available** tab to be reinstalled.
+- **Local layout replaced cleanly**: if the card has a
+  `user/layout.json` and the repository profile is going to replace it, Mixbay asks
+  for confirmation and backs up the old layout to
+  `~/.local/share/mosquitomixbay/backups/<id>-<date>.json` before erasing it.
+  The repository layout then becomes the main one, with no duplicate.
+- **PR-ready export**: `profiles-export` flattens the effective card
+  (upstream + overrides), strips serial numbers and bus/dev paths from
+  distilled captures, and writes `cards/<id>/`, `index.json`, `README.md`,
   `PR.md`.
-- **Setup et fondation par carte** : une carte peut déclarer deux champs
-  optionnels dans `spec` :
+- **Setup and foundation per card**: a card can declare two
+  optional fields in `spec`:
   ```json
   "setup": "oscmix",
   "foundation": { "sink": "HiFi__Line5__sink", "source": "Fireface" }
   ```
-  `setup` choisit une intégration connue du binaire (`oscmix` pour les RME
-  en CC mode, `evo-raw` pour le kmod + capture des EVO, `douze` pour le
-  SSL 12 ; absent = aucune). Les fichiers de l'intégration viennent du dépôt
-  de profils (`integrations/<nom>/`, chaque fichier vérifié par sha256) et
-  sont posés dans `~/.local/share/mosquitomixbay/integrations/`, puis lancés
-  **après** le téléchargement. Rien de tout cela n'est livré dans
-  mosquitOmarchy : pas de profil, pas de kmod. `foundation` donne les
-  fragments de nœud PipeWire du sink/source par défaut ; absent = le `match`
-  de `connected-interfaces.json` (le défaut). Ni commande ni URL libre ne
-  sont acceptées : la validation refuse tout le reste.
-  La fondation audio n'est appliquée qu'après la **première connexion** de la
-  carte ; un simple téléchargement ne pose que le setup de la carte.
-- **Mètres déclarés** : une carte peut décrire ses flux USB sans code :
+  `setup` picks a known integration of the binary (`oscmix` for RME
+  in CC mode, `evo-raw` for the kmod + EVO capture, `douze` for the
+  SSL 12; absent = none). The integration files come from the profiles
+  repository (`integrations/<name>/`, each file verified by sha256) and
+  are placed in `~/.local/share/mosquitomixbay/integrations/`, then launched
+  **after** the download. None of this ships with
+  mosquitOmarchy: no profile, no kmod. `foundation` provides the
+  PipeWire node fragments for the default sink/source; absent = the `match`
+  from `connected-interfaces.json` (the default). Neither a free command nor a free URL is
+  accepted: validation rejects everything else.
+  The audio foundation is only applied after the card's **first connection**;
+  a plain download only installs the card's setup.
+- **Declared meters**: a card can describe its USB streams without code:
   ```json
   "hardware": { "meters": {
     "node": "Quantum ES 4",
@@ -102,184 +105,184 @@ réinstallable depuis le dépôt.
     "floor_db": -48
   } }
   ```
-  `node` est un fragment du nom PipeWire (casse et `_`/`-`/espaces ignorés),
-  `capture`/`playback` donnent les libellés dans l'ordre des canaux (leur
-  nombre est le nombre de canaux), `floor_db` le bas de l'échelle (défaut
-  -60). Une liaison déclarée est autoritaire : si le nœud est absent, la
-  carte n'a pas de mètres au lieu d'emprunter ceux d'une autre. Absent =
-  découverte historique EVO/UGM. Les mètres n'ont de place que dans une
-  composition qui déclare `levelsColumns`.
+  `node` is a fragment of the PipeWire name (case and `_`/`-`/spaces ignored),
+  `capture`/`playback` give the labels in channel order (their
+  count is the number of channels), `floor_db` the bottom of the scale (default
+  -60). A declared binding is authoritative: if the node is absent, the
+  card has no meters instead of borrowing another one's. Absent =
+  historical EVO/UGM discovery. Meters only have a place in a
+  composition that declares `levelsColumns`.
 
-Stockage local : `~/.config/mosquitomixbay/cards/<id>/` avec
-`upstream/card.json`, `user/layout.json` (surcharge UI creuse),
-`captures/` et `_meta.json`. Précédence :
+Local storage: `~/.config/mosquitomixbay/cards/<id>/` with
+`upstream/card.json`, `user/layout.json` (hollow UI override),
+`captures/` and `_meta.json`. Precedence:
 `upstream < user/layout.json`.
 
-Surcharge UI sans toucher au profil : `~/.config/mosquitomixbay/cards/<id>/user/layout.json`
-ne contient que les clés à changer (les objets fusionnent, les tableaux
-remplacent) :
+UI override without touching the profile: `~/.config/mosquitomixbay/cards/<id>/user/layout.json`
+contains only the keys to change (objects merge, arrays
+replace):
 
 ```json
 { "preset": "auto", "blocks": ["controlsGrid", "statusBar"] }
 ```
 
-Presets disponibles : `evo8`, `evo4`, `ugm192`, `single-pair`, `move`, `auto`.
-Le preset garde le modèle d'entrée (`evo8`/`evo4` : grille de contrôles,
-`ugm192`/`single-pair` : un seul contrôle, `move` : mètres seuls) ; `blocks`
-choisit les pages réellement dessinées dans ce modèle. Une carte `auto` qui
-déclare `controlsGrid`/`mixerGrid` (SSL 12) utilise donc la grille, une carte
-`auto` avec `controlsSingle` le panneau à un contrôle, et une carte sans
-contrôle ni mixer (RME, pilotée par son UI) garde le menu de ses openers.
-Les blocs connus : `tabBar`, `controlsGrid`, `controlsSingle`, `mixerGrid`,
-`levelsColumns`, `statusBar`, `help`. Sans `blocks`, le preset reprend sa
-composition historique.
+Available presets: `evo8`, `evo4`, `ugm192`, `single-pair`, `move`, `auto`.
+The preset keeps the input model (`evo8`/`evo4`: control grid,
+`ugm192`/`single-pair`: a single control, `move`: meters only); `blocks`
+chooses the pages actually drawn in that model. An `auto` card that
+declares `controlsGrid`/`mixerGrid` (SSL 12) therefore uses the grid, an
+`auto` card with `controlsSingle` the single-control panel, and a card with no
+controls or mixer (RME, driven by its own UI) keeps the menu of its openers.
+The known blocks: `tabBar`, `controlsGrid`, `controlsSingle`, `mixerGrid`,
+`levelsColumns`, `statusBar`, `help`. Without `blocks`, the preset falls back to its
+historical composition.
 
-Commandes (`mosquito-mixbay-actions …`) : `profiles-index`,
+Commands (`mosquito-mixbay-actions …`): `profiles-index`,
 `profiles-import ID… [--all]`, `profiles-export [ID…] [--to DIR]`,
 `profiles-list-local`, `profiles-validate FILE|DIR…`, `profiles-remove ID…`,
-`profiles-set-url URL` (dépôt miroir).
-La TUI expose le reste dans **Settings → Audio interface profiles** :
-onglets **Installed** (`←/→`), `tab` sélectionne, `enter` met à jour, `e`
-exporte la sélection, `D` désinstalle (récapitulatif + confirmation), `i`
-affiche la fiche (versions installée/dépôt, crédits), `r` revérifie le dépôt.
-L'onglet **Available** liste les cartes du dépôt non installées : `tab` pour
-en sélectionner plusieurs, `enter` les installe, `O` ouvre la page du dépôt.
-Un carré fixe marque les cartes installées en retard de version. `D` retire
-le setup de la carte mais garde oscmix tant qu'une autre carte RME installée
-l'utilise encore ; la dernière RME désinstallée l'enlève complètement.
+`profiles-set-url URL` (mirror repository).
+The TUI exposes the rest in **Settings → Audio interface profiles**:
+**Installed** tab (`←/→`), `tab` selects, `enter` updates, `e`
+exports the selection, `D` uninstalls (summary + confirmation), `i`
+shows the details (installed/repository versions, credits), `r` rechecks the repository.
+The **Available** tab lists the repository cards that are not installed: `tab` to
+select several, `enter` installs them, `O` opens the repository page.
+A fixed square marks installed cards that are behind on version. `D` removes
+the card's setup but keeps oscmix as long as another installed RME card
+still uses it; uninstalling the last RME removes it completely.
 
-L'ancien `beta-devices.json` est migré une fois vers un profil local
-(`source: local`) puis archivé en `beta-devices.json.migrated`.
+The old `beta-devices.json` is migrated once to a local profile
+(`source: local`) and then archived as `beta-devices.json.migrated`.
 
-Doublons : si une carte ajoutée par le scan (`beta-…`) et un profil téléchargé
-portent le même nom, la bibliothèque l'affiche et propose de retirer l'ancienne
-entrée ; **Skip** laisse les deux en place. Le reste du chantier profils
-(blocs UI composables, interpréteur USB/HID, mètres déclaratifs) est listé dans
+Duplicates: if a card added by the scan (`beta-…`) and a downloaded profile
+have the same name, the library shows it and offers to remove the old
+entry; **Skip** leaves both in place. The rest of the profiles work
+(composable UI blocks, USB/HID interpreter, declarative meters) is listed in
 [`TODO-PROFILES.md`](TODO-PROFILES.md).
 
-## Protocole EVO
+## EVO protocol
 
-Port Go de [vanzaho/audient-evo-py](https://github.com/vanzaho/audient-evo-py)
-(domaine public, référence principale — interface à répliquer) :
-FU10 volume, FU11 gains, EU51 capture 6 canaux (EVO 8), EU56 monitor (EVO 4),
-EU58 mutes/48V, EU59 mute (EVO 4), MU60 loopback **write-only** (shadow
-logiciel partagé avec evoctl, compatible `~/.config/audient-evo-py/<dev>/`).
-Quirks respectés : 4 octets
-pleins sur EU58/59, jamais de GET sur MU60, EU56 seulement CS=0 CN=0, paires
-de sorties groupées sur des CN impairs, gains en CN 1-based.
+Go port of [vanzaho/audient-evo-py](https://github.com/vanzaho/audient-evo-py)
+(public domain, main reference — interface to replicate):
+FU10 volume, FU11 gains, EU51 capture 6 channels (EVO 8), EU56 monitor (EVO 4),
+EU58 mutes/48V, EU59 mute (EVO 4), MU60 loopback **write-only** (software
+shadow shared with evoctl, compatible with `~/.config/audient-evo-py/<dev>/`).
+Quirks respected: 4 full bytes
+on EU58/59, never a GET on MU60, EU56 only CS=0 CN=0, output
+pairs grouped on odd CNs, gains in 1-based CN.
 
-Autres inspirations : `soerenbnoergaard/evoctl` (matrice EVO8),
+Other inspirations: `soerenbnoergaard/evoctl` (EVO8 matrix),
 `vijay-prema/audient-evo-linux-tools`, `hoskere/audient-evo8-rp2350-arduino`
-(table d'encodage EVO 8), `michaelforney/oscmix` et
-`ismail-bahloul/TuxMix` (séparation démon/client, scènes, mock backend),
-`oudeis01/linux-fireface-mixer` (sélection de submix — ici le sélecteur
-MIX 1|2 / MIX 3|4).
+(EVO 8 encoding table), `michaelforney/oscmix` and
+`ismail-bahloul/TuxMix` (daemon/client split, scenes, mock backend),
+`oudeis01/linux-fireface-mixer` (submix selection — here the
+MIX 1|2 / MIX 3|4 selector).
 
-## Interface : ce qui vient d'evotui, ce que mixbay ajoute
+## Interface: what comes from evotui, what mixbay adds
 
-L'écran EVO 4/8 est un port fidèle d'`evotui.py` : mêmes cadres, glyphes,
-sliders, ligne de bus et raccourcis. Ce qui est **partagé avec upstream** :
+The EVO 4/8 screen is a faithful port of `evotui.py`: same frames, glyphs,
+sliders, bus line and shortcuts. What is **shared with upstream**:
 
-- le chemin `~/.config/audient-evo-py/<evo4|evo8>/` — le nom vient du projet
-  amont, écrit en Python. mixbay le réutilise tel quel pour que `evoctl` et le
-  bay lisent/écrivent le même état (poids historique, pas une dépendance) ;
-- `.mixer-state.json` : shadow du MU60 (write-only), clés `inputN` /
-  `outputX_Y`, suffixe `@bus` pour MIX 3|4 ;
-- les cibles de contrôle (FU10/FU11/EU56/EU58/EU59/MU60) et les quirks USB.
+- the `~/.config/audient-evo-py/<evo4|evo8>/` path — the name comes from the
+  upstream project, written in Python. mixbay reuses it as is so that `evoctl` and
+  the bay read/write the same state (historical weight, not a dependency);
+- `.mixer-state.json`: shadow of MU60 (write-only), keys `inputN` /
+  `outputX_Y`, `@bus` suffix for MIX 3|4;
+- the control targets (FU10/FU11/EU56/EU58/EU59/MU60) and the USB quirks.
 
-Ce que **mixbay ajoute** :
+What **mixbay adds**:
 
-- transferts groupés sur un seul fd par lot : un `SET_CUR` isolé par transfert
-  provoquait des STALL USB (« broken pipe ») lors des rafales ;
-- **mute de sortie EVO 8 émulé** : le firmware *rejette* le sélecteur EU58
-  CS=2 documenté (`SET_CUR wValue=0x0204 wIndex=0x3a00` → « broken pipe »).
-  mixbay baisse alors la sortie à `VolMin` via FU10 (qui répond toujours) et
-  mémorise le niveau précédent dans `.output-mute.json` pour le restaurer au
-  dé-mute. L'EVO 4 garde son vrai mute matériel (EU59) ;
-- snapshots nommés complets (contrôles **et** mixer, tous les bus) ;
-- picker de sauvegarde : entrée `+ new preset…` toujours en dernier (le curseur
-  devient `+`) et `r` renomme le fichier sélectionné (`Enter` valide, `Esc`
-  annule) ;
-- preset `default.json` en lecture seule, toujours en tête du picker : sauver
-  sous ce nom est refusé et force un nouveau nom ;
-- `A` Artist Mix : OFF lie OUT 1|2 et OUT 3|4 (même mix, volumes de sortie
-  indépendants) ;
-- `O` bascule mono/stéréo sur la paire sous le curseur : les entrées se lient
-  seulement 1|2 et 3|4 (un seul gain/mute, **deux mètres séparés**), les
-  sorties se séparent en un bloc par canal avec volume et mute indépendants.
-  FU10 ne sait pas bouger une moitié de paire sans l'autre : le volume par
-  canal passe donc par le gain du sink PipeWire, sur la base FU10 du canal le
-  plus fort. Chaque disposition garde ses propres valeurs : repasser en
-  mono/stéréo restaure les réglages de cette disposition ;
-- `r` remet le paramètre sous le curseur au défaut (gain d'entrée **0 dB**,
-  volume de sortie au **minimum**, monitor 50) ; `R` remet la page active au
-  défaut après confirmation : CONTROLS remet les gains à **0 dB**, les
-  volumes de sortie au **minimum** (`VolMin`) et les sorties **en stéréo**
-  (les trims mono sont effacés) sans jamais toucher au mixer ; MIXER remet
-  le bus Artist Mix sélectionné (les deux bus liés quand Artist Mix est OFF).
-  Seul MIX 1|2 rouvre `PC 1|2 → OUT 1|2` à **0 dB** ; MIX 3|4 revient au
-  **silence (-128 dB)** pour ne pas recopier le programme dans OUT 3|4 ;
-- défauts neutres : gains d'entrée 0 dB, **volume de sortie au minimum**
-  (`VolMin` : un reset ne peut pas envoyer un niveau fort aux monitors), pans
-  d'entrée centrés, sources stéréo -100/+100, et la route d'usine
-  `PC 1|2 → OUT 1|2` ouverte à **0 dB** ; les autres crosspoints sont
-  fermés ;
-- chrome en **texte blanc** : cadres arrondis, libellés PAN / VOL / gains et
-  ligne de bus utilisent le `bright_foreground` du thème, plus jamais `muted`
-  (vert sur achraf67) ni `dark_foreground` (gris chaud) ;
-- onglets CONTROLS / MIXER / LEVELS (EVO 8) : texte blanc dans les deux états,
-  l'actif sur un bloc accent (comme les boutons Close) ; les deux lignes de cadre
-  (sous les onglets, au-dessus des raccourcis) sont accent ; devant
-  `Audient EVO 8/4`, un point plein clignote entre accent et blanc quand
-  l'interface est connectée, et un point creux accent reste fixe quand elle
-  est absente ;
-- indicateurs `[m]` (minuscule) et `[48V]`, l'état ne changeant que la
-  couleur (rouge allumé, jaune 48V actif, blanc atténué éteint) ;
-- **mètres USB** : chaque carte de contrôle (IN, OUT, sources du mixer) porte
-  une fine barre de niveau et un repère de crête. Le signal lu est le monitor
-  USB de la carte, jamais le niveau analogique OUT (l'EVO n'en expose pas) ;
-- **clip** : dès qu'un canal atteint ~0 dBFS, la dernière case du fader de
-  volume (contrôles et mixer) et le haut de la barre de niveau (mini-barres et
-  onglet LEVELS) passent en rouge pendant **2 s** après le dernier clip. Le
-  seuil (0.99 linéaire) et la durée sont partagés dans `meters/` : toutes les
-  cartes qui dessinent ces blocs en profitent sans champ de profil supplémentaire ;
-- onglet **LEVELS** (`Tab` depuis MIXER) : 12 mètres verticaux dBFS, les 6
-  canaux de capture (IN1-4, LP5/6) et les 6 canaux de lecture (PC1-4, LP5/6),
-  avec repère de crête, `Space` pour remettre les crêtes à zéro et `p` pour
-  figer l'affichage ; `Tab`/`Esc` reviennent à CONTROLS ;
-- les valeurs reçues du matériel (gain, volume, monitor) glissent sur ~220 ms
-  après chaque poll de 500 ms ; une écriture locale (Molette/clavier/TUI)
-  s'affiche immédiatement, sans animation ;
-- le champ de nom du picker de sauvegarde a un **caret clignotant mobile**
-  (`←/→`, `Home/End`, `Suppr`), y compris pendant un renommage.
+- batched transfers on a single fd per batch: an isolated `SET_CUR` per transfer
+  caused USB STALLs ("broken pipe") during bursts;
+- **EVO 8 output mute emulated**: the firmware *rejects* the documented EU58
+  CS=2 selector (`SET_CUR wValue=0x0204 wIndex=0x3a00` → "broken pipe").
+  mixbay then lowers the output to `VolMin` via FU10 (which always responds) and
+  remembers the previous level in `.output-mute.json` to restore it on
+  un-mute. The EVO 4 keeps its real hardware mute (EU59);
+- full named snapshots (controls **and** mixer, all buses);
+- save picker: the `+ new preset…` entry always last (the cursor
+  becomes `+`) and `r` renames the selected file (`Enter` confirms, `Esc`
+  cancels);
+- `default.json` preset read-only, always at the top of the picker: saving
+  under that name is refused and forces a new name;
+- `A` Artist Mix: OFF links OUT 1|2 and OUT 3|4 (same mix, independent output
+  volumes);
+- `O` toggles mono/stereo on the pair under the cursor: inputs link
+  only 1|2 and 3|4 (a single gain/mute, **two separate meters**), outputs
+  split into one block per channel with independent volume and mute.
+  FU10 cannot move one half of a pair without the other: per-channel
+  volume therefore goes through the PipeWire sink gain, based on the FU10 of the
+  loudest channel. Each layout keeps its own values: switching back to
+  mono/stereo restores that layout's settings;
+- `r` resets the parameter under the cursor to its default (input gain **0 dB**,
+  output volume to the **minimum**, monitor 50); `R` resets the active page to
+  its default after confirmation: CONTROLS resets gains to **0 dB**, output
+  volumes to the **minimum** (`VolMin`) and outputs **to stereo**
+  (mono trims are cleared) without ever touching the mixer; MIXER resets
+  the selected Artist Mix bus (both buses linked when Artist Mix is OFF).
+  Only MIX 1|2 reopens `PC 1|2 → OUT 1|2` at **0 dB**; MIX 3|4 returns to
+  **silence (-128 dB)** so the program is not copied into OUT 3|4;
+- neutral defaults: input gains 0 dB, **output volume at the minimum**
+  (`VolMin`: a reset must not be able to send a loud level to the monitors), input pans
+  centered, stereo sources -100/+100, and the factory route
+  `PC 1|2 → OUT 1|2` open at **0 dB**; the other crosspoints are
+  closed;
+- chrome in **white text**: rounded frames, PAN / VOL / gains labels and the bus
+  line use the theme's `bright_foreground`, no longer `muted`
+  (green on achraf67) or `dark_foreground` (warm grey);
+- CONTROLS / MIXER / LEVELS tabs (EVO 8): white text in both states,
+  the active one on an accent block (like the Close buttons); both frame lines
+  (below the tabs, above the shortcuts) are accent; in front of
+  `Audient EVO 8/4`, a filled dot blinks between accent and white when
+  the interface is connected, and a hollow accent dot stays solid when it
+  is absent;
+- `[m]` (lowercase) and `[48V]` indicators, the state only changing the
+  colour (red on, yellow 48V active, dimmed white off);
+- **USB meters**: each control card (IN, OUT, mixer sources) carries
+  a thin level bar and a peak marker. The signal read is the card's USB
+  monitor, never the analog OUT level (the EVO does not expose one);
+- **clip**: as soon as a channel reaches ~0 dBFS, the last segment of the volume
+  fader (controls and mixer) and the top of the level bar (mini-bars and
+  LEVELS tab) turn red for **2 s** after the last clip. The
+  threshold (0.99 linear) and the duration are shared in `meters/`: every
+  card that draws these blocks benefits without an extra profile field;
+- **LEVELS** tab (`Tab` from MIXER): 12 vertical dBFS meters, the 6
+  capture channels (IN1-4, LP5/6) and the 6 playback channels (PC1-4, LP5/6),
+  with a peak marker, `Space` to reset the peaks and `p` to
+  freeze the display; `Tab`/`Esc` return to CONTROLS;
+- values received from the hardware (gain, volume, monitor) glide over ~220 ms
+  after each 500 ms poll; a local write (wheel/keyboard/TUI)
+  is displayed immediately, without animation;
+- the save picker's name field has a **moving blinking caret**
+  (`←/→`, `Home/End`, `Del`), including during a rename.
 
-Le trait vertical en début de ligne de bus (`╘`) n'est pas un séparateur :
-il marque le départ du bus lorsque l'entrée 1 y est routée. La ligne de bus
-commence à la même colonne que le trait sous les onglets et reste toujours
-accent. Les petits traits verticaux de la ligne (`╦` vers le bas, `╧` vers le
-haut) viennent d'evotui : chacun marque une tranche dont le volume alimente
-réellement le bus. Une tranche à `VolMin` reste un simple `═` ; ces traits ne
-sont donc pas décoratifs. Les deux titres `MIX 1|2` et `MIX 3|4` sont toujours
-visibles et commencent à la même colonne : le titre non sélectionné réserve la
-cellule du `▶`, même sans triangle. Avec **Artist Mix** actif, le bus
-sélectionné est en **accent gras** et précédé de `▶` : `MIX 1|2` est un trait
-horizontal continu, sans fourche ; `MIX 3|4` s'arrête pile sur la fourche `╗`,
-puis descend vers `╚` et son libellé. L'autre titre reste en **blanc**, sans
-triangle. Artist Mix inactif (bus liés) affiche les deux branches, la fourche
-`╦` et les deux libellés accent avec `▶`, alignés. La légende des raccourcis
-suit l'état : `artist mix: on` / `off`.
+The vertical bar at the start of the bus line (`╘`) is not a separator:
+it marks the start of the bus when input 1 is routed to it. The bus line
+starts at the same column as the line under the tabs and always stays
+accent. The small vertical marks in the line (`╦` downward, `╧` upward)
+come from evotui: each marks a strip whose volume actually feeds
+the bus. A strip at `VolMin` stays a plain `═`; these marks are therefore
+not decorative. The two titles `MIX 1|2` and `MIX 3|4` are always
+visible and start at the same column: the unselected title reserves the
+`▶` cell, even without a triangle. With **Artist Mix** active, the selected
+bus is in **bold accent** and preceded by `▶`: `MIX 1|2` is a continuous
+horizontal line, with no fork; `MIX 3|4` stops right at the `╗` fork,
+then goes down to `╚` and its label. The other title stays **white**, with no
+triangle. Artist Mix inactive (linked buses) shows both branches, the `╦` fork
+and both accent labels with `▶`, aligned. The shortcut legend
+follows the state: `artist mix: on` / `off`.
 
-Les cartes touchent le séparateur **du haut** ; sous la dernière carte, une
-ligne reste libre avant le séparateur des raccourcis pour les notifications
-(`artist mix: on/off`, sauvegarde, erreur), qui ne peuvent plus écraser les
-bordures.
+The cards touch the separator **at the top**; under the last card, one
+line stays free before the shortcuts separator for notifications
+(`artist mix: on/off`, save, error), which can no longer overwrite the
+borders.
 
 ## Usage
 
 ```bash
-./setup-mosquitomixbay.sh            # installe la TUI, les dispatchers et le watcher
+./setup-mosquitomixbay.sh            # installs the TUI, the dispatchers and the watcher
 ./setup-mosquitomixbay.sh --status   # missing | partial:… | ok
-mosquito-mixbay                      # la TUI (seule interface)
+mosquito-mixbay                      # the TUI (single interface)
 mosquito-mixbay-actions devices-json
 mosquito-mixbay-actions status-json --device evo8
 mosquito-mixbay-actions set volume -20 --device evo8
@@ -291,177 +294,177 @@ mosquito-mixbay-actions reset-defaults --device evo8
 mosquito-mixbay-actions save | load --device evo8
 ```
 
-Le setup de base reste **propre** : il n'applique ni la fondation audio ni les
-intégrations d'une carte, et ne touche ni à `ui.json` ni aux profils installés.
-Réinstaller ou mettre à jour Mixbay par-dessus une installation existante
-conserve donc les réglages et les profils. La fondation est une étape **par
-interface**, appliquée depuis Settings → Audio foundation ou au premier
-branchement (le prompt de première connexion) — jamais par l'installateur.
+The base setup stays **clean**: it applies neither the audio foundation nor a
+card's integrations, and touches neither `ui.json` nor the installed profiles.
+Reinstalling or updating Mixbay over an existing installation therefore
+keeps the settings and the profiles. The foundation is a **per-interface**
+step, applied from Settings → Audio foundation or on first
+plug-in (the first-connection prompt) — never by the installer.
 
-Le premier setup d'une carte applique son preset par défaut (contrôles + matrice
-usine) puis ne réécrit plus jamais les niveaux de l'utilisateur. Le widget audio
-d'Omarchy affiche **une entrée par sens** (`EVO 8`) par défaut : les autres
-nœuds du split restent internes à Mixbay et sont masqués via
+A card's first setup applies its default preset (controls + factory
+matrix) and then never overwrites the user's levels again. Omarchy's audio
+widget shows **one entry per direction** (`EVO 8`) by default: the other
+split nodes stay internal to Mixbay and are hidden via
 `/usr/share/omarchy-platform/audio.json`.
 
-Settings → Audio foundation : `s` sur une interface EVO bascule `split on/off`
-(affiché après les Hz). Ce réglage ne concerne **que le panneau audio** : les
-nœuds du split n'existent que tant que la carte est connectée (service veille
-`mixbay-evo8-split.service`), donc aucun restart PipeWire. OFF (défaut) =
-une entrée stéréo par sens ; ON = toutes les paires stéréo (main, 3+4, loopback,
-mics). Après la bascule, Mixbay propose de redémarrer le shell Omarchy pour
-rafraîchir le panneau.
+Settings → Audio foundation: `s` on an EVO interface toggles `split on/off`
+(shown after the Hz). This setting **only** concerns the audio panel: the
+split nodes exist only while the card is connected (watcher service
+`mixbay-evo8-split.service`), so no PipeWire restart. OFF (default) =
+one stereo entry per direction; ON = all stereo pairs (main, 3+4, loopback,
+mics). After the toggle, Mixbay offers to restart the Omarchy shell to
+refresh the panel.
 
-La fondation EVO (pas l'installateur de base) pose aussi
-`/etc/udev/rules.d/99-evo8-capture.rules` et
-`/usr/local/lib/mosquitomixbay/evo8-capture-enable.py` : à chaque connexion,
-EU51 est demandé (best-effort, Enable write-only) pour que le DAW voie les 6
-canaux de capture. Le driver Go le retente une fois par processus.
+The EVO foundation (not the base installer) also installs
+`/etc/udev/rules.d/99-evo8-capture.rules` and
+`/usr/local/lib/mosquitomixbay/evo8-capture-enable.py`: on each connection,
+EU51 is requested (best-effort, Enable write-only) so that the DAW sees the 6
+capture channels. The Go driver retries it once per process.
 
-Les écritures (`set`, `mixer`, `save`, `load`) sont **strictes** : carte
-absente, elles échouent au lieu d'écrire le shadow DEMO. `--demo` est
-l'opt-out explicite. `status-json` reste en lecture ; sur EVO, `--live` ne
-renvoie que la lecture matérielle et échoue si la carte est absente.
+Writes (`set`, `mixer`, `save`, `load`) are **strict**: with the card
+absent, they fail instead of writing the DEMO shadow. `--demo` is
+the explicit opt-out. `status-json` stays read-only; on EVO, `--live` returns
+only the hardware reading and fails if the card is absent.
 
-Dans foot, le zoom se règle au terminal, pas dans la TUI :
-`Ctrl++` / `Ctrl+=` agrandit, `Ctrl+-` réduit, `Ctrl+0` remet à zéro.
+In foot, zoom is set at the terminal, not in the TUI:
+`Ctrl++` / `Ctrl+=` zooms in, `Ctrl+-` zooms out, `Ctrl+0` resets.
 
-TUI : appareils → écran EVO (CONTROLS / MIXER / LEVELS sur EVO 8). Raccourcis EVO — les flèches
-seules déplacent, les modificateurs règlent la valeur sélectionnée :
+TUI: devices → EVO screen (CONTROLS / MIXER / LEVELS on EVO 8). EVO shortcuts — the arrow keys
+alone move, modifiers set the selected value:
 
-- `←` / `→` ou `h` / `l` : changer de colonne (CONTROLS) ou de source (MIXER) ;
-  `↑` / `↓` ou `j` / `k` : changer de ligne. Le passage d'une colonne à
-  l'autre conserve l'indice de ligne ;
-- `Ctrl` + `←` / `→` (ou `Ctrl+h` / `Ctrl+l`) : volume, gain et monitor **±5**,
-  pans **±25** ;
-- `Ctrl+Shift` + `←` / `→` : volume, gain et monitor **±1**, pans **±5** ;
-- chiffres puis `Enter` pour saisir une valeur ;
-- `m` mute (controls : la sortie ; mixer : le retour de la source, PC compris —
-  le master de sortie n'est pas touché), `M` choisit le bus
-  (mixer), `P` 48V, `O` mono/stéréo, `Space` paramètre suivant dans le mixer ;
-- `r` remet le paramètre au défaut, `R` remet la page active au défaut
-  (CONTROLS : contrôles seuls ; MIXER : bus Artist Mix actif, ou les deux bus
-  liés quand Artist Mix est OFF), `A` Artist Mix ;
-- `Tab` cycle CONTROLS → MIXER → LEVELS (EVO 8) → CONTROLS ; sur LEVELS,
-  `Space` remet les crêtes à zéro, `p` fige l'affichage, `Esc`/`Tab` retour ;
-- `s` sauve (`+ new preset` pour un nouveau nom, `r` pour renommer), `o` charge
-  (même picker : `r` renomme, `d` supprime après confirmation ; `default` est
-  protégé), `Esc` retour, `q` quitte.
+- `←` / `→` or `h` / `l`: change column (CONTROLS) or source (MIXER);
+  `↑` / `↓` or `j` / `k`: change row. Moving from one column to
+  the other keeps the row index;
+- `Ctrl` + `←` / `→` (or `Ctrl+h` / `Ctrl+l`): volume, gain and monitor **±5**,
+  pans **±25**;
+- `Ctrl+Shift` + `←` / `→`: volume, gain and monitor **±1**, pans **±5**;
+- digits then `Enter` to enter a value;
+- `m` mute (controls: the output; mixer: the source return, PC included —
+  the output master is not touched), `M` selects the bus
+  (mixer), `P` 48V, `O` mono/stereo, `Space` next parameter in the mixer;
+- `r` resets the parameter to its default, `R` resets the active page to its
+  default (CONTROLS: controls only; MIXER: active Artist Mix bus, or both buses
+  linked when Artist Mix is OFF), `A` Artist Mix;
+- `Tab` cycles CONTROLS → MIXER → LEVELS (EVO 8) → CONTROLS; on LEVELS,
+  `Space` resets the peaks, `p` freezes the display, `Esc`/`Tab` goes back;
+- `s` saves (`+ new preset` for a new name, `r` to rename), `o` loads
+  (same picker: `r` renames, `d` deletes after confirmation; `default` is
+  protected), `Esc` goes back, `q` quits.
 
-Les valeurs sont relues sur la carte toutes les **500 ms** tant que la fenêtre
-est focused (rapport de focus terminal, DECSET 1004, compatible foot/kitty/
-wezterm/alacritty/VTE/xterm). Un changement fait sur l'EVO 8 apparaît donc
-dans la TUI sans touche, avec un court ramp à l'affichage. Le mixer MU60 étant
-*write-only*, seuls les gains, volumes, mutes et 48V viennent du matériel ; la
-matrice reste le shadow disque partagé (les changements d'evoctl sont relus).
-Les mètres sont capturés tant qu'un onglet EVO 8 (CONTROLS, MIXER ou LEVELS)
-est visible, même si la fenêtre perd le focus ; la capture s'arrête en
-quittant l'onglet ou l'application. EVO 4 et DEMO n'ont pas de mètres. Si une session réelle perd la
-carte, les dernières valeurs sont figées, le point passe creux et les écritures
-sont refusées jusqu'au retour de l'interface ; le poll suivant réactive les
-écritures dès que la carte répond. Un rafraîchissement manuel pendant la
-déconnexion ne bascule **jamais** l'écran en DEMO.
+Values are re-read from the card every **500 ms** while the window
+is focused (terminal focus reporting, DECSET 1004, compatible with foot/kitty/
+wezterm/alacritty/VTE/xterm). A change made on the EVO 8 therefore appears
+in the TUI without a keypress, with a short display ramp. The MU60 mixer being
+*write-only*, only gains, volumes, mutes and 48V come from the hardware; the
+matrix remains the shared on-disk shadow (evoctl changes are re-read).
+Meters are captured as long as an EVO 8 tab (CONTROLS, MIXER or LEVELS)
+is visible, even if the window loses focus; capture stops when leaving
+the tab or the application. EVO 4 and DEMO have no meters. If a real session loses the
+card, the last values are frozen, the dot turns hollow and writes
+are refused until the interface returns; the next poll re-enables
+writes as soon as the card responds. A manual refresh during
+disconnection **never** switches the screen to DEMO.
 
-Le 48V bascule immédiatement (comme evotui). Sur EVO 4 le bus loopback est
-unique (`MIX 3|4`, capture USB CH3/4) ; sur EVO 8 les deux bus sont nommés
-`MIX 1|2` et `MIX 3|4`. L'écran Settings filtre les interfaces non connectées
-et propose **Audio interface output volume controls** (défaut : *free*),
-réglable seulement quand le plugin `mosquito.levels-guard`
-est installé et activé ; sans lui la ligne est grisée et figée sur *free*,
-puisque rien ne bloque les touches natives. La version du script est épinglée en haut à gauche.
+48V toggles immediately (like evotui). On EVO 4 the loopback bus is
+single (`MIX 3|4`, USB capture CH3/4); on EVO 8 both buses are named
+`MIX 1|2` and `MIX 3|4`. The Settings screen filters out disconnected
+interfaces and offers **Audio interface output volume controls** (default: *free*),
+adjustable only when the `mosquito.levels-guard` plugin
+is installed and enabled; without it the line is greyed out and frozen on *free*,
+since nothing blocks the native keys. The script version is pinned at the top left.
 
-Trois volumes différents ne doivent pas être confondus :
+Three different volumes must not be confused:
 
-- **CONTROLS** montre les *masters* de sortie, ceux que règlent les gros boutons
-  physiques de l'EVO (`FU10`) ;
-- **MIXER** montre les *sends* de chaque source vers le bus sélectionné (`M`
-  change de bus) : entrées puis lecture. Les libellés de lecture sont ceux du
-  mixer Audient, `PC 1|2`, `PC 3|4` et `LOOP 5|6` (sur EVO 4 : `PC 1|2`,
-  `LOOP 3|4`) ; ce ne sont pas des masters de sortie ;
-- le choix `MIX 1|2` / `MIX 3|4` ne change que le bus cible des sends.
+- **CONTROLS** shows the output *masters*, the ones set by the EVO's large
+  physical knobs (`FU10`);
+- **MIXER** shows the *sends* from each source to the selected bus (`M`
+  changes bus): inputs then playback. The playback labels are the Audient
+  mixer's, `PC 1|2`, `PC 3|4` and `LOOP 5|6` (on EVO 4: `PC 1|2`,
+  `LOOP 3|4`); these are not output masters;
+- the `MIX 1|2` / `MIX 3|4` choice only changes the sends' target bus.
 
-## Accueil « première connexion » (compat)
+## "First connection" welcome (compat)
 
-Une interface qui a besoin d'une étape système unique (EVO : module `evo_raw`
-et règle udev de capture) est proposée au lancement de `mosquito-mixbay`, pas
-laissée silencieusement en DEMO :
+An interface that needs a one-time system step (EVO: `evo_raw` module
+and capture udev rule) is offered when `mosquito-mixbay` starts, rather than
+silently left in DEMO:
 
 ```bash
 mosquito-mixbay-compat --status evo8   # ok | offline | missing: …
-mosquito-mixbay-compat --needs evo8    # exit 0 + la liste des étapes manquantes
+mosquito-mixbay-compat --needs evo8    # exit 0 + the list of missing steps
 mosquito-mixbay-compat --prompt evo8   # Set up / Later (gum)
-mosquito-mixbay-compat --apply evo8    # réutilise setup-mosquitomixbay.sh -y
-mosquito-mixbay-compat --accept evo8   # ne plus demander pour cette interface
+mosquito-mixbay-compat --apply evo8    # reuses setup-mosquitomixbay.sh -y
+mosquito-mixbay-compat --accept evo8   # stop asking for this interface
 ```
 
-« Later » n'est **pas** enregistré : le prompt revient au prochain lancement
-jusqu'à acceptation (`~/.config/mosquitomixbay/onboarding.json`). Le prompt
-n'apparaît que si l'interface est réellement branchée.
+"Later" is **not** recorded: the prompt comes back on the next launch
+until accepted (`~/.config/mosquitomixbay/onboarding.json`). The prompt
+only appears if the interface is actually plugged in.
 
 ## RME — oscmix (huddx01)
 
-[`huddx01/oscmix`](https://github.com/huddx01/oscmix) (MIT) est le fork de
-`michaelforney/oscmix` qui contrôle les Fireface **802, UCX, UCX II, UFX,
-UFX II, UFX III et UFX+** en mode Class Compliant. Il fournit le moteur
-(`oscmix` + `alsaseqio`/`alsarawio`) et deux interfaces : **GTK** (construite
-localement) et **Qt** (AppImage publiée avec les nightly builds).
+[`huddx01/oscmix`](https://github.com/huddx01/oscmix) (MIT) is the fork of
+`michaelforney/oscmix` that controls the Fireface **802, UCX, UCX II, UFX,
+UFX II, UFX III and UFX+** in Class Compliant mode. It provides the engine
+(`oscmix` + `alsaseqio`/`alsarawio`) and two interfaces: **GTK** (built
+locally) and **Qt** (AppImage published with the nightly builds).
 
-- **Cartes** : toutes dans `cards/rme/` du dépôt de profils, même contrat :
-  `backend: "alsa"` (présence seulement), `setup: "oscmix"`, toutes les
-  capacités à `false`. Mixbay n'affiche donc **aucun contrôle** : le menu de la
-  carte liste `Open web UI`, `Open GTK mixer`, `Open Qt UI`,
+- **Cards**: all in `cards/rme/` of the profiles repository, same contract:
+  `backend: "alsa"` (presence only), `setup: "oscmix"`, all
+  capabilities at `false`. Mixbay therefore shows **no controls**: the card's
+  menu lists `Open web UI`, `Open GTK mixer`, `Open Qt UI`,
   `Set up / repair oscmix`.
-- **Web UI** : <https://huddx01.github.io/oscmix/>, Web MIDI direct sur la
-  carte — aucune AppImage ni moteur requis. Au premier lancement elle s'inscrit
-  comme app Omarchy « OscMix Web (TotalMix) » (`omarchy-webapp-install`, entrée SUPER+SPACE) et ouvre un
-  profil Chromium dédié où le sysex MIDI est déjà autorisé : pas de demande de
-  permission au premier mouvement de fader.
-- **GTK** : s'ouvre même sans carte (mode hors ligne avec sélecteur de
-  périphérique). Si aucune Fireface n'est détectée, Mixbay le notifie
-  (« CC mode may be off ») au lieu de refuser.
-- **Qt** : l'AppImage est un build de préview qu'upstream ne joint qu'à
-  certains nightly ; la ligne est grisée (« not published upstream yet »)
-  tant qu'elle n'existe pas, et revient dès qu'elle est téléchargée.
-- **Installation** : automatique quand le profil d'une Fireface est installé.
-  L'intégration `oscmix` est téléchargée depuis le dépôt de profils dans
-  `~/.local/share/mosquitomixbay/integrations/oscmix/` (fichiers vérifiés par
-  sha256), puis `setup-oscmix.sh` est lancé. Elle n'est **pas** livrée avec
-  mosquitOmarchy. Manuellement :
+- **Web UI**: <https://huddx01.github.io/oscmix/>, Web MIDI direct to the
+  card — no AppImage or engine required. On first launch it registers
+  as an Omarchy app "OscMix Web (TotalMix)" (`omarchy-webapp-install`, SUPER+SPACE entry) and opens a
+  dedicated Chromium profile where MIDI sysex is already allowed: no permission
+  prompt on the first fader movement.
+- **GTK**: opens even without a card (offline mode with device
+  selector). If no Fireface is detected, Mixbay notifies it
+  ("CC mode may be off") instead of refusing.
+- **Qt**: the AppImage is a preview build that upstream only attaches to
+  some nightlies; the line is greyed out ("not published upstream yet")
+  as long as it does not exist, and comes back as soon as it is downloaded.
+- **Installation**: automatic when a Fireface profile is installed.
+  The `oscmix` integration is downloaded from the profiles repository into
+  `~/.local/share/mosquitomixbay/integrations/oscmix/` (files verified by
+  sha256), then `setup-oscmix.sh` is run. It does **not** ship with
+  mosquitOmarchy. Manually:
   `bash ~/.local/share/mosquitomixbay/integrations/oscmix/setup-oscmix.sh -y`
-  (`--qt`, `--status`, `--uninstall`). Le script installe les dépendances de
-  build (pacman), clone le commit `dev` épinglé dans
-  `~/.local/share/mosquitomixbay/oscmix`, construit
-  `oscmix`/`alsaseqio`/`alsarawio`/`oscmix-gtk`, pose les binaires et les
-  lanceurs dans `~/.local/bin` (+ schémas GSettings dans
-  `~/.local/lib/oscmix/gtk`). Il télécharge aussi l'AppImage Qt quand la
-  release nightly en publie une.
-- **Mise à jour directe** : les cartes RME déclarent `spec.upstream`. `r`
-  compare aussi cette URL directe ; une mise à jour hors index est proposée
-  avec un avertissement (faible risque d'incompatibilité, désinstaller puis
-  réinstaller en cas de problème).
-- **Aucun service** : rien ne démarre au boot, rien ne s'accroche à la carte
-  quand elle est débranchée. `mixbay-oscmix-gtk` trouve le client séquenceur
-  ALSA, démarre le moteur sur les ports OSC par défaut, ouvre le mixer et
-  arrête le moteur qu'il a lancé à la fermeture. `mixbay-oscmix-qt` lance
-  l'AppImage (elle embarque son propre pont MIDI).
-- **Première connexion** : `mosquito-mixbay-compat` propose le prompt ; « Later »
-  n'est pas mémorisé.
-- **Setup / repair** : exécuté sous `script`, donc transcript complet conservé
-  dans `~/.config/mosquitomixbay/logs/` et proposé dans le pop-up de fin
-  (« See log »), succès comme échec.
-- La fondation audio ne modifie **pas** la carte : elle ne pose que le socle
-  système partagé (PipeWire/WirePlumber). Les règles udev/panneau audio
-  spécifiques à l'EVO ne sont pas installées pour une RME seule.
-- Le mode **Class Compliant** est obligatoire (SETUP sur l'unité). Si le
-  lanceur ne trouve pas la carte, vérifier `aconnect -l` : le client doit
-  s'appeler `Fireface ...` (en mode driver `2a39:3f82`, Linux ne la voit pas).
+  (`--qt`, `--status`, `--uninstall`). The script installs the build
+  dependencies (pacman), clones the `dev` commit pinned in
+  `~/.local/share/mosquitomixbay/oscmix`, builds
+  `oscmix`/`alsaseqio`/`alsarawio`/`oscmix-gtk`, places the binaries and
+  launchers in `~/.local/bin` (+ GSettings schemas in
+  `~/.local/lib/oscmix/gtk`). It also downloads the Qt AppImage when the
+  nightly release publishes one.
+- **Direct update**: RME cards declare `spec.upstream`. `r`
+  also compares this direct URL; an update outside the index is offered
+  with a warning (low incompatibility risk, uninstall then
+  reinstall in case of trouble).
+- **No service**: nothing starts at boot, nothing latches onto the card
+  when it is unplugged. `mixbay-oscmix-gtk` finds the ALSA sequencer client,
+  starts the engine on the default OSC ports, opens the mixer and
+  stops the engine it started on close. `mixbay-oscmix-qt` launches
+  the AppImage (it embeds its own MIDI bridge).
+- **First connection**: `mosquito-mixbay-compat` offers the prompt; "Later"
+  is not remembered.
+- **Setup / repair**: run under `script`, so the full transcript is kept
+  in `~/.config/mosquitomixbay/logs/` and offered in the end pop-up
+  ("See log"), on success as on failure.
+- The audio foundation does **not** modify the card: it only lays down the shared
+  system base (PipeWire/WirePlumber). The EVO-specific udev/audio panel
+  rules are not installed for a lone RME.
+- **Class Compliant** mode is mandatory (SETUP on the unit). If the
+  launcher does not find the card, check `aconnect -l`: the client must
+  be named `Fireface ...` (in driver mode `2a39:3f82`, Linux does not see it).
 
-`oudeis01/linux-fireface-mixer` n'est pas utilisé : il vise la Fireface 400 en
-FireWire via `snd-fireface-ctl-service`, pas les cartes CC-mode en USB.
+`oudeis01/linux-fireface-mixer` is not used: it targets the Fireface 400 over
+FireWire via `snd-fireface-ctl-service`, not the CC-mode cards over USB.
 
 ## Reverse engineering harness (usbmon)
 
-Le harnais réel est `mixbay-reverse` (déployé par l'installateur) :
+The real harness is `mixbay-reverse` (deployed by the installer):
 
 ```bash
 mixbay-reverse list
@@ -472,47 +475,47 @@ mixbay-reverse replay --label gain:input1 --dry-run
 mixbay-reverse replay --label gain:input1 --yes
 ```
 
-Il capture `usbmon`, découvre les canaux de la carte (PipeWire/pactl), puis
-avance contrôle par contrôle : baseline silencieuse, **une** action, diff,
-sauvegarde. Un résumé final ramène au menu principal.
-Le replay ne renvoie **que** les octets capturés, dans l'ordre, avec les
-GET/acks intermédiaires ; `--dry-run` et une confirmation `REPLAY` sont
-obligatoires. Voir [`harness/README.md`](harness/README.md).
+It captures `usbmon`, discovers the card's channels (PipeWire/pactl), then
+walks control by control: silent baseline, **one** action, diff,
+save. A final summary returns to the main menu.
+Replay sends back **only** the captured bytes, in order, with the
+intermediate GETs/acks; `--dry-run` and a `REPLAY` confirmation are
+mandatory. See [`harness/README.md`](harness/README.md).
 
-TUI : **Settings → Add an audio interface**, et sur une carte bêta
-**Restart reverse engineering**. **Add an audio interface** lance
-le mode guidé juste après l'ajout de la carte : découverte des canaux, steps,
-confirmation finale, retour à l'accueil. La capture demande sudo (usbmon) ; le
-replay utilise `pyusb` et les droits udev. Une carte beta reste beta tant que
-le mapping n'a pas été validé sur matériel.
+TUI: **Settings → Add an audio interface**, and on a beta card
+**Restart reverse engineering**. **Add an audio interface** launches
+the guided mode right after the card is added: channel discovery, steps,
+final confirmation, back to the home screen. Capture requires sudo (usbmon); the
+replay uses `pyusb` and the udev permissions. A beta card stays beta as long as
+the mapping has not been validated on hardware.
 
-Le module `compat/interface-onboarding.sh` documente aussi les recettes
-réutilisables pour les futures interfaces : règle udev `TAG+="uaccess"`
-**numérotée sous 73**, découpage PipeWire d'un sink Pro Audio en paires
-stéréo, règle WirePlumber anti-suspend, service utilisateur. La SSL 12
-(douze) est le cas pilote ; voir `code/modules/Apps/douze/STUDY.md`.
+The `compat/interface-onboarding.sh` module also documents the reusable
+recipes for future interfaces: udev rule `TAG+="uaccess"`
+**numbered below 73**, PipeWire split of a Pro Audio sink into stereo
+pairs, WirePlumber anti-suspend rule, user service. The SSL 12
+(douze) is the pilot case; see `code/modules/Apps/douze/STUDY.md`.
 
-## Le split, c'est quoi ?
+## What is the split?
 
-Un boîtier multicanaux (EVO 8 : 6 canaux USB, SSL 12 : 8 en Pro Audio) apparaît
-dans PipeWire comme **un seul périphérique** avec 6/8 canaux. Une application
-stéréo qui joue dessus se retrouve souvent étalée sur les canaux surround, et
-il est impossible de dire « Spotify sur la sortie 3-4, le DAW sur 1-2, le
-click sur le casque A ».
+A multichannel box (EVO 8: 6 USB channels, SSL 12: 8 in Pro Audio) appears
+in PipeWire as **a single device** with 6/8 channels. A stereo application
+playing to it often ends up spread over the surround channels, and
+it is impossible to say "Spotify on output 3-4, the DAW on 1-2, the
+click on headphone A".
 
-Le **split** découpe ce flux unique en plusieurs **périphériques stéréo
-virtuels** :
+The **split** cuts that single stream into several **virtual stereo
+devices**:
 
-- `evo8_main_output` → canaux 1/2
-- `evo8_output_3_4` → canaux 3/4
-- `evo8_loopback_output` → canaux 5/6 (loopback)
-- `evo8_mic_1_2`, `evo8_mic_3_4`, `evo8_loopback_capture` côté capture
+- `evo8_main_output` → channels 1/2
+- `evo8_output_3_4` → channels 3/4
+- `evo8_loopback_output` → channels 5/6 (loopback)
+- `evo8_mic_1_2`, `evo8_mic_3_4`, `evo8_loopback_capture` on the capture side
 
-Ce découpage est créé par le service utilisateur `mixbay-evo8-split.service`
-à la connexion de la carte, et détruit au débranchement : une EVO 8 absente ne
-laisse plus de `evo8_main_output` fantôme dans le panneau audio.
+This split is created by the `mixbay-evo8-split.service` user service
+when the card is connected, and destroyed on unplug: an absent EVO 8 no
+longer leaves a phantom `evo8_main_output` in the audio panel.
 
-D'après le manuel Audient EVO 8 :
+From the Audient EVO 8 manual:
 
 > Pressing the Volume Control 1 button will adjust the volume of the 1+2 speaker
 > outputs or the first headphone output and pressing the Volume Control 2 will
@@ -523,279 +526,278 @@ D'après le manuel Audient EVO 8 :
 > … using the main speakers (Outputs 1 + 2) and having an artist using headphones
 > (Outputs 3+4) with both listening to separate mixes.
 
-Chaque application cible alors la paire qu'elle doit entendre, et le mixer
-matériel de la carte fait le routage final. Sans split, on ne peut pas router
-proprement par application ; avec, on garde le routage dans la carte (pas de
-latence logicielle ajoutée).
+Each application then targets the pair it is meant to hear, and the card's
+hardware mixer does the final routing. Without the split, you cannot route
+cleanly per application; with it, routing stays in the card (no
+added software latency).
 
-Le split n'est **pas** un changement de qualité audio : c'est uniquement une
-vue stéréo des canaux USB. Il ne remplace pas le mixer, il l'alimente.
+The split is **not** an audio quality change: it is only a stereo
+view of the USB channels. It does not replace the mixer, it feeds it.
 
-## Limites
+## Limitations
 
-- **Les cartes beta ne sont pas nativement supportées.** Elles tournent en
-  ALSA niveau 1 (volume/mute), avec le flag `offline-beta`/`online-beta`. Le
-  modèle universel EVO 8 (strips, gains, 48V, mixer) n'est appliqué qu'après
-  le reverse engineering et la validation de chaque contrôle. Rien n'est
-  promis tant que la carte n'est pas passée native.
-- **Pas de DSP embarqué / hébergement de plugins dans l'interface.** Mixbay
-  contrôle le routage, les volumes et le mixer côté hôte ; il ne charge pas de
-  VST dans une carte et ne pilote pas les DSP constructeur (type UAD Apollo,
-  Antelope, etc.). Les plugins restent côté DAW/hôte.
-- **Pas de mise à jour firmware, pas d'application constructeur.** Le
-  reverse engineering s'appuie sur ce que la carte expose en USB ; les
-  fonctions purement firmware restent hors de portée jusqu'à preuve du
-  contraire.
-- **SSL 12** : Mixbay expose volumes masters, mutes et mixer via douze. Les
-  préamps, le 48V, le monitoring complet et les boutons USER restent dans
-  Omarchy360 (douze) ; le bouton « Open Omarchy360 mixer » y mène. Le setup
-  complet (udev, service, split, plugin) se fait depuis Mixbay.
-- **Pas de profil/rate forcé.** Le pack audio respecte `pipewire-settings` et
-  signale un mismatch plutôt que de changer une fréquence sous une session
-  live.
-- **ESI UGM192** : seule la Feature Unit USB est pilotable (volume de sortie et
-  mute). Les boutons GAIN, MONITOR et 48V sont câblés au matériel : ils
-  n'émettent aucun rapport HID exploitable et ne sont donc ni lus ni écrits par
-  Mixbay. Les mètres affichent les flux USB, pas l'état des boutons.
-- **ADAT / talkback trim / fonctions non décodées** : expérimental ou absent
-  selon la carte ; voir les notes de protocole de douze pour la SSL 12.
-- **Reverse engineering** : le harnais réel est `mixbay-reverse` (usbmon,
-  diff baseline/action, replay avec GET/acks, `--dry-run`). Les pièges connus
-  restent les séquences read-modify-write, le timing et les rapports HID
-  multi-octets ; une carte beta peut rester beta indéfiniment jusqu'à
-  validation matérielle.
+- **Beta cards are not natively supported.** They run in
+  ALSA level 1 (volume/mute), with the `offline-beta`/`online-beta` flag. The
+  universal EVO 8 model (strips, gains, 48V, mixer) is only applied after
+  reverse engineering and validation of each control. Nothing is
+  promised until the card has gone native.
+- **No embedded DSP / plugin hosting in the interface.** Mixbay
+  controls routing, volumes and the mixer on the host side; it does not load
+  VSTs into a card and does not drive manufacturer DSPs (UAD Apollo type,
+  Antelope, etc.). Plugins stay on the DAW/host side.
+- **No firmware update, no manufacturer app.** Reverse engineering relies
+  on what the card exposes over USB; purely firmware
+  features stay out of reach until proven otherwise.
+- **SSL 12**: Mixbay exposes master volumes, mutes and the mixer via douze. The
+  preamps, 48V, full monitoring and the USER buttons stay in
+  Omarchy360 (douze); the "Open Omarchy360 mixer" button leads there. The full
+  setup (udev, service, split, plugin) is done from Mixbay.
+- **No forced profile/rate.** The audio pack respects `pipewire-settings` and
+  reports a mismatch rather than changing a rate under a live
+  session.
+- **ESI UGM192**: only the USB Feature Unit is controllable (output volume and
+  mute). The GAIN, MONITOR and 48V buttons are wired to the hardware: they
+  emit no usable HID report and are therefore neither read nor written by
+  Mixbay. The meters show the USB streams, not the button states.
+- **ADAT / talkback trim / undecoded features**: experimental or absent
+  depending on the card; see douze's protocol notes for the SSL 12.
+- **Reverse engineering**: the real harness is `mixbay-reverse` (usbmon,
+  baseline/action diff, replay with GETs/acks, `--dry-run`). The known pitfalls
+  remain read-modify-write sequences, timing and multi-byte HID
+  reports; a beta card can stay beta indefinitely until
+  hardware validation.
 
-## Audio foundation (pack par défaut)
+## Audio foundation (default pack)
 
-Mixbay installe un socle audio conservateur pour **toutes les interfaces
-supportées**, en commençant par l'EVO 8. Il ne remplace pas le mixeur : il
-rend le graphe PipeWire prévisible en dessous.
+Mixbay installs a conservative audio base for **all supported
+interfaces**, starting with the EVO 8. It does not replace the mixer: it
+makes the PipeWire graph predictable underneath.
 
 ```bash
-mixbay-audio-foundation --status          # état lisible
-mixbay-audio-foundation --status --json   # pour la TUI / scripts
-mixbay-audio-foundation --needs evo8      # ce qui manque pour cette carte
-mixbay-audio-foundation --setup --device ID  # setup propre à la carte, sans le socle
+mixbay-audio-foundation --status          # readable state
+mixbay-audio-foundation --status --json   # for the TUI / scripts
+mixbay-audio-foundation --needs evo8      # what is missing for this card
+mixbay-audio-foundation --setup --device ID  # card-specific setup, without the base
 mixbay-audio-foundation --apply [--restart]
 mixbay-audio-foundation --remove
 ```
 
-La fondation n'est appliquée qu'à une carte **déjà connectée une fois** (présente
-dans `connected-interfaces.json`) : un profil seulement téléchargé n'a encore
-aucun nœud à apparier. Le téléchargement lance uniquement le setup propre à la
-carte (`spec.setup`), jamais le socle.
+The foundation is only applied to a card that has **already been connected once** (present
+in `connected-interfaces.json`): a merely downloaded profile has no node to
+match yet. Downloading only runs the card-specific setup
+(`spec.setup`), never the base.
 
-Ce qu'il pose :
+What it lays down:
 
-- **udev** : `70-mixbay-evo.rules` avec `TAG+="uaccess"` pour `/dev/evo4` et
-  `/dev/evo8` — accès sans groupe `dialout` ni re-login — plus le helper de
-  capture EVO 8 (EU51) ;
-- **WirePlumber** : `50-mixbay-interfaces.conf`, anti-suspend
+- **udev**: `70-mixbay-evo.rules` with `TAG+="uaccess"` for `/dev/evo4` and
+  `/dev/evo8` — access without the `dialout` group or a re-login — plus the EVO 8
+  capture helper (EU51);
+- **WirePlumber**: `50-mixbay-interfaces.conf`, anti-suspend
   (`session.suspend-timeout-seconds = 0`), `node.pause-on-idle = false`,
-  `channelmix.upmix = false` pour Audient / RME / ESI / PreSonus / SSL 12 ;
-- **EVO 8** : découpage du nœud USB 6 canaux en stéréo — `evo8_main_output`,
+  `channelmix.upmix = false` for Audient / RME / ESI / PreSonus / SSL 12;
+- **EVO 8**: split of the 6-channel USB node into stereo — `evo8_main_output`,
   `evo8_output_3_4`, `evo8_loopback_output`, `evo8_mic_1_2`,
-  `evo8_mic_3_4`, `evo8_loopback_capture` — construit à partir du nom de nœud
-  réel (série carte), pas d'un nom codé en dur ;
-- **EVO 4** : laissé à l'UCM ALSA ≥ 1.2.16 (sortie stéréo + captures split
-  déjà correctes). Un split 4 canaux existe en opt-in
-  (`--force-evo4-split`) pour les systèmes sans UCM ;
-- **défauts par carte** : chaque carte fournit son sink/source par défaut —
+  `evo8_mic_3_4`, `evo8_loopback_capture` — built from the real node name
+  (card serial), not a hard-coded name;
+- **EVO 4**: left to ALSA UCM ≥ 1.2.16 (stereo output + split captures
+  already correct). A 4-channel split exists as an opt-in
+  (`--force-evo4-split`) for systems without UCM;
+- **per-card defaults**: each card provides its default sink/source —
   EVO 8 → `evo8_main_output` + `evo8_mic_1_2`, UCX II → `HiFi__Line5__sink`
-  + `Fireface`, EVO 4 → son split. Une carte téléchargée peut déclarer
-  `spec.foundation` ; sans cela, son `match` du journal de connexion sert de
-  fragment. Écrit au login via `mixbay-audio-defaults.service` ;
-- **kHz** : si `pipewire-settings` gère déjà l'horloge
-  (`90-mosquitomarchy-pipewire.conf`), le pack ne la touche pas. Sinon il écrit
-  `50-mixbay-audio.conf` (48 kHz par défaut, 44,1–192 kHz autorisés,
-  quantum 1024). `--status` compare la fréquence du graphe à celle du device
-  et signale un **mismatch**.
+  + `Fireface`, EVO 4 → its split. A downloaded card can declare
+  `spec.foundation`; without it, its connection log `match` serves as the
+  fragment. Written at login via `mixbay-audio-defaults.service`;
+- **kHz**: if `pipewire-settings` already manages the clock
+  (`90-mosquitomarchy-pipewire.conf`), the pack does not touch it. Otherwise it writes
+  `50-mixbay-audio.conf` (48 kHz default, 44.1–192 kHz allowed,
+  quantum 1024). `--status` compares the graph frequency to the device's
+  and reports a **mismatch**.
 
-La TUI expose le même état dans **Settings → Audio foundation** : liste des
-cartes déjà connectées, install/remove par carte avec confirmation, choix de la
-carte par défaut/prioritaire, et reset du journal de connexion. Appliquer ou
-retirer redémarre PipeWire brièvement (avertissement dans la confirmation).
+The TUI exposes the same state in **Settings → Audio foundation**: list of
+already connected cards, install/remove per card with confirmation, choice of the
+default/priority card, and reset of the connection log. Applying or
+removing briefly restarts PipeWire (warning in the confirmation).
 
-L'EVO 4 et l'EVO 8 partagent désormais le même écran **LEVELS** : les barres
-sont générées depuis le `Spec` (IN1-4 + LP5/6 et PC1-4 + LP5/6 sur EVO 8 ;
-IN1/2 + LP3/4 et PC1/2 + LP3/4 sur EVO 4), et les nœuds USB sont découverts
-dans le graphe vivant.
+The EVO 4 and the EVO 8 now share the same **LEVELS** screen: the bars
+are generated from the `Spec` (IN1-4 + LP5/6 and PC1-4 + LP5/6 on EVO 8;
+IN1/2 + LP3/4 and PC1/2 + LP3/4 on EVO 4), and the USB nodes are discovered
+in the live graph.
 
 ### Settings
 
-- **Levels Guard absent** : la page affiche un avertissement
-  (`Levels Guard is not installed`) quand ni le helper ni le plugin n'existent :
-  certaines fonctions de Mixbay ne peuvent pas marcher sans lui, et l'installer
-  est recommandé pour un fonctionnement propre.
-- **Listed interfaces** : `Only connected` (par défaut), `All supported`,
-  `Only used` (les cartes déjà vues dans le journal de connexion).
-- **Launch Mixbay at startup** et **Launch Mixbay in scratchpad** : actifs par
-  défaut à l'install. Le premier ajoute la ligne `o.launch_on_start` dans
-  `~/.config/hypr/autostart.lua` **et** enable `mixbay-autostart.service`
-  (chemins fiables quand l'événement Lua ne fire pas au login) ; `--run` est
-  protégé par `flock`, donc les deux chemins ne lancent qu'une seule TUI. Le
-  second parque la TUI dans
-  `special:scratchpad` (bascule Omarchy habituelle) **immédiatement** :
-  `mixbay-startup --place` déplace la fenêtre déjà ouverte, sans attendre le
-  prochain login. `--run` réutilise aussi une instance existante au lieu d'en
-  lancer une seconde.
-- **Let Mixbay handle external windows** : actif par défaut. Quand Mixbay
-  ouvre une GUI externe (GTK/Qt/web d'oscmix) : si la TUI est dans le
-  scratchpad, la nouvelle fenêtre part sur le plus petit workspace vide de
-  l'écran qui a le focus (Omarchy donne un bloc de dix par écran) et prend le
-  focus ; sinon Mixbay est parqué dans le scratchpad **avant** le
-  lancement, silencieusement : la GUI se tile normalement sur le workspace
-  actif et garde le focus, avec une notification rappelant `SUPER + S`.
-  Désactivé, Mixbay lance la GUI sans toucher aux fenêtres.
-- **Detect plugged interfaces** (actif par défaut) : le watcher suit les
-  événements PipeWire (`pactl subscribe`), sans scrutation périodique. Une
-  carte supportée branchée pendant que Mixbay est ouvert ouvre la même
-  confirmation que la bibliothèque, en la nommant, quand son profil manque.
-  Un profil simplement en retard de version ne déclenche pas ce prompt.
-- **Notify when an interface is connected** (actif par défaut) : le
-  watcher installé par le setup envoie une notification `Mixbay` même quand
-  la TUI est fermée. Une carte **non supportée** est aussi signalée, comme
-  telle (`Not supported by Mixbay yet.`), sans proposition d'installation.
-  Le texte est le même que Mixbay soit ouvert ou non : titre
-  `<carte> connected`, bouton `Install it` quand le profil manque, sinon
-  `Open UI & Use it` (qui choisit la carte comme interface et ouvre l'UI
-  par défaut du profil). Elles s'effacent seules après quelques secondes :
-  le shell Omarchy affiche les notifications **critiques** jusqu'à ce qu'on
-  les ferme, donc ces avis utilisent la priorité normale, sauf quand
-  **Keep notifications on screen** est activé. Le service systemd
-  `mixbay-card-watcher.service` (user) reste actif entre deux sessions.
-- **Notify when an interface is disconnected** (actif par défaut) : même
-  watcher, pour le débranchement. Indépendant de l'option ci-dessus ; une
-  carte retirée envoie `<carte> disconnected.` Le Move garde son action
-  `Go back` quand un rate a été épinglé (elle aussi persistante). Grisé quand
-  la détection ou le watcher est coupé.
-- **Card watcher** : `Always on` (par défaut), `Only when Mixbay is open`, ou
-  `Off`. En `Off`, les deux options ci-dessus sont grisées et affichées
-  `off` ; leurs valeurs sont conservées et reviennent à la réactivation.
-- **Aggregate devices** (catégorie juste après le watcher) : une seule option, **Aggregate output volume controls**, calquée sur celle des interfaces — agrégats sélectionnés dans Levels Guard uniquement, `free` par défaut, figée sans Levels Guard. La création reste sur `n` dans la liste des agrégats.
-- **Levels Guard** : si le plugin est installé mais que son panneau a disparu
-  de la barre Omarchy (shell.json restauré, rechargement du shell, clone
-  supprimé), le watcher envoie une notification `Levels Guard needs repair`
-  avec `Repair now` et `Stop asking` — à chaque démarrage, quand la barre ou
-  le plugin change, et au passage de `ok` à partiel. Un Levels Guard
-  totalement absent n'est jamais signalé ici : la page Settings explique ce
-  qui ne peut pas fonctionner sans lui. `Stop asking` crée
-  `~/.config/mosquitomixbay/levels-guard-off` (le supprimer pour réactiver
-  les rappels).
-- **Audio foundation** : liste des cartes déjà connectées, install/remove par
-  carte avec confirmation, choix de la carte par défaut/prioritaire, et
-  **Reset connection history** (le journal séparé
+- **Levels Guard absent**: the page shows a warning
+  (`Levels Guard is not installed`) when neither the helper nor the plugin exists:
+  some Mixbay features cannot work without it, and installing it
+  is recommended for clean operation.
+- **Listed interfaces**: `Only connected` (default), `All supported`,
+  `Only used` (cards already seen in the connection log).
+- **Launch Mixbay at startup** and **Launch Mixbay in scratchpad**: active by
+  default at install. The first adds the line `o.launch_on_start` in
+  `~/.config/hypr/autostart.lua` **and** enables `mixbay-autostart.service`
+  (reliable paths when the Lua event does not fire at login); `--run` is
+  protected by `flock`, so both paths launch only one TUI. The
+  second parks the TUI in
+  `special:scratchpad` (usual Omarchy toggle) **immediately**:
+  `mixbay-startup --place` moves the already-open window, without waiting for the
+  next login. `--run` also reuses an existing instance instead of
+  launching a second one.
+- **Let Mixbay handle external windows**: active by default. When Mixbay
+  opens an external GUI (oscmix GTK/Qt/web): if the TUI is in the
+  scratchpad, the new window goes to the smallest empty workspace on
+  the focused screen (Omarchy gives a block of ten per screen) and takes
+  focus; otherwise Mixbay is parked in the scratchpad **before** the
+  launch, silently: the GUI tiles normally on the active workspace
+  and keeps focus, with a notification reminding of `SUPER + S`.
+  Disabled, Mixbay launches the GUI without touching the windows.
+- **Detect plugged interfaces** (active by default): the watcher follows
+  PipeWire events (`pactl subscribe`), without periodic polling. A
+  supported card plugged in while Mixbay is open opens the same
+  confirmation as the library, naming it, when its profile is missing.
+  A profile that is merely behind on version does not trigger this prompt.
+- **Notify when an interface is connected** (active by default): the
+  watcher installed by the setup sends a `Mixbay` notification even when
+  the TUI is closed. An **unsupported** card is also reported, as
+  such (`Not supported by Mixbay yet.`), with no install offer.
+  The text is the same whether Mixbay is open or not: title
+  `<card> connected`, `Install it` button when the profile is missing, otherwise
+  `Open UI & Use it` (which picks the card as the interface and opens the
+  profile's default UI). They fade away on their own after a few seconds:
+  the Omarchy shell shows **critical** notifications until they are
+  closed, so these notices use normal priority, except when
+  **Keep notifications on screen** is enabled. The systemd
+  `mixbay-card-watcher.service` (user) stays active between sessions.
+- **Notify when an interface is disconnected** (active by default): same
+  watcher, for unplugging. Independent of the option above; a
+  removed card sends `<card> disconnected.` The Move keeps its
+  `Go back` action when a rate has been pinned (also persistent). Greyed out when
+  detection or the watcher is off.
+- **Card watcher**: `Always on` (default), `Only when Mixbay is open`, or
+  `Off`. In `Off`, the two options above are greyed out and shown
+  `off`; their values are kept and return on re-enabling.
+- **Aggregate devices** (category right after the watcher): a single option, **Aggregate output volume controls**, modelled on the interfaces' one — aggregates selected in Levels Guard only, `free` by default, frozen without Levels Guard. Creation stays on `n` in the aggregate list.
+- **Levels Guard**: if the plugin is installed but its panel has disappeared
+  from the Omarchy bar (shell.json restored, shell reloaded, clone
+  deleted), the watcher sends a `Levels Guard needs repair` notification
+  with `Repair now` and `Stop asking` — at every startup, when the bar or
+  the plugin changes, and on the transition from `ok` to partial. A totally
+  absent Levels Guard is never reported here: the Settings page explains what
+  cannot work without it. `Stop asking` creates
+  `~/.config/mosquitomixbay/levels-guard-off` (delete it to re-enable
+  the reminders).
+- **Audio foundation**: list of already connected cards, install/remove per
+  card with confirmation, choice of the default/priority card, and
+  **Reset connection history** (the separate log
   `~/.config/mosquitomixbay/connected-interfaces.json`).
-- **Add an audio interface** : scan des cartes USB non natives, ajout beta,
-  et harnais `mixbay-reverse` (usbmon) pour capturer/labelliser/rejouer.
+- **Add an audio interface**: scan of non-native USB cards, beta addition,
+  and the `mixbay-reverse` harness (usbmon) to capture/label/replay.
 
 ## Aggregate devices
 
-Un agrégat est une **recette locale** qui transforme plusieurs interfaces en une
-seule sortie virtuelle (et optionnellement une seule entrée) via
-`libpipewire-module-combine-stream`. L'activation écrit uniquement ces modules
-dans un drop-in `~/.config/pipewire/pipewire.conf.d/zz-mixbay-aggregate.conf`,
-puis redémarre le stack audio de façon contrôlée (voir plus bas) ; aucune
-horloge globale n'est forcée, aucun daemon audio n'est ajouté.
+An aggregate is a **local recipe** that turns several interfaces into a
+single virtual output (and optionally a single input) via
+`libpipewire-module-combine-stream`. Enabling writes only these modules
+into a drop-in `~/.config/pipewire/pipewire.conf.d/zz-mixbay-aggregate.conf`,
+then restarts the audio stack in a controlled way (see below); no global
+clock is forced, no audio daemon is added.
 
-- `Devices → Aggregate devices` : le menu liste les recettes puis les liens
-  bruts dans deux sections alignées comme **Audio interface profiles**. Chaque
-  recette affiche `[■ online]  n out / m in` quand elle est active et que tous
-  ses membres sont dans le graphe, `[offline]  n out / m in` quand elle est
-  active mais qu'un membre manque (ligne grisée), et `[deactivated]  n out / m
-  in` quand elle est désactivée. Le badge occupe l'ancienne colonne de `active`
-  et la ligne d'état séparée (nom, `active`, Hz, resampling) a été supprimée.
-  `n` ouvre **Pick the interfaces to aggregate** : **Inputs à gauche, Outputs à
-  droite**. Chaque carte est un **dossier** replié par défaut ; `enter` sur
-  l'en-tête le plie/déplie, `tab` coche toute la carte d'un côté, `tab` sur un
-  bloc ne coche que ce bloc. Les blocs sont les canaux eux-mêmes (`1`, `2`,
-  `3`, `4`) et `Loopback`, avec des noms courts et stables dérivés du nom de
-  nœud, donc identiques en ligne et hors ligne. `S` lie la paire stéréo du bloc
-  (`1↔2`, `3↔4`) : cocher un canal coche l'autre, et les blocs liés sont
-  préfixés `~`. `r` renomme le bloc (vide = nom automatique). Le nœud Pro brut
-  d'une carte est masqué à la création dès que ses boucles split existent
-  (elles portent les mêmes canaux) ; une recette plus ancienne qui le contient
-  encore l'affiche comme `Pro 1/2`.
-  La sélection, les dossiers ouverts et les liens sont enregistrés dans
-  `~/.config/mosquitomixbay/aggregate/draft.json` : ils survivent à un
-  redémarrage de Mixbay, et seuls `c` ou une création réussie les effacent. Les
-  noms manuels vivent dans `labels.json`, partagés par toutes les recettes.
-  `enter` sur une recette ouvre une page en lecture seule, même grille que la
-  création mais limitée aux blocs de cette recette et à leurs liens ; un bloc
-  dont l'interface est déconnectée est grisé, ainsi que sa ligne. Cette page ne
-  modifie rien : `enter` n'agit que sur **Back** pour sortir, et ni `enter` ni
-  `a` n'y activent/désactivent. L'activation et la désactivation restent dans
-  la liste (`a`).
-- `Settings → Aggregate devices` (après **Interface watcher**) contient une
-  seule option, calquée sur **Audio interface output volume controls** :
-  **Aggregate output volume controls: free / hardware & UI exclusive**. Elle ne
-  concerne que les agrégats sélectionnés dans Levels Guard, nécessite Levels
-  Guard (sinon `free` figé avec `(always free without Levels Guard)`) et se
-  comporte comme son modèle quand Live Mode verrouille la sortie. Les deux côtés d'une même carte sont alignés avant tout, même si
-  ça casse l'ordre alphabétique entre cartes ; un bloc asymétrique garde ses
-  lignes, groupées par carte, jamais entrelacées. L'arbre n'apparaît **que là
-  où il relie** : il faut au moins une entrée et une sortie validées. Il est
-  proposé quand une direction est déjà validée et que le curseur survole une
-  cellule de l'autre colonne, puis reste affiché quand les deux sont validées ;
-  il se réorganise au fur et à mesure des liens. Pas d'arbre pour une carte qui
-  n'a qu'un côté (HDMI). Le trait part du rond de l'entrée, rejoint l'épine
-  verticale, traverse une barre centrale de longueur fixe, puis refait le chemin
-  en miroir vers la sortie. Une liaison validée est en couleur d'accent. Une
-  suggestion au survol place la barre sur sa propre ligne : son trait gris va
-  donc toujours du rond à la barre, jamais plus loin ni interrompu dans le vide.
-  Chaque glyphe porte une branche pour chaque trait qui l'atteint : une ligne
-  de barre qui est aussi une branche est un `┬`/`┴` ou un `┼`, jamais un coin
-  sans bras, et les jonctions se referment même quand les deux côtés ne
-  partagent aucune ligne. La largeur des colonnes est calculée sur les blocs,
-  donc elle ne bouge pas quand un dossier se plie ou se déplie ; le trait de
-  sortie ne s'allonge que sur l'output sous le curseur.
-  Les cases deviennent des ronds `○`/`●` comme dans les autres TUI : côté
-  input le rond est à droite du texte avec le curseur `◀` à sa droite, côté
-  output le curseur `▶` est à gauche du rond ; un seul espace sépare chaque
-  rond de son mot ; les titres de colonnes s'alignent sur le texte (`Inputs`
-  contre la fin des libellés, `Outputs` sur leur première lettre), y compris
-  pour une ligne dont l'autre côté est vide. L'en-tête d'un dossier porte
-  `▸`/`▾` et le compte `sélectionnés/total` de son côté.
-  Les cartes ayant les deux côtés sont affichées avant les cartes unilatérales
-  (HDMI après Quantum ES 4). Le curseur ne surligne que la cellule active,
-  jamais toute la ligne. `j/k` ou `↑/↓` changent de ligne (la ligne `Back` est
-  atteignable), `h` ou `←/→` basculent de colonne, `enter` plie/déplie un
-  dossier (ou demande un nom sur un bloc), `tab` coche/décoche, `S` lie ou
-  délie la paire stéréo `1↔2`/`3↔4`, `r` renomme un bloc, `c` efface la
-  sélection et la vue, et `enter`/`l` demandent un nom ou retournent en arrière
-  sur `Back`. Le sélecteur affiche les mêmes libellés que le panneau audio
-  (`alc257 analog`, etc.) et **exclut toujours Superwhisper**.
-- `a` active/désactive la recette sélectionnée. L'activation (ré)écrit le
-  drop-in `zz-mixbay-aggregate.conf`, puis exécute
-  `systemctl --user restart pipewire pipewire-pulse wireplumber` et attend que
-  le nœud `agg_<slug>` apparaisse (15 s max). C'est une coupure audio brève mais
-  volontaire : c'est le seul moyen fiable de charger `combine-stream` dans le
-  vrai démon avec un resampling par membre. La confirmation d'activation comme
-  de désactivation prévient explicitement du restart et de la coupure audio.
-  Un échec (config refusée, nœud absent) restaure le fichier précédent et
-  redémarre le stack ; jamais un
-  agrégat à moitié chargé. Le sink `agg_<slug>` apparaît ensuite dans le panneau
-  audio Omarchy comme une sortie normale, et le choix de cette sortie reste à
-  l'utilisateur. La désactivation supprime d'abord le drop-in, redémarre, puis
-  efface `active.json` ; un crash entre les deux est donc réparé au login.
-- Chaque membre a sa correction de dérive (`resample.quality`, défaut 4) sauf
-  quand il partage un `clock.name` avec le maître (`resample.disable`). Le
-  taux/quantum et le fait que le resampling soit actif sont affichés ; aucun
-  bit-perfect n'est promis.
-- Un seul agrégat actif à la fois. Le drop-in est relu par PipeWire à chaque
-  login ; `mixbay-aggregate.service` régénère ensuite le fichier depuis
-  `active.json` (donc une recette modifiée ou un drop-in supprimé se répare) et
-  réenregistre les liens attendus. `mixbay-aggregate-guard.service` écoute
-  `pw-mon` (événements, jamais de polling) et rejoue les liens qu'un éditeur de
-  graphe aurait supprimés — sans jamais en déconnecter. L'activation démarre le
-  guard et la désactivation l'arrête, même pour un agrégat créé après le login.
-- `p` répare manuellement, `d` supprime une recette, `L` affiche l'action de
-  verrouillage disponible (`unlock` ou `re-lock`) et disparaît quand Live Mode
-  ne verrouille pas les agrégats.
-- `~/.config/mosquitomixbay/aggregate/` contient les recettes, `active.json` et
-  les fichiers de verrou ; le drop-in vit dans
-  `~/.config/pipewire/pipewire.conf.d/` et les liens attendus dans
-  `$XDG_RUNTIME_DIR/mixbay-aggregate.json` (plus aucun ID de module).
+- `Devices → Aggregate devices`: the menu lists the recipes then the raw
+  links in two sections aligned like **Audio interface profiles**. Each
+  recipe shows `[■ online]  n out / m in` when it is active and all
+  its members are in the graph, `[offline]  n out / m in` when it is
+  active but a member is missing (greyed line), and `[deactivated]  n out / m
+  in` when it is disabled. The badge takes the old `active` column
+  and the separate status line (name, `active`, Hz, resampling) has been removed.
+  `n` opens **Pick the interfaces to aggregate**: **Inputs on the left, Outputs on
+  the right**. Each card is a **folder** collapsed by default; `enter` on
+  the header collapses/expands it, `tab` checks the whole card on one side, `tab` on a
+  block checks only that block. The blocks are the channels themselves (`1`, `2`,
+  `3`, `4`) and `Loopback`, with short, stable names derived from the node
+  name, so identical online and offline. `S` links the block's stereo pair
+  (`1↔2`, `3↔4`): checking one channel checks the other, and linked blocks are
+  prefixed `~`. `r` renames the block (empty = automatic name). The card's raw
+  Pro node is hidden at creation as soon as its split loops exist
+  (they carry the same channels); an older recipe that still contains it
+  shows it as `Pro 1/2`.
+  The selection, open folders and links are saved in
+  `~/.config/mosquitomixbay/aggregate/draft.json`: they survive a
+  Mixbay restart, and only `c` or a successful creation clears them. Manual
+  names live in `labels.json`, shared by all recipes.
+  `enter` on a recipe opens a read-only page, same grid as
+  creation but limited to that recipe's blocks and their links; a block
+  whose interface is disconnected is greyed out, along with its line. This page
+  changes nothing: `enter` only acts on **Back** to leave, and neither `enter` nor
+  `a` enables/disables there. Enabling and disabling stay in
+  the list (`a`).
+- `Settings → Aggregate devices` (after **Interface watcher**) contains a
+  single option, modelled on **Audio interface output volume controls**:
+  **Aggregate output volume controls: free / hardware & UI exclusive**. It only
+  concerns the aggregates selected in Levels Guard, requires Levels
+  Guard (otherwise `free` frozen with `(always free without Levels Guard)`) and
+  behaves like its model when Live Mode locks the output. Both sides of the same card are aligned first of all, even if
+  that breaks alphabetical order between cards; an asymmetric block keeps its
+  lines, grouped by card, never interleaved. The tree appears **only where
+  it connects**: at least one validated input and one validated output are needed. It is
+  offered when one direction is already validated and the cursor hovers over a
+  cell of the other column, then stays displayed when both are validated;
+  it reorganizes as links are made. No tree for a card with
+  only one side (HDMI). The line starts from the input's dot, joins the
+  vertical spine, crosses a central bar of fixed length, then retraces the path
+  mirrored toward the output. A validated link is in the accent colour. A
+  hover suggestion places the bar on its own line: its grey line therefore
+  always goes from the dot to the bar, never further and never interrupted in the void.
+  Each glyph carries a branch for each line that reaches it: a bar
+  line that is also a branch is a `┬`/`┴` or a `┼`, never a corner
+  without arms, and the junctions close even when both sides do not
+  share any line. The column width is computed from the blocks,
+  so it does not move when a folder collapses or expands; the output
+  line only lengthens to the output under the cursor.
+  The boxes become dots `○`/`●` as in the other TUIs: on the
+  input side the dot is to the right of the text with the `◀` cursor to its right; on the
+  output side the `▶` cursor is to the left of the dot; a single space separates each
+  dot from its word; the column titles align with the text (`Inputs`
+  against the end of the labels, `Outputs` on their first letter), including
+  for a line whose other side is empty. A folder header carries
+  `▸`/`▾` and the `selected/total` count for its side.
+  Cards with both sides are shown before the one-sided cards
+  (HDMI after Quantum ES 4). The cursor highlights only the active cell,
+  never the whole line. `j/k` or `↑/↓` change line (the `Back` line is
+  reachable), `h` or `←/→` switch column, `enter` collapses/expands a
+  folder (or asks for a name on a block), `tab` checks/unchecks, `S` links or
+  unlinks the `1↔2`/`3↔4` stereo pair, `r` renames a block, `c` clears the
+  selection and the view, and `enter`/`l` ask for a name or go back
+  on `Back`. The selector shows the same labels as the audio panel
+  (`alc257 analog`, etc.) and **always excludes Superwhisper**.
+- `a` enables/disables the selected recipe. Enabling (re)writes the
+  drop-in `zz-mixbay-aggregate.conf`, then runs
+  `systemctl --user restart pipewire pipewire-pulse wireplumber` and waits for
+  the `agg_<slug>` node to appear (15 s max). It is a brief but
+  deliberate audio cut: it is the only reliable way to load `combine-stream` into the
+  real daemon with per-member resampling. The enable and
+  disable confirmations explicitly warn about the restart and the audio cut.
+  A failure (config refused, node absent) restores the previous file and
+  restarts the stack; never a
+  half-loaded aggregate. The `agg_<slug>` sink then appears in the Omarchy audio
+  panel as a normal output, and choosing that output is up to
+  the user. Disabling first removes the drop-in, restarts, then
+  erases `active.json`; a crash in between is therefore repaired at login.
+- Each member has its drift correction (`resample.quality`, default 4) except
+  when it shares a `clock.name` with the master (`resample.disable`). The
+  rate/quantum and whether resampling is active are displayed; no
+  bit-perfect is promised.
+- One active aggregate at a time. The drop-in is re-read by PipeWire on each
+  login; `mixbay-aggregate.service` then regenerates the file from
+  `active.json` (so a modified recipe or a deleted drop-in repairs itself) and
+  re-registers the expected links. `mixbay-aggregate-guard.service` listens to
+  `pw-mon` (events, never polling) and replays the links that a graph
+  editor may have removed — without ever disconnecting any. Enabling starts the
+  guard and disabling stops it, even for an aggregate created after login.
+- `p` repairs manually, `d` deletes a recipe, `L` shows the available
+  lock action (`unlock` or `re-lock`) and disappears when Live Mode
+  does not lock aggregates.
+- `~/.config/mosquitomixbay/aggregate/` contains the recipes, `active.json` and
+  the lock files; the drop-in lives in
+  `~/.config/pipewire/pipewire.conf.d/` and the expected links in
+  `$XDG_RUNTIME_DIR/mixbay-aggregate.json` (no module IDs anymore).
 
 ```bash
 mosquito-mixbay-actions aggregate-status-json
@@ -805,130 +807,130 @@ mosquito-mixbay-actions aggregate-deactivate
 mosquito-mixbay-actions aggregate-repair
 ```
 
-Le ciblage utilise un **sélecteur multi-clés** (`device.name`,
-`api.alsa.card`, `device.profile.name`, `node.name` en dernier recours), pas un
-nom de nœud seul : un changement de profil ALSA/UCM ne rend pas la recette
-muette. Après activation, le graphe est relu pour vérifier que chaque membre a
-vraiment reçu un flux ; sinon l'agrégat est `degraded`, jamais silencieusement
-`active`. Un membre ne peut jamais être un monitor ou un autre agrégat.
+Targeting uses a **multi-key selector** (`device.name`,
+`api.alsa.card`, `device.profile.name`, `node.name` as a last resort), not a
+node name alone: an ALSA/UCM profile change does not make the recipe
+silent. After activation, the graph is re-read to check that each member
+really received a stream; otherwise the aggregate is `degraded`, never silently
+`active`. A member can never be a monitor or another aggregate.
 
-## Sécurité du live et liens entre modules
+## Live safety and links between modules
 
-- Live Mode `AGGREGATE_LOCK` (défaut on) écrit un lock que **toute** commande
-  `aggregate-*` mutante vérifie avant d'écrire. L'UI grise les lignes avec
-  `(locked by Live Mode)`. La recette active n'est jamais restaurée à la
-  fin de session : un déverrouillage explicite suivi d'un changement survit.
-- Le panneau **pipewire-settings** expose `aggregate_active` /
-  `aggregate_locked` et verrouille taux/quantum tant qu'un agrégat est actif
-  (déverrouillage `L` avec confirmation). Son backend refuse aussi un
-  `set-rate` direct tant que le verrou est posé.
-- Le patchbay de Mixbay ignore les liens `agg_*` : `patchbay-apply --replace`
-  ne peut pas débrancher un agrégat. qpwgraph, lui, reste libre : c'est le rôle
-  du guard et de `aggregate-repair`.
-- Levels Guard ne reconnaît pas les nœuds `agg_` : le volume d'un agrégat reste
-  logiciel et ajustable, même en live. C'est volontaire.
+- Live Mode `AGGREGATE_LOCK` (default on) writes a lock that **every** mutating
+  `aggregate-*` command checks before writing. The UI greys out lines with
+  `(locked by Live Mode)`. The active recipe is never restored at the
+  end of the session: an explicit unlock followed by a change survives.
+- The **pipewire-settings** panel exposes `aggregate_active` /
+  `aggregate_locked` and locks rate/quantum while an aggregate is active
+  (unlock `L` with confirmation). Its backend also refuses a direct
+  `set-rate` while the lock is set.
+- Mixbay's patchbay ignores `agg_*` links: `patchbay-apply --replace`
+  cannot unplug an aggregate. qpwgraph, on the other hand, remains free: that is the role
+  of the guard and of `aggregate-repair`.
+- Levels Guard does not recognize `agg_` nodes: an aggregate's volume stays
+  software and adjustable, even live. This is deliberate.
 
-## Patchbay PipeWire (liens bruts)
+## PipeWire patchbay (raw links)
 
-Le mixeur et le patchbay sont deux couches **séparées** : le mixer choisit ce
-que chaque canal contient (gains, sends, bus), le patchbay choisit quels nœuds
-PipeWire sont reliés entre eux. Changer l'un ne change pas l'autre.
+The mixer and the patchbay are two **separate** layers: the mixer chooses what
+each channel contains (gains, sends, bus), the patchbay chooses which PipeWire
+nodes are connected to each other. Changing one does not change the other.
 
-Les liens bruts restent accessibles au bas de l'écran **Aggregate devices**.
+Raw links remain accessible at the bottom of the **Aggregate devices** screen.
 
-Le patchbay est **explicite** : rien n'est appliqué automatiquement au
-branchement ou au démarrage. `qpwgraph` reste l'éditeur de graphe ; mixbay
-sait seulement sauver le câblage matériel courant et le restaurer.
+The patchbay is **explicit**: nothing is applied automatically on
+plug-in or at startup. `qpwgraph` remains the graph editor; mixbay
+only knows how to save the current hardware wiring and restore it.
 
 ```bash
-mosquito-mixbay-actions patchbay-status-json        # nœuds, liens, presets
-mosquito-mixbay-actions patchbay-save studio        # câblage actuel → preset
-mosquito-mixbay-actions patchbay-apply studio       # ajoute les liens manquants
-mosquito-mixbay-actions patchbay-apply studio --replace  # retire aussi l'extra
+mosquito-mixbay-actions patchbay-status-json        # nodes, links, presets
+mosquito-mixbay-actions patchbay-save studio        # current wiring → preset
+mosquito-mixbay-actions patchbay-apply studio       # adds the missing links
+mosquito-mixbay-actions patchbay-apply studio --replace  # also removes the extra
 ```
 
-Un preset ne contient que les liens touchant une interface audio matérielle et
-l'empreinte des interfaces utilisées (nom, classe, canaux). Si l'interface
-change, l'apply est refusé plutôt que de câbler à moitié. Par défaut l'apply
-**ajoute** sans jamais couper un lien existant ; `--replace` ne retire que les
-liens matériels absents du preset, jamais les liens purement logiciels.
+A preset only contains the links touching a hardware audio interface and
+the fingerprint of the interfaces used (name, class, channels). If the interface
+changes, the apply is refused rather than wiring halfway. By default the apply
+**adds** without ever cutting an existing link; `--replace` only removes
+hardware links absent from the preset, never purely software links.
 
-Dans la TUI, les presets de liens bruts sont au bas de **Aggregate devices**,
-préfixés `link: ` ; `enter` applique. La lecture est à la demande (`r`), sans
-surveillance en arrière-plan. `s` demande un nom et **crée seulement** : nom vide
-ou déjà pris est refusé, jamais écrasé. Le CLI `patchbay-save` garde son
-écrasement explicite. ni bouton « Refresh », ni ligne « Save current wiring » :
-les raccourcis `r` / `s` suffisent.
+In the TUI, raw link presets are at the bottom of **Aggregate devices**,
+prefixed `link: `; `enter` applies. Reading is on demand (`r`), with no
+background monitoring. `s` asks for a name and **only creates**: an empty or
+already-taken name is refused, never overwritten. The `patchbay-save` CLI keeps its
+explicit overwrite. Neither a "Refresh" button nor a "Save current wiring" line:
+the `r` / `s` shortcuts are enough.
 
-## Garde des volumes natifs (module Levels Guard)
+## Native volume guard (Levels Guard module)
 
-La garde vit dans le module frère **Levels Guard**, pas dans Mixbay. Installer
-Mixbay seul ne touche ni au panneau audio d'Omarchy ni aux touches média.
+The guard lives in the sibling **Levels Guard** module, not in Mixbay. Installing
+Mixbay alone touches neither Omarchy's audio panel nor the media keys.
 
-- panneau audio Omarchy : clone patché `mosquito.levels-guard`, installé dans
-  `~/.config/omarchy/plugins/` à partir du panneau upstream, avec validation
-  Omarchy et sauvegarde de `shell.json` (`shell.json.levels-guard.bak`) ;
-- touches média : bloc marqué `levels-guard` dans
-  `~/.config/hypr/bindings.lua`, qui délègue à Omarchy dès que l'interface par
-  défaut n'est plus gérée par Mixbay.
+- Omarchy audio panel: patched clone `mosquito.levels-guard`, installed in
+  `~/.config/omarchy/plugins/` from the upstream panel, with Omarchy
+  validation and backup of `shell.json` (`shell.json.levels-guard.bak`);
+- media keys: block marked `levels-guard` in
+  `~/.config/hypr/bindings.lua`, which delegates to Omarchy as soon as the default
+  interface is no longer managed by Mixbay.
 
-Sur une interface gérée, le panneau remplace le slider par une barre pleine
-non ajustable (100 %), sans bouton ; le mètre de crête d'entrée reste réel.
+On a managed interface, the panel replaces the slider with a full, non-adjustable
+bar (100 %), with no button; the input peak meter stays real.
 
-Le réglage **Audio interface output volume controls** (Settings) écrit
-`allow_native_volume` dans `ui.json` ; le panneau le relit à chaud. `free`
-laisse les touches et les autres surfaces piloter le volume ; *hardware &
-UI exclusive* réserve le volume matériel à Mixbay. Il est grisé et figé sur
-*free* tant que `mosquito.levels-guard` n'est pas actif (rien ne bloque alors
-les touches natives). Pendant une session Live Mode dont `LOCK_OUTPUT_VOLUME`
-est actif (défaut), Live Mode prime : `allow_native_volume` passe à `false`
-(la valeur précédente est restaurée à la désactivation) et la ligne est
-grisée sur *hardware & UI exclusive* avec `(locked by Live Mode)`. Quand il est
-actif et que l'interface
-sélectionnée en sortie est gérée par Mixbay, les touches de volume pilotent son
-volume matériel (par pas de 5 dB, ±1 dB avec ALT) et la sourdine via
-`mosquito-mixbay-actions`, avec l'OSD au niveau résultant. Sur une interface
-gérée, le panneau affiche l'icône de volume maximum. Le sous-titre du panneau
-donne le clock PipeWire courant (`48kHz / 1024spls`, rafraîchi tant que le
-panneau est ouvert) à la place des anciens libellés d'humeur. La garde ne bloque que ces
-surfaces : `pactl`/`wpctl` directs et les applications ne sont jamais
-interceptés. Avec *hardware & UI exclusive*, une touche bloquée affiche quand même
-l'OSD avec son icône et 100 %, mais la barre de niveau vide (0 %).
-Si le panneau upstream change,
-la mise à jour refuse de rafraîchir le clone (supprimer le dossier, ou
-réinstaller Levels Guard, pour repartir de l'upstream).
+The **Audio interface output volume controls** setting (Settings) writes
+`allow_native_volume` in `ui.json`; the panel re-reads it live. `free`
+lets the keys and the other surfaces drive the volume; *hardware &
+UI exclusive* reserves the hardware volume for Mixbay. It is greyed out and frozen on
+*free* as long as `mosquito.levels-guard` is not active (nothing blocks the
+native keys then). During a Live Mode session where `LOCK_OUTPUT_VOLUME`
+is active (default), Live Mode takes over: `allow_native_volume` switches to `false`
+(the previous value is restored on deactivation) and the line is
+greyed out on *hardware & UI exclusive* with `(locked by Live Mode)`. When it is
+active and the interface
+selected on the output is managed by Mixbay, the volume keys drive its
+hardware volume (in 5 dB steps, ±1 dB with ALT) and the mute via
+`mosquito-mixbay-actions`, with the OSD showing the resulting level. On a managed
+interface, the panel shows the maximum volume icon. The panel subtitle
+gives the current PipeWire clock (`48kHz / 1024spls`, refreshed while the
+panel is open) instead of the old mood labels. The guard only blocks those
+surfaces: direct `pactl`/`wpctl` and applications are never
+intercepted. With *hardware & UI exclusive*, a blocked key still shows
+the OSD with its icon and 100 %, but the level bar empty (0 %).
+If the upstream panel changes,
+the update refuses to refresh the clone (delete the folder, or
+reinstall Levels Guard, to start over from upstream).
 
-## Fichiers
+## Files
 
 ```
 mosquitomixbay/
-  mosquito-mixbay            dispatcher (TUI si tty, foot sinon)
-  mosquito-mixbay-actions    backend non-interactif (scripts, live-mode)
-  setup-mosquitomixbay.sh    installateur (Go build + Hyprland + fondation)
-  compat/                    accueil première connexion (udev/kmod/split)
-  foundation/                pack audio par défaut (udev, WP, split, kHz)
+  mosquito-mixbay            dispatcher (TUI if tty, foot otherwise)
+  mosquito-mixbay-actions    non-interactive backend (scripts, live-mode)
+  setup-mosquitomixbay.sh    installer (Go build + Hyprland + foundation)
+  compat/                    first-connection welcome (udev/kmod/split)
+  foundation/                default audio pack (udev, WP, split, kHz)
   harness/                   mixbay-reverse (usbmon capture/diff/replay) + tests
-  docs/                      AUDIO-PROTOCOLS-LINUX.md (rapport de référence)
-  tui-go/                    binaire unique (TUI + CLI) sur tui-kit
-    drivers/                 Driver iface : evo.go, alsa.go (+ tests)
-    meters/                  capture pw-record f32 + ballistiques (+ tests)
-    patchbay/                graphe pw-dump, presets de liens (+ tests)
-    aggregate/               recettes, sélecteurs, modules combine-stream (+ tests)
+  docs/                      AUDIO-PROTOCOLS-LINUX.md (reference report)
+  tui-go/                    single binary (TUI + CLI) on tui-kit
+    drivers/                 Driver iface: evo.go, alsa.go (+ tests)
+    meters/                  pw-record f32 capture + ballistics (+ tests)
+    patchbay/                pw-dump graph, link presets (+ tests)
+    aggregate/               recipes, selectors, combine-stream modules (+ tests)
     ui_blocks.go betaui.go library_ui.go foundation_ui.go setup_ui.go aggregate_ui.go
     profiles_cli.go session.go view.go evo_tui.go ugm_tui.go move_tui.go
     evo_anim.go meters_ui.go patchbay_ui.go ui_openers.go cli.go model.go main.go
   README.md  INTEGRATION.md
-../levels-guard/            module séparé (panneau Omarchy + touches média)
+../levels-guard/            separate module (Omarchy panel + media keys)
 ```
 
-État disque : `~/.config/mosquitomixbay/ui.json` (filtre d'affichage +
+On-disk state: `~/.config/mosquitomixbay/ui.json` (display filter +
 `allow_native_volume`), `~/.config/audient-evo-py/<dev>/` (shadow `.mixer-state.json`
-partagé avec evoctl, `config.json`, les snapshots nommés et `.output-mute.json`
-pour le mute de sortie émulé — le preset `default` n'existe pas sur disque, il
-est fourni par le binaire et protégé), `~/.config/mosquitomixbay/<dev>/demo.json`
+shared with evoctl, `config.json`, the named snapshots and `.output-mute.json`
+for the emulated output mute — the `default` preset does not exist on disk, it
+is provided by the binary and protected), `~/.config/mosquitomixbay/<dev>/demo.json`
 (DEMO), `~/.config/mosquitomixbay/pipewire/<preset>.json` (patchbay),
-`~/.config/mosquitomixbay/aggregate/` (agrégats + verrou live),
-`~/.config/mosquitomixbay/cards/<id>/` (profils), `foundation.json` +
-`connected-interfaces.json` (fondation audio, écrits par le shell),
-`onboarding.json` (premier branchement), `reverse/` (harnais usbmon),
-`profiles.json` + `~/.cache/mosquitomixbay/profiles-index.json` (dépôt).
+`~/.config/mosquitomixbay/aggregate/` (aggregates + live lock),
+`~/.config/mosquitomixbay/cards/<id>/` (profiles), `foundation.json` +
+`connected-interfaces.json` (audio foundation, written by the shell),
+`onboarding.json` (first plug-in), `reverse/` (usbmon harness),
+`profiles.json` + `~/.cache/mosquitomixbay/profiles-index.json` (repository).

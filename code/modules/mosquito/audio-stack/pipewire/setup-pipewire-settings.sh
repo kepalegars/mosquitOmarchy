@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# setup-pipewire-settings.sh — install the mosquitOmarchy PipeWire settings plugin.
-#
-# Two things, all idempotent:
-#   1. the backend script, which is the only thing that talks to PipeWire;
-#   2. the shell plugin (a panel summoned from the Omarchy bar).
-#
-# Deliberately NOT installed: no package, daemon, service, or fresh menu entry.
-# This plugin configures the audio graph you already have; it does not pull in
-# anything else. PipeWire itself is required and is expected to be there already.
-#
-# Usage:
-#   ./setup-pipewire-settings.sh            # install (idempotent)
-#   ./setup-pipewire-settings.sh --remove   # remove the plugin/backend and its managed menu block, if present
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,24 +20,6 @@ ok(){  printf " ${G}✓${N} %s\n" "$*"; }
 warn(){ printf " ${Y}!${N} %s\n" "$*"; }
 err(){ printf "${R}✗${N} %s\n" "$*" >&2; }
 
-# ── The menu entry ───────────────────────────────────────────────────────────
-#
-# The Omarchy menu is a JSONC map of "trigger.<group>.<name>" entries — JSONC,
-# not JSON: it carries // comments, so json.load cannot read it. The repo already
-# manages entries here with a marked text block (septabee, live-mode and
-# mega-caffeine all do), and a block needs no parser: insert between markers,
-# remove between markers.
-#
-# The one subtlety is the comma, and it is a two-sided trap. The block becomes
-# the LAST member of the top-level object, so:
-#
-#   - the entry before it must GAIN a trailing comma — whatever was last in the
-#     file had nothing after it and therefore needed none;
-#   - the new entry must NOT have one, because now IT is last.
-#
-# Getting either wrong produces a file that is no longer valid JSONC, which takes
-# the whole Omarchy menu down. So every write is parsed before it replaces
-# anything, and a file that would not parse is left exactly as it was.
 MENU_SPLICE_PY=$(cat << 'PYEOF'
 import json, os, sys
 
@@ -174,15 +143,6 @@ remove_menu_block(){
   python3 -c "$MENU_SPLICE_PY"
 }
 
-# ── Enabling the plugin in shell.json ─────────────────────────────────────────
-#
-# Installing the files is NOT enough. `omarchy-shell shell summon` refused with
-# "plugin not enabled, not summoning" on a plugin that was present on disk and in
-# the menu: a local plugin has to be listed in shell.json's `plugins` array before
-# the shell will load it at all.
-#
-# shell.json is plain JSON (unlike the menu, which is JSONC), and this appends
-# only if the id is absent, so re-running never doubles it.
 enable_plugin(){
   [[ -f $SHELL_JSON ]] || { warn "$SHELL_JSON not found — enable the plugin by hand"; return 1; }
   PLUGIN_ID="$PLUGIN_ID" SHELL_JSON="$SHELL_JSON" python3 - <<'PY'
@@ -220,16 +180,6 @@ if len(kept) != len(plugins):
 PY
 }
 
-# ── Putting the plugin in the bar ────────────────────────────────────────────
-#
-# Being "enabled" is not enough to exist. shell.qml mounts bar widgets THROUGH the
-# bar layout: a plugin that is installed, enabled and listed in the menu but absent
-# from bar.layout is never instantiated, so it has no IPC handler and
-# `omarchy-shell shell summon mosquito.pipewire` answers "unknown". The menu entry
-# opens nothing, which is worse than having no menu entry at all.
-#
-# Right section, next to omarchy.audio: both are audio, and that is where a
-# glance for them expects to find it.
 BAR_SECTION="right"
 
 add_to_bar(){
@@ -273,7 +223,6 @@ if changed:
 PY
 }
 
-# ── install / remove ─────────────────────────────────────────────────────────
 
 install_plugin(){
   if ! command -v pw-metadata >/dev/null 2>&1; then
@@ -289,36 +238,26 @@ install_plugin(){
   ok "backend installed: $BACKEND_BIN"
 
   mkdir -p "$PLUGIN_DIR"
-  # assets/ is replaced wholesale, not merged. `cp -a` only ever ADDS, so dropping
-  # an icon from the repo left it sitting in the installed plugin forever, and the
-  # manifest-adjacent files beside it went the same way.
   rm -rf "$PLUGIN_DIR/assets"
   cp -a "$PLUGIN_SRC/." "$PLUGIN_DIR/"
   ok "plugin installed: $PLUGIN_DIR"
 
   if enable_plugin; then ok "plugin enabled in shell.json"; fi
   if add_to_bar; then ok "plugin added to the bar ($BAR_SECTION)"; fi
-  # No Omarchy menu entry is created for this plugin; it stays bar-only. Existing entries are left as-is.
 
   msg "Reload the shell to pick the plugin up: omarchy-restart-shell"
 }
 
 remove_plugin(){
-  msg "Removing the PipeWire settings plugin"
+  msg "Removing the PipeWire Settings plugin"
   rm -rf "$PLUGIN_DIR"
   ok "plugin removed"
   rm -f "$BACKEND_BIN"
   ok "backend removed"
 
-  # The persisted graph config is LEFT ALONE on purpose: it is the user's audio
-  # setting, not ours. Removing the plugin must not silently unconfigure
-  # PipeWire — say where it is and let them decide.
   local conf="${XDG_CONFIG_HOME:-$HOME/.config}/pipewire/pipewire.conf.d/90-mosquitomarchy-pipewire.conf"
   [[ -f $conf ]] && warn "persisted PipeWire config left in place: $conf"
 
-  # Loud on failure: the plugin files are already gone at this point, so a silent
-  # no-op here would leave a menu entry pointing at a plugin that is no longer
-  # installed — a row that opens nothing.
   if remove_from_bar; then ok "plugin removed from the bar"; fi
   if disable_plugin; then ok "plugin disabled in shell.json"; fi
 
@@ -334,10 +273,6 @@ main(){
   case "$action" in
     --remove) remove_plugin ;;
     -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
-    # run_pipewire_settings() invokes this with -y for unattended runs, the way every
-    # other setup script in the repo is called. It used to be rejected as an unknown
-    # option, so installing PipeWire Settings from Setup died on its very first step;
-    # the plugin only worked because it had been installed by hand.
     -y|--yes)  install_plugin ;;
     "")        install_plugin ;;
     *)         err "unknown option: $action"; return 1 ;;

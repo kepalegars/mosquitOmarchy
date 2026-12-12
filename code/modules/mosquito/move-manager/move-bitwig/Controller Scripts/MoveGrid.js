@@ -136,14 +136,12 @@ var MoveGrid = {
     handleNote: function (status, note, velocity, modifiers, overview) {
         var isNoteOn = (status & 0xF0) === 0x90 && velocity > 0;
 
-        // Pads
         if (note >= MoveHardware.NOTES.PAD_FIRST && note <= MoveHardware.NOTES.PAD_LAST) {
             if (!isNoteOn) return true; // consume pad note-offs
 
             var cell = MoveHardware.getPadCoordinate(note);
             if (!cell) return true;
 
-            // Overview: jump the window to the pressed block
             if (overview) {
                 this.trackBank.scrollPosition().set(cell.track * 8);
                 this.trackBank.sceneBank().scrollPosition().set(cell.scene * 4);
@@ -155,7 +153,6 @@ var MoveGrid = {
             var slot = track.clipLauncherSlotBank().getItemAt(cell.scene);
 
             if (modifiers.copy) {
-                // Copy+Pad, then Pad: copy clip from source to target
                 if (this.copySource === null) {
                     this.copySource = { track: cell.track, scene: cell.scene };
                     MoveNavigation.toast("Copy: choose target pad");
@@ -178,7 +175,6 @@ var MoveGrid = {
             return true;
         }
 
-        // Step buttons: track select / clip stop
         if (note >= MoveHardware.NOTES.STEP_FIRST && note <= MoveHardware.NOTES.STEP_LAST) {
             if (!isNoteOn) return true;
 

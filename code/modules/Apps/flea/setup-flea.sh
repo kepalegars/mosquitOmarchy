@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# setup-flea.sh — install Flea and make it the default file manager.
-#
-# Flea is a file manager, so its
-# install is not just the package: `flea --default` also makes it the default
-# explorer, the Open/Save file chooser and the Super+Shift+F target.
-#
-# Package choice: Omarchy's signed `flea` package first, then the AUR
-# `flea-bin` tagged release. Never `flea-git` (development build). An existing
-# flea command (any of the three packages) is left alone.
-#
-# The USB-SSD Eject patch (RM=0 drives) is parked for now: the function is
-# kept below but not called.
-#
-# Usage:
-#   ./setup-flea.sh           # install (if needed) + set defaults
-#   ./setup-flea.sh -y        # non-interactive (same as above)
-#   ./setup-flea.sh --remove     # undo the defaults only
-#   ./setup-flea.sh --uninstall  # undo defaults + remove the package
-#   ./setup-flea.sh --status
-#   ./setup-flea.sh -h
 for __a in "$@"; do
   case $__a in -y|--yes|--remove|--uninstall|--status|-h|--help) export GUI_RUN_EXEC=1 ;; esac
 done
@@ -98,11 +78,6 @@ apply_default() {
   fi
 }
 
-# External USB SSDs report RM=0, so Flea's stock rule (`rm === true`) hides
-# Eject on the exact drive the operator wants to remove. lsblk's TRAN column is
-# the marker those partitions inherit from their disk; patch the packaged UI so
-# a mounted USB volume offers Eject. Re-applied on every run because a package
-# upgrade replaces /usr/share/flea/ui.
 fix_usb_eject() {
   local ui=/usr/share/flea/ui
   local dev="$ui/js/Devices.js" qml="$ui/DeviceMounts.qml"
@@ -205,6 +180,4 @@ if $UNINSTALL; then uninstall; exit $?; fi
 if $REMOVE; then remove_defaults; exit $?; fi
 
 install_pkg || exit 1
-# PARKED: USB-SSD Eject patch (see fix_usb_eject above), re-enable by calling it.
-# fix_usb_eject
 apply_default

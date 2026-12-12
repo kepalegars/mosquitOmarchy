@@ -1,26 +1,8 @@
 #!/usr/bin/env bash
-# Mega Caffeine's coffee indicator.
-#
-# omarchy.indicators loads every indicator from its own "indicators/" dir, so a
-# third-party indicator cannot be a plugin of its own. This helper keeps the
-# coffee mug inside that widget: the QML stays in our plugin dir and the
-# widget's inline items list names it by a relative path from the native
-# indicators dir. The native widget stays enabled and untouched; only its
-# StayAwake entry is swapped for the coffee one (same glyph, native tooltips,
-# plus the red / blinking state of coffee and Live Mode).
-#
-# Usage: ensure_mega_caffeine_indicator HOME SOURCE_DIR
-#   SOURCE_DIR contains MegaCaffeine.qml, Confirm.qml and manifest.json.
-# Returns 0 when installed (or shell.json is absent = not Omarchy).
 
 MEGA_CAFFEINE_PLUGIN_ID="mosquito.mega-caffeine"
 NATIVE_INDICATORS_ID="omarchy.indicators"
 
-# The native widget loads "../indicators/<id>.qml". Enough "../" to reach the
-# filesystem root from that dir, then the absolute path: extra "../" clamp at
-# the root, so the id keeps working if Omarchy moves the widget deeper.
-# shortcut: the loader has no extension point; if Omarchy changes that
-# resolution, the icon stops loading until this helper is updated.
 _mega_caffeine_layout() {
   local shell_json="$1" home="$2"
   python3 - "$shell_json" "$home" "$MEGA_CAFFEINE_PLUGIN_ID" "$NATIVE_INDICATORS_ID" <<'PY'
@@ -146,25 +128,18 @@ ensure_mega_caffeine_indicator() {
 
   mkdir -p "$dir"
   cp "$src/MegaCaffeine.qml" "$src/Confirm.qml" "$src/manifest.json" "$dir/"
-  # Leftovers from the old clone and the separate bar widget.
   rm -f "$dir/BarWidget.qml"
   rm -rf "$dir/indicators" "$dir/widgets" "$dir/.mosquito-upstream"
 
   _mega_caffeine_layout "$shell_json" "$home" || return 1
-  # Discovery after the write: the registry rescans the plugin dirs.
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
   echo "  ✓ Mega Caffeine indicator installed (inside omarchy.indicators)"
 }
 
-# Called by the module uninstall: the coffee entry becomes StayAwake again and
-# the overlay plugin goes away. Live mode never installs this; without it live
-# mode simply has no coffee icon.
 remove_mega_caffeine_indicator() {
   local home="$1"
   local shell_json="$home/.config/omarchy/shell.json"
 
-  # No `omarchy plugin remove`: it rewrites the bar layout from a stale
-  # snapshot. Drop the dir and the plugins[] entry, then let the shell rescan.
   rm -rf "$home/.config/omarchy/plugins/$MEGA_CAFFEINE_PLUGIN_ID"
 
   [[ -f $shell_json ]] || return 0

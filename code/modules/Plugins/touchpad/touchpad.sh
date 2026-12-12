@@ -1,66 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# version: 0.0.2 — MEGA BETA (still many adjustments)
-# mosquitOmarchy - Touchpad (per-device config, pad only)
-# =============================================================================
-# Configures ONLY the laptop's touchpad:
-#   • Pointer acceleration: "adaptive" profile (whereas Omarchy's global
-#     setting is "flat", which disables all acceleration).
-#   • Pointer sensitivity: 0.0 (the mouse keeps the separate global
-#     input.lua pointer settings).
-#   • Touch scroll sensitivity: base 0.5 (browser + kinetic momentum).
-#     Native apps get the 1.8 gesture from the scroll_touchpad rule in
-#     input.lua; the old -0.5 value was a negative, inverted hack that also
-#     broke Hyprland's mouse/touchpad classification.
-#   • Kinetic deceleration: 0.96 (longer inertial glide).
-# The EXTERNAL MOUSE is NOT modified: the block is passed as per-device
-# configuration (hl.device <name>) and only affects the detected touchpad.
-#
-# DESIGNED TO COMBINE WITH THE MX-MASTER MODULE: both modules write their OWN
-# marker-delimited require block in hyprland.lua and their own device file
-# (touchpad.lua / mx-master mouse block). Device-specific settings always win
-# over the global input block, so applying one, the other, or both — in ANY
-# order — yields the same result: pad settings for the pad, mouse settings for
-# the mouse. Removing one never touches the other.
-#
-# What this script does:
-#   1. Detects the touchpad (hyprctl devices, read-only).
-#   2. Regenerates ~/.config/hypr/touchpad.lua (hl.device block delimited by
-#      markers, idempotent).
-#   3. Registers require("hypr.touchpad") in hyprland.lua (delimited block,
-#      idempotent, added after require("hypr.autostart")).
-#   4. Reloads Hyprland and checks the config errors.
-#
-# Default values (environment variables to change them):
-#   TOUCHPAD_NAME            device name (detected otherwise: *-touchpad)
-#   TOUCHPAD_ACCEL           accel_profile by default  "adaptive"
-#   TOUCHPAD_SENSITIVITY     sensitivity (pointer)     0.0
-#   TOUCHPAD_SCROLL_FACTOR   base scroll_factor         0.5
-#                            (browser + kinetic momentum; native apps get
-#                            1.8 from the scroll_touchpad rule in input.lua)
-#   KINETIC_SCROLL_ENABLED   kinetic scroll plugin     1 (set to 0 to disable)
-#   KINETIC_DECEL            momentum deceleration     0.96 (closer to 1 = longer glide)
-#   KINETIC_DISABLED_CLASSES comma-separated classes    "ableton live 12 suite.exe,REAPER"
-#                            (kinetic off in DAWs; browsers ARE kinetic)
-#
-# Hyprland NOTE: SCROLL acceleration (scroll_points curve) is only exposed
-# with accel_profile = "custom" and remains ambiguous for a touchpad; this
-# module therefore tunes scroll sensitivity via scroll_factor.
-# The kinetic-scroll plugin is a Hyprland plugin (built via hyprpm) that
-# adds inertial scrolling. Plugin-specific config keys are only valid while
-# the plugin is loaded, so touchpad.lua guards them and its per-app opt-outs
-# with `if hl.plugin.kinetic_scroll`. The global touchpad scroll factor remains
-# valid without the plugin and is aligned with the device's scroll factor.
-#
-# Usage:
-#   ./touchpad.sh            # applies (idempotent), reload + check
-#   ./touchpad.sh --status   # status (detected device, current values)
-#   ./touchpad.sh --remove   # removes touchpad.lua + require, restores
-#   ./touchpad.sh -y         # non-interactive (equivalent to asking nothing)
-#
-# NOTE: if an Omarchy update overwrites hyprland.lua, rerunning this script
-# is enough to restore the module registration.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo_prime: hyprpm writes its state as root
 set -euo pipefail
@@ -80,14 +18,8 @@ BLOCK_END="-- <<< mosquitOmarchy_Touchpad"
 ACCEL="${TOUCHPAD_ACCEL:-adaptive}"
 SENS="${TOUCHPAD_SENSITIVITY:-0.0}"
 SCROLL="${TOUCHPAD_SCROLL_FACTOR:-0.5}"
-# Kinetic scroll (hypr-kinetic-scroll plugin) — optional.
-# shortcut: pinned to upstream PR #23 (Hyprland 0.56 config lifetime fix)
-# until it is merged; switch back to savonovv/hypr-kinetic-scroll then.
 KINETIC_ENABLED="${KINETIC_SCROLL_ENABLED:-1}"
 KINETIC_DECEL="${KINETIC_DECEL:-0.96}"
-# Exact Hyprland classes that keep native (no-momentum) touchpad scrolling.
-# Browsers are deliberately NOT in this list anymore: kinetic momentum now
-# applies everywhere except these apps (Ableton/Wine is the known-bad one).
 KINETIC_DISABLED_CLASSES="${KINETIC_DISABLED_CLASSES:-ableton live 12 suite.exe,REAPER}"
 KINETIC_REPO="${KINETIC_REPO:-https://github.com/oliverlukschander/hypr-kinetic-scroll}"
 KINETIC_REV="${KINETIC_REV:-f533b6cd24447a9b4191bf5c798a267f64026f0b}"
@@ -107,11 +39,6 @@ for a in "$@"; do case "$a" in
   *) echo "Unknown option: $a (supported: -y --status --remove)" >&2; exit 1 ;;
 esac; done
 
-# -----------------------------------------------------------------------------
-# Touchpad detection (read-only)
-# -----------------------------------------------------------------------------
-# Returns the device name (name of the pad, or empty). Does NOT touch the
-# trackpoint nor the external mouse: only names ending in "-touchpad" are kept.
 detect_touchpad(){
   if [[ -n ${TOUCHPAD_NAME:-} ]]; then echo "$TOUCHPAD_NAME"; return 0; fi
   if command -v hyprctl >/dev/null 2>&1; then
@@ -121,9 +48,6 @@ detect_touchpad(){
   fi
 }
 
-# -----------------------------------------------------------------------------
-# require block registered in hyprland.lua
-# -----------------------------------------------------------------------------
 require_block() {
   cat <<BLOCK_EOF
 $BLOCK_START
@@ -132,9 +56,6 @@ $BLOCK_END
 BLOCK_EOF
 }
 
-# -----------------------------------------------------------------------------
-# 1. Generation of touchpad.lua (idempotent)
-# -----------------------------------------------------------------------------
 gen_touchpad_lua() {
   local name="$1"
   mkdir -p "$HYPR_DIR"
@@ -154,9 +75,6 @@ gen_touchpad_lua() {
     echo "    -- Touch scroll sensitivity: $SCROLL (base; native 1.8 via input.lua)"
     echo "    scroll_factor = $SCROLL,"
     echo "})"
-    # Kinetic scroll (hypr-kinetic-scroll). Hyprland 0.56 rejects hyphenated
-    # plugin keys in hl.config; the plugin's Lua namespace accepts the
-    # deceleration, and the per-app opt-outs use its rule functions.
     if [[ $KINETIC_ENABLED -eq 1 && $KINETIC_OK -eq 1 ]]; then
       echo "-- Kinetic (inertial) scrolling via the hypr-kinetic-scroll plugin (hyprpm)."
       echo "-- disable_in_browser = 0: browsers GET momentum too (the old default"
@@ -189,9 +107,6 @@ gen_touchpad_lua() {
   ok "touchpad.lua written ($name)"
 }
 
-# -----------------------------------------------------------------------------
-# 2. require("hypr.touchpad") registration in hyprland.lua
-# -----------------------------------------------------------------------------
 ensure_require() {
   [[ -f $HYPRLAND ]] || { err "$HYPRLAND not found — cannot register the module."; return 1; }
   local tmp_block tmp_out start_line end_line
@@ -211,7 +126,6 @@ ensure_require() {
     mv "$tmp_out" "$HYPRLAND"
     ok "require hypr.touchpad updated in $HYPRLAND"
   else
-    # Backup of the user file on first insertion.
     if [[ ! -f "$HYPRLAND.bak" ]]; then
       cp "$HYPRLAND" "$HYPRLAND.bak"
       info "Initial backup: $HYPRLAND.bak"
@@ -253,9 +167,6 @@ remove_require() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# Plugin: hypr-kinetic-scroll (installed via hyprpm, built locally)
-# -----------------------------------------------------------------------------
 ensure_kinetic_scroll_plugin() {
   if [[ $KINETIC_ENABLED -ne 1 ]]; then
     return 0
@@ -273,19 +184,15 @@ ensure_kinetic_scroll_plugin() {
     return 1
   fi
 
-  # hyprpm writes its state through sudo; prime it once so add/enable do not
-  # fail with "Failed to write plugin state" in a non-interactive TUI.
   if ! mq_sudo_prime; then
     warn "Could not prime root elevation; hyprpm may fail to write its state."
   fi
 
   if ! grep -q 'Plugin hypr-kinetic-scroll' < <(hyprpm list 2>/dev/null); then
     info "Installing hypr-kinetic-scroll via hyprpm (builds locally for your Hyprland ABI)..."
-    # Headers must exist before `hyprpm add`; update installs them.
     if ! hyprpm update; then
       warn "hyprpm update failed; trying the plugin add anyway."
     fi
-    # `hyprpm add` prompts "Are you sure?"; answer yes for the TUI.
     if ! hyprpm add "$KINETIC_REPO" "$KINETIC_REV" <<< y; then
       warn "hypr-kinetic-scroll installation failed — kinetic scroll will not work."
       warn "Retry manually: hyprpm update && echo y | hyprpm add $KINETIC_REPO $KINETIC_REV"
@@ -310,9 +217,6 @@ ensure_kinetic_scroll_plugin() {
   return 0
 }
 
-# -----------------------------------------------------------------------------
-# 3. Hyprland reload + validation
-# -----------------------------------------------------------------------------
 reload_hypr() {
   if command -v hyprctl >/dev/null 2>&1; then
     if hyprctl reload >/dev/null 2>&1; then
@@ -331,9 +235,6 @@ reload_hypr() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# --status
-# -----------------------------------------------------------------------------
 do_status() {
   info "Touchpad configuration status"
   local name
@@ -368,9 +269,6 @@ do_status() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# --remove
-# -----------------------------------------------------------------------------
 do_remove() {
   [[ -f $TOUCHPAD_LUA ]] && { rm -f "$TOUCHPAD_LUA"; ok "touchpad.lua removed"; } \
                         || ok "touchpad.lua already absent."
@@ -378,9 +276,6 @@ do_remove() {
   reload_hypr
 }
 
-# -----------------------------------------------------------------------------
-# MAIN
-# -----------------------------------------------------------------------------
 if [[ $STATUS_ONLY == true ]]; then
   do_status
   exit 0

@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
-# live-mode-watch — thermal watchdog + state reassertion for live mode.
-# Runs in the background while live mode is active.
-# Managed by code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh
-#
-# Reasserts the live session's own state only: performance profile,
-# sleep management (lid block + stay-awake), gaps, and the Live theme.
-# It never starts mega-caffeine and never applies a screen tint — live
-# mode is explicitly tint-free.
 
 set -euo pipefail
 
-# Crash reporting (mosquitOmarchy): a failure stores a dated log and offers a
-# clickable AI diagnosis. Install scripts are deliberately exempt.
 _mq_crash_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/lib/crash.bash"
 [[ -f $_mq_crash_lib ]] && { source "$_mq_crash_lib"; mq_crash_guard "live-mode-watch"; }
 
@@ -22,11 +12,6 @@ CONFIG_FILE="$REAL_HOME/.config/live-mode/settings"
 ACTIVE_FLAG="$STATE_DIR/active"
 ROOT_HELPER="$HOME/.local/bin/live-mode-root"
 
-# Thermal tuning: the limit is configured in the Live Manager (settings),
-# default 85 °C. Recovery rides 7 °C below the limit.
-# Defaults for every sourced setting, BEFORE the file is read: under
-# `set -u`, referencing a key a partial settings file does not define aborts
-# the whole watchdog. live-mode's own load_settings does the same.
 THERMAL_LIMIT_C=85
 CLOSE_APPS=yes
 CLOSE_APPS_LIST=""
@@ -40,8 +25,6 @@ GUARD_AUDIO=yes
 FENCE_PACKAGES=no
 [[ -f $CONFIG_FILE ]] && source "$CONFIG_FILE" || true
 case $THERMAL_LIMIT_C in 95|90|85|80|75) ;; *) THERMAL_LIMIT_C=85 ;; esac
-# On by default: only an explicit "no" turns the audio-cut guard (and its
-# configuration-change detector) off.
 [[ $GUARD_AUDIO == no ]] || GUARD_AUDIO=yes
 THRESHOLD_HIGH=$(( THERMAL_LIMIT_C * 1000 ))        # start throttling (m°C)
 THRESHOLD_RECOVER=$(( THERMAL_LIMIT_C * 1000 - 7000 ))
@@ -82,24 +65,8 @@ thermal_control() {
   fi
 }
 
-# enforce_dnd — the DND guard, on its own FAST loop.
-#
-# It used to be one `if` inside reassert_state, which runs on the 5s thermal
-# cadence and also does profile, audio, USB and theme work. 5s is a long time to
-# keep shouting at you: the bar toggle is instant, and a notification that lands
-# in the gap gets through. The guard is cheap — one file read — so it gets its
-# own sub-second loop and the thermal cadence stops being its clock.
-#
-# The shell writes ~/.local/state/omarchy/notifications/quiet.json, which is
-# what we read. This used to read the LEGACY notifications.json (never written
-# by the current shell), so the guard saw "off" on every pass and toggled DND
-# twice a second — the blinking icon. `setDnd on` is idempotent, so a pass that
-# has nothing to do changes nothing.
 DND_STATE_FILE="$REAL_HOME/.local/state/omarchy/notifications/quiet.json"
 
-# Store.js writes compact JSON ({"dnd":true}, no space), so a literal
-# grep for '"dnd": true' never matched and the guard rebuilt itself on every
-# tick. jq also tolerates any other key the shell adds to the file.
 dnd_file_on() {
   [[ -f $DND_STATE_FILE ]] && jq -e '.dnd == true' "$DND_STATE_FILE" >/dev/null 2>&1
 }
@@ -120,9 +87,6 @@ enforce_dnd() {
   fi
 }
 
-# confirm asks one yes/no question through the overlay and answers by exit
-# status. Same pattern as live-mode's own confirm (this watchdog is a
-# separate process and cannot source it).
 confirm() {
   local message="$1" payload sel="$STATE_DIR/confirm_sel" donef="$STATE_DIR/confirm_done"
   rm -f "$sel" "$donef"
@@ -140,9 +104,6 @@ confirm() {
   [[ "$ans" == "yes" ]]
 }
 
-# Theme reassertion helpers. Same rationale as live-mode's copies: the Live
-# theme lives outside the scanned theme directory, so the link exists only for
-# the duration of the `theme set` call and never shows "Live" in the picker.
 LIVE_THEME_DIR="$STATE_DIR/theme"
 LIVE_THEME_LINK="$REAL_HOME/.config/omarchy/themes/live"
 THEME_KEYS_FLAG="$STATE_DIR/theme_keys_blocked"
@@ -158,9 +119,6 @@ live_theme_apply() {
   return "$rc"
 }
 
-# Unbind only Omarchy's four DEFAULT theme/background combos, and only while
-# they still carry that action. A shortcut the user bound himself keeps
-# working; a config reload during the session is re-blocked on the next pass.
 block_theme_keys() {
   command -v hyprctl >/dev/null 2>&1 || return 0
   command -v jq >/dev/null 2>&1 || return 0
@@ -183,11 +141,6 @@ block_theme_keys() {
 }
 
 reassert_state() {
-  # POWER_PROFILE_PROMPT (Live Manager setting, default yes) gates the
-  # forcing: with it on, a hand-changed profile triggers ONE question per
-  # value — accept and the session takes performance back, refuse and the
-  # watchdog leaves that value alone until it changes again. With it off,
-  # the old silent forcing applies.
   local cur asked
   cur=$(powerprofilesctl get 2>/dev/null || echo "")
   if [[ -n "$cur" && "$cur" != "performance" ]]; then
@@ -203,8 +156,6 @@ reassert_state() {
       powerprofilesctl set performance 2>/dev/null || true
     fi
   fi
-  # Stay-awake forced on (the lid inhibitor may be killed by external
-  # cleanup; relaunch it if it died).
   if ! pgrep -f "[s]ystemd-inhibit --what=handle-lid-switch:sleep" >/dev/null 2>&1; then
     setsid --fork systemd-inhibit --what=handle-lid-switch:sleep \
       --who="Live mode" \
@@ -214,40 +165,23 @@ reassert_state() {
   [[ -f "$REAL_HOME/.local/state/omarchy/indicators/stay-awake" ]] || \
     { mkdir -p "$(dirname "$REAL_HOME/.local/state/omarchy/indicators/stay-awake")"; touch "$REAL_HOME/.local/state/omarchy/indicators/stay-awake"; }
 
-  # Gaps off — and the same "we turned them off" record live-mode keeps, so the
-  # gap restore at deactivation stays correct even if the session was ended by
-  # the watchdog rather than by the user.
   if [[ ! -f "$REAL_HOME/.local/state/omarchy/toggles/hypr/window-no-gaps.lua" ]]; then
     omarchy-hyprland-window-gaps-toggle >/dev/null 2>&1 || true
     [[ $NO_GAPS != no ]] && touch "$STATE_DIR/gaps_were_on"
   fi
 
-  # DND is enforced by enforce_dnd on its own fast loop; no second copy here
-  # (the old copy read the legacy state file and toggled against enforce_dnd).
 
-  # Live theme (re-assert if user switched away). SWITCH_THEME=no is honoured
-  # here too: re-asserting the theme every pass would restart the user's
-  # terminals over and over, which is precisely what that setting turns off.
   if [[ $SWITCH_THEME != no ]]; then
     local theme
     theme=$(cat "$REAL_HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
-    # "live" lowercase: theme set lowercases the name, so comparing to "Live"
-    # was always true and re-applied the theme (and restarted every terminal)
-    # on every 5s pass.
     if [[ "$theme" != "live" ]]; then
       live_theme_apply
     fi
   fi
 
-  # Theme/background default keybinds stay unbound for the whole session, even
-  # after a config reload (monitor plug, manual reload) put them back.
   block_theme_keys
 }
 
-# The same provider resolution live-mode uses: the PATCHBAY_APP setting
-# (default mixbay+qpwgraph) when installed, otherwise whatever is, native
-# first. Duplicated rather than sourced because the watchdog is its own
-# long-running process.
 patchbay_have_mixbay() {
   [[ -x $REAL_HOME/.local/bin/mosquito-mixbay ]] \
     || command -v mosquito-mixbay >/dev/null 2>&1
@@ -312,25 +246,17 @@ patchbay_addr() {
     .[] | select((.class // "") | test($re)) | .address' 2>/dev/null
 }
 
-# patchbay_spec_running <class-regex> — does that provider have a window?
 patchbay_spec_running(){
   hyprctl -j clients 2>/dev/null | jq -e --arg re "^($1)$" \
     'any(.[]; (.class // "") | test($re))' >/dev/null 2>&1
 }
 
-# patchbay_relaunch — start the specs on stdin where the session put them.
-# "scratchpad" means BORN there (exec rule on the workspace), not shown on the
-# current workspace and moved afterwards; "workspace" means the user accepted
-# the current workspace because the scratchpad was occupied.
 patchbay_relaunch(){
   local target bin spec
   target=$(cat "$STATE_DIR/patchbay_target" 2>/dev/null || echo scratchpad)
   while IFS= read -r spec; do
     [[ -n $spec ]] || continue
     bin="${spec%%|*}"
-    # No uwsm-app inside the rule: systemd's child is not the exec's child, so
-    # Hyprland would drop the workspace. Classic `exec [workspace …]` is a Lua
-    # syntax error on Hyprland 0.56.
     if [[ $target == scratchpad ]] && hyprctl dispatch \
          "hl.dsp.exec_cmd(\"[workspace special:scratchpad silent] $bin\")" >/dev/null 2>&1; then
       continue
@@ -340,9 +266,6 @@ patchbay_relaunch(){
   done
 }
 
-# patchbay_place — wait for the relaunched windows, tile them (MixBay carries a
-# float+center rule and would otherwise sit floating over qpwgraph) and park
-# them when the session chose the scratchpad.
 patchbay_place(){
   local target want have new i a
   target=$(cat "$STATE_DIR/patchbay_target" 2>/dev/null || echo scratchpad)
@@ -355,16 +278,11 @@ patchbay_place(){
   done
   [[ -n $new ]] || return 0
   echo "$new" > "$STATE_DIR/patchbay_addr"
-  # The Lua dispatcher form, inlined rather than shared: this watchdog is its
-  # own process and does not source live-mode, so park_in_scratchpad() is not
-  # in scope here.
   while IFS= read -r a; do
     [[ -n $a ]] || continue
     hyprctl dispatch "hl.dsp.window.float({ window = \"address:$a\", action = \"off\" })" \
       >/dev/null 2>&1 \
       || hyprctl dispatch "settiled address:$a" >/dev/null 2>&1 || true
-    # Parking is only the fallback for a Hyprland that refused the exec rule;
-    # on a workspace launch the app stays where it is.
     [[ $target == scratchpad ]] || continue
     hyprctl dispatch "hl.dsp.window.move({ window = \"address:$a\", workspace = \"special:scratchpad\" })" \
       >/dev/null 2>&1 \
@@ -372,9 +290,6 @@ patchbay_place(){
   done <<< "$new"
 }
 
-# Per-provider state: which audio app was on screen at least once this session
-# (a provider that never came up is not "closed by the user"), and which ones
-# the user agreed to close (so it is not relaunched or asked about again).
 PATCHBAY_SEEN="$STATE_DIR/patchbay_seen"
 PATCHBAY_CLOSED="$STATE_DIR/patchbay_closed"
 
@@ -384,10 +299,6 @@ patchbay_mark(){ # <file> <provider>
 }
 patchbay_in(){ grep -qxF -- "$2" "$1" 2>/dev/null; }
 
-# ask_close <provider> — "yes" = it stays closed for the session. The overlay's
-# yes/no is the only veto a window close can have: Hyprland closes the window
-# before any script hears about it, so the question arrives with the close and
-# "no" puts the window back.
 ask_close(){
   local message="Close $1 for this Live session?" payload
   local sel="$STATE_DIR/confirm_sel" donef="$STATE_DIR/confirm_done" ans i
@@ -404,11 +315,6 @@ ask_close(){
   [[ "$ans" == "yes" ]]
 }
 
-# patchbay_watch [quiet] — reconcile what is on screen with what the session
-# launched. Every provider that disappears gets its own question (the previous
-# version waited until NONE were left, which is not what closing one means).
-# "quiet" only records: the event loop below owns the questions, so the 5 s
-# thermal pass can never race a second overlay.
 patchbay_watch() {
   local quiet="${1:-}"
   [[ -f "$REAL_HOME/.config/live-mode/settings" ]] && source "$REAL_HOME/.config/live-mode/settings" || true
@@ -444,8 +350,6 @@ patchbay_watch() {
   done
 }
 
-# Hyprland event socket: how the close is heard the moment it happens instead
-# of up to 5 s later.
 hypr_event_socket(){
   local base="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr" sig="${HYPRLAND_INSTANCE_SIGNATURE:-}" f
   if [[ -n $sig && -S "$base/$sig/.socket2.sock" ]]; then
@@ -458,29 +362,17 @@ hypr_event_socket(){
   return 1
 }
 
-# patchbay_event_loop — one question per window close, at the moment it is
-# closed. Started only when socat and the socket are there; the 5 s pass still
-# records without asking, so nothing is lost if an event is missed.
 patchbay_event_loop(){
   local sock line
   sock=$(hypr_event_socket) || return 0
   command -v socat >/dev/null 2>&1 || return 0
   socat -U - "UNIX-CONNECT:$sock" 2>/dev/null | while IFS= read -r line; do
     [[ $line == closewindow\>\>* ]] || continue
-    # Let Hyprland finish the close before reading the client list.
     sleep 0.15
     patchbay_watch
   done
 }
 
-# ---------------------------------------------------------------------------
-# Audio-configuration detector (P5, optional)
-# ---------------------------------------------------------------------------
-# The guard prevents what goes through mq_sudo and the known scripts. A hand
-# edit, an external tool or a distro hook cannot be blocked without a kernel
-# module; this detector reports it instead. The baseline is taken on the first
-# 5 s pass of the session, so live mode's own activation writes are already in
-# it. It never changes the configuration.
 audio_guard_fingerprint() {
   local conf="${XDG_CONFIG_HOME:-$REAL_HOME/.config}" d f
   {
@@ -529,12 +421,7 @@ audio_guard_check() {
   audio_guard_alert
 }
 
-# ---------------------------------------------------------------------------
-# Main loop
-# ---------------------------------------------------------------------------
 
-# The DND guard runs on its own loop so the thermal cadence (5s) is not the
-# clock it answers to. Sub-second, cheap, and it exits with the session.
 (
   while is_active; do
     enforce_dnd
@@ -542,9 +429,6 @@ audio_guard_check() {
   done
 ) &
 
-# Window closes are heard on the compositor's event socket (a question at the
-# moment of the close) when socat and the socket exist; the 5 s pass then only
-# records, so two confirmation overlays can never race each other.
 PATCHBAY_EVENTS=0
 if hypr_event_socket >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
   PATCHBAY_EVENTS=1
@@ -563,6 +447,5 @@ while is_active; do
   sleep "$INTERVAL"
 done
 
-# The guards are children of this process; do not outlive the session.
 pkill -P $$ -f "sleep 0.4" 2>/dev/null || true
 pkill -P $$ -f "socat -U - UNIX-CONNECT" 2>/dev/null || true

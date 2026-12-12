@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Luciole module: dispatcher wiring, settings seed, Omarchy theme sync and a
-# install/remove round-trip in a throwaway HOME (no package install, no session
-# bus so the portal/keybind reloads cannot touch the live desktop).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -67,7 +64,6 @@ assert c["on_surface_variant"] == "#6c7086" and len(c) == 28
 assert tomllib.loads((home / ".config/luciole/config.toml").read_text())["color_scheme"] == "auto"
 PY
 
-# A theme switch regenerates the palette via the installed hook.
 sed -i 's/#89b4fa/#ff0000/g' "$TMP/home/.local/state/omarchy/current/theme/colors.toml"
 HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" XDG_DATA_HOME="$TMP/home/.local/share" \
   GUI_RUN_EXEC=1 "$TMP/home/.config/omarchy/hooks/theme-set.d/luciole-module.sh"

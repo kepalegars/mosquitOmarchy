@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-// TestFolderIconNeedsNoNerdFont is the guard behind dropping U+F07B: the folder
-// glyph used to be nf-fa-folder, so on any terminal without a Nerd Font it
-// rendered as a tofu box and the one row type the glyph exists to disambiguate
-// became unreadable. Geometric Shapes is the same block the fold arrows, the
-// cursor and the ○/● marks already come from, so it can never be the odd one
-// out.
 func TestFolderIconNeedsNoNerdFont(t *testing.T) {
 	for _, g := range []string{FolderClosed, FolderOpen} {
 		if g == "" {
@@ -28,9 +22,6 @@ func TestFolderIconNeedsNoNerdFont(t *testing.T) {
 	}
 }
 
-// TestFolderIconIgnoresFoldAndCursor checks the glyph follows NEITHER the
-// row's fold state NOR the cursor: collapsed, expanded, idle and cursor-on
-// all draw the same empty square. Only Filled fills it in (see below).
 func TestFolderIconIgnoresFoldAndCursor(t *testing.T) {
 	mk := func(fold string) PickerItem {
 		return PickerItem{Display: "Apps", Value: "cat:apps", Folder: true, Fold: fold}
@@ -47,16 +38,12 @@ func TestFolderIconIgnoresFoldAndCursor(t *testing.T) {
 			}
 		}
 	}
-	// A leaf keeps its checkbox: the folder glyph must not leak onto items.
 	leaf := d.leadCell(PickerItem{Display: "reaper", Value: "item:r", Badge: "○"}, false)
 	if strings.Contains(leaf, FolderClosed) || strings.Contains(leaf, FolderOpen) {
 		t.Errorf("a non-folder row must keep its badge, got %q", leaf)
 	}
 }
 
-// TestFolderIconFillsWhenTicked pins the contract: a folder's square fills
-// in if and only if the host marked it Filled (entirely ticked). Cursor,
-// fold state, palette — none of those fill anything on their own.
 func TestFolderIconFillsWhenTicked(t *testing.T) {
 	d := newPickerDelegate(2, 2, 0, true)
 	pi := PickerItem{Display: "Apps", Value: "cat:apps", Folder: true, Fold: FoldExpanded}

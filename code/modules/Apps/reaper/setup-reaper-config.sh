@@ -1,27 +1,4 @@
 #!/usr/bin/env bash
-# Installs the Reapertips theme pack into REAPER, then applies the user's own
-# custom REAPER configuration (if one is present). --revert undoes the visual
-# part: the REAPER config is restored from the backup taken at install time and
-# the generated theme assets are removed. Scripts, plugins, JSFX, ReaPacks and
-# SWS files are never touched by a revert.
-#
-# What an install does, all taken from the newest Reapertips archive in ./configs:
-#   • LSP plugins (EQ, dynamics, limiter) from the Arch repos, when missing;
-#   • ReaPack + SWS, downloaded from GitHub Releases or copied from ~/Downloads;
-#   • the Omarchy-generated theme: the Reapertips dark or light base recoloured
-#     to Omarchy's accent and set in its system font (generated once, never
-#     rewritten at launch);
-#   • the Linux libSwell window colours, same accent;
-#   • the purple toolbar icons (100%, 150%, 200%);
-#   • the REAPER 7 splash screen.
-# Then, if ./configs/custom/ exists, its tree is copied over the REAPER resource
-# path. Every file it overwrites is copied first into ./backups/<date>-install/.
-# The manifest in .mosquitomarchy/ records only what a revert owns: reaper.ini,
-# the generated theme, the splash, libSwell colours and the toolbar icons.
-#
-# Usage: setup-reaper-config.sh [--fonts=system|reapertips|<font family>] [--revert]
-# The TUI's two choices are Fira Sans ("reapertips") and Roboto ("system").
-# Any other value is used verbatim as the font family name.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo
 set -euo pipefail
@@ -43,9 +20,6 @@ for a in "$@"; do
     --revert) MODE=revert ;;
   esac
 done
-# The other TUI button used to mean "the system font", but that font is
-# monospace here and REAPER's fixed-width labels do not fit it. It now always
-# means Roboto, on every machine, regardless of any local configuration.
 case "$FONTS" in
   system|roboto|Roboto) FONT_NAME=Roboto ;;
   reapertips)           FONT_NAME='Fira Sans' ;;
@@ -53,8 +27,6 @@ case "$FONTS" in
   *)                    FONT_NAME="$FONTS" ;;
 esac
 
-# REAPER holds these files open. Replacing the ini/theme under a running app
-# crashes it; fail early even when this script is called directly.
 if [[ $RES == "$HOME/.config/REAPER" ]] && command -v pgrep >/dev/null 2>&1 && pgrep -x reaper >/dev/null 2>&1; then
   echo "REAPER is running — close it before applying/restoring the config." >&2
   exit 1
@@ -82,10 +54,6 @@ track_rel() { # track_rel B|A <path relative to RES>
   printf '%s%s\n' "$1" "$2" >>"$MANIFEST"
 }
 
-# track_file records a destination BEFORE it is written: B (backed up, restore
-# it) when it already exists, A (added by us, delete it) when it does not.
-# One record per path, ever: a re-install must not turn an original into a
-# "backup" of our own output, nor forget that a path was ours.
 track_file() {
   local dst="$1" rel
   rel="${dst#"$RES"/}"
@@ -101,8 +69,6 @@ track_file() {
 }
 
 set_ini() { # set_ini <key> <value>  (inside [reaper], one copy only)
-  # reaper.ini is section-scoped. Appending a key at EOF made REAPER ignore it:
-  # it kept its own empty splashimage= in [reaper] and showed the stock splash.
   local ini="$RES/reaper.ini" key="$1" val="$2"
   [[ -f $ini ]] || return 0
   awk -v k="$key" -v v="$key=$val" '
@@ -129,8 +95,6 @@ revert() {
     exit 1
   fi
 
-  # Keep the config REAPER has right now before replacing it: restoring the
-  # install-time file must never be a one-way door.
   local restore_bk="$BACKUP_ROOT/$(date +%Y-%m-%d_%H-%M-%S)-before-restore"
   mkdir -p "$restore_bk"
   if [[ -f $RES/reaper.ini ]]; then
@@ -145,8 +109,6 @@ revert() {
     rel="${line:1}"
     case "$line" in
       A*) # created by the install: nothing to put back, just remove it
-        # reaper.ini is never deleted: REAPER keeps writing the user's settings
-        # into it after the install. The stale keys are cleaned below instead.
         if [[ $rel == reaper.ini ]]; then
           continue
         fi
@@ -170,9 +132,6 @@ revert() {
     esac
   done <"$MANIFEST"
 
-  # The restored config may name a theme or splash that this revert removed;
-  # leaving the pointer behind is what makes REAPER keep the old look. Only our
-  # own paths are dropped: a theme the user keeps elsewhere is their business.
   local cur
   cur="$(sed -n 's/^lastthemefn5=//p' "$RES/reaper.ini" 2>/dev/null | tail -1)"
   if [[ $cur == *"/ColorThemes/Reapertips Theme – "* && ! -f $cur ]]; then
@@ -183,8 +142,6 @@ revert() {
     del_ini splashimage
   fi
 
-  # Fonts the install copied into the user's font dir go too (only the ones it
-  # actually created; a pre-existing copy was never recorded).
   if [[ -f $STATE/fonts-added ]]; then
     local f
     while IFS= read -r f; do
@@ -193,8 +150,6 @@ revert() {
     command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null || true
   fi
 
-  # The theme generator must find no base, or the next launch would recreate
-  # the theme we just removed. The backups stay for the user.
   rm -f -- "$STATE"/reapertips-base*.ReaperThemeZip "$STATE/libSwell-base.colortheme" \
     "$STATE/font-mode" "$MANIFEST" "$STATE/fonts-added"
 
@@ -209,8 +164,6 @@ fi
 
 shopt -s nullglob
 archives=("$CONFIGS"/[Rr]eapertips*Theme*.zip)
-# The archive is not shipped: pick the newest one straight out of ~/Downloads
-# and file it here. No bootstrap step, no prompt.
 if (( ${#archives[@]} == 0 )); then
   downloaded=("$HOME"/Downloads/[Rr]eapertips*Theme*.zip)
   if (( ${#downloaded[@]} )); then
@@ -241,8 +194,6 @@ THEME_LIGHT="$(find "$TMP" -type f -path '*/02_Theme/Theme Variations/*– Light
 FONTDIR="$(find "$TMP" -type d -path '*/01_Install these fonts' -print -quit)"
 TOOLBAR="$(find "$TMP" -type d -path '*/04_Toolbar Icons/other colors/purple' -print -quit)"
 COLORTHEME="$(find "$TMP" -type f -path '*/03_Extras/Linux Colortheme/libSwell-user.colortheme' -print -quit)"
-# The small Mac splash from 03_Extras is the one used (the full-size one
-# dominates a 1080p window). Fall back to the full version if it is absent.
 SPLASH="$(find "$TMP" -type f -path '*/03_Extras/REAPER 7 Splash Screens/Mac/Reapertips_Splash-01_small.png' -print -quit)"
 [[ -n $SPLASH ]] || SPLASH="$(find "$TMP" -type f -name Reapertips_Splash-01_small.png -print -quit)"
 [[ -n $SPLASH ]] || SPLASH="$(find "$TMP" -type f -path '*/03_Extras/REAPER 7 Splash Screens/Mac/Reapertips_Splash-01.png' -print -quit)"
@@ -250,12 +201,9 @@ SPLASH="$(find "$TMP" -type f -path '*/03_Extras/REAPER 7 Splash Screens/Mac/Rea
 
 mkdir -p "$STATE" "$RES/ColorThemes" "$RES/Data/toolbar_icons/150" "$RES/Data/toolbar_icons/200" "$HOME/.local/bin" "$BACKUP_ROOT"
 
-# The config is the file that decides which theme REAPER loads; it is backed up
-# whole, before the custom config or any theme setting can change it.
 track_file "$RES/reaper.ini"
 
 echo "== 1/7 LSP plugins =="
-# Non-fatal: the theme is the point of this action, and pacman can be offline.
 if mq_sudo pacman -S --needed --noconfirm \
     lsp-plugins lsp-plugins-clap lsp-plugins-vst3 lsp-plugins-vst lsp-plugins-lv2; then
   echo "LSP plugins ready (VST2/VST3/CLAP/LV2)."
@@ -264,8 +212,6 @@ else
 fi
 
 echo "== 2/7 ReaPack + SWS ="
-# Both come from GitHub Releases; a compatible file in ~/Downloads wins
-# so the user can pick a version. Non-fatal, like the LSP step.
 bash "$HERE/reaper-addons.bash" install "$RES/UserPlugins" || true
 
 echo "== 3/7 Fonts ($FONT_NAME) =="
@@ -281,8 +227,6 @@ if [[ -d $FONTDIR ]]; then
   echo "Installed the bundled fonts (Fira Sans, Roboto)."
 fi
 
-# The theme archive only ships Roboto Bold. Without a Regular, every REAPER
-# label would render in bold, so fetch it when Roboto is the chosen family.
 if [[ $FONT_NAME == Roboto ]] \
    && ! fc-match 'Roboto:style=Regular' -f '%{family}\n' 2>/dev/null | grep -qx Roboto; then
   mkdir -p "$HOME/.local/share/fonts"
@@ -297,21 +241,16 @@ echo "automatically — no bootstrap needed. It is not shipped with the repo."
 CUSTOM="$CONFIGS/custom"
 if [[ -d $CUSTOM ]]; then
   applied=0
-  # backup_file only: scripts, plugins, JSFX, ReaPacks and SWS files copied here
-  # stay on revert. The backup is for manual recovery, not for undo.
   while IFS= read -r -d '' src; do
     rel="${src#"$CUSTOM"/}"
     dst="$RES/$rel"
     backup_file "$dst"
     mkdir -p "$(dirname "$dst")"
     cp -a -- "$src" "$dst"
-    # Paths travel home-relative (~/...) so the shipped config names no user;
-    # REAPER itself does not expand ~, so write the real home back here.
     case "$dst" in
       *.ini|*.json) sed -i "s|~/|$HOME/|g" "$dst" ;;
     esac
     applied=$((applied + 1))
-  # .gitkeep/README.md are repo bookkeeping, not REAPER config: never copy them.
   done < <(find "$CUSTOM" \( -type f -o -type l \) ! -name .gitkeep ! -name README.md -print0)
   echo "Applied $applied file(s) from configs/custom/."
 else
@@ -331,7 +270,6 @@ if [[ -f $COLORTHEME ]]; then
 fi
 track_file "$TARGET"
 track_file "$RES/libSwell-user.colortheme"
-# One-shot generation: the theme and its pointer are then left alone.
 bash "$HERE/reaper-theme-apply"
 echo "Theme: $TARGET (applied once)"
 
@@ -369,8 +307,6 @@ if [[ -f $SPLASH ]]; then
   set_ini splashimage "$RES/splash.png"
 fi
 
-# The shipped reaper.ini records/peaks into this tree; create it only now,
-# after every config step above succeeded.
 mkdir -p "$HOME/Music/Reaper/Temp/Recordings" "$HOME/Music/Reaper/Temp/ReaPeaks"
 
 echo "Backup: $BK"

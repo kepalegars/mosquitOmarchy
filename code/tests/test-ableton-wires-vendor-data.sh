@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Live runs Windows plugins in the Wires prefix, so that prefix must hold the
-# vendor support data and registry keys the plugins load by absolute path.
-# A missing HeartCore or iZotope CorePath is the "plugin files cannot be found"
-# failure, not a broken plugin install.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 S="$ROOT/code/modules/Apps/ableton/wires/setup-ableton-wires.sh"

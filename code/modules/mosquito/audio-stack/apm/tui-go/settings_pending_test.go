@@ -6,13 +6,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestCycleLoadedSettingReturnsModel guards the deferred-apply settings path
-// (Left/Right preview -> dwell/blur/leave apply) against the crash that made
-// the whole TUI disappear: cycleLoadedSetting has a pointer receiver but used
-// to return `m` (*model) from a method typed to return tea.Model, while
-// model.Update asserts next.(model) on every message. A single horizontal
-// arrow on any Settings / Windows VST row therefore panicked with
-// "interface conversion: tea.Model is *main.model, not main.model".
 func TestCycleLoadedSettingReturnsModel(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -30,10 +23,6 @@ func TestCycleLoadedSettingReturnsModel(t *testing.T) {
 	}
 }
 
-// TestCycleLoadedSettingNonValueRow guards the default branch of
-// cycleLoadedSetting: Left/Right on a row that has no cycleable value (Back,
-// Rescan, …) used to return the *model receiver and panic
-// model.Update's next.(model) assertion, exactly like the handler row did.
 func TestCycleLoadedSettingNonValueRow(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -51,9 +40,6 @@ func TestCycleLoadedSettingNonValueRow(t *testing.T) {
 	}
 }
 
-// TestSettingsDwellAppliesWithoutPanic drives the dwell timer the arrow armed
-// for both a Settings row (file picker -> Superfile confirm) and a VST Hide
-// row (pure toggle), so both deferred-apply screens are exercised.
 func TestSettingsDwellAppliesWithoutPanic(t *testing.T) {
 	t.Run("settings file picker", func(t *testing.T) {
 		m := initialModel()
@@ -83,10 +69,6 @@ func TestSettingsDwellAppliesWithoutPanic(t *testing.T) {
 		m.push(scrVstMenu)
 		_ = m.enterCmd()
 
-		// Select the Hide VST2 row BY VALUE, not by index: a hard-coded index
-		// silently tests whichever row happens to sit at that position, so
-		// adding a row above it (the launch-an-executable entry) made this
-		// assert against "Manage prefixes" and fail with an empty pending key.
 		m.picker = m.picker.SelectValue("toggle_hide_vst2")
 		next, _ := m.Update(tuikit.PickerSortMsg{Dir: 1})
 		mm, ok := next.(model)

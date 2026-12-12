@@ -41,15 +41,10 @@ HOST = os.environ.get("VM_CLIPBOARD_HOST", "10.0.2.2")
 PORT = int(os.environ.get("VM_CLIPBOARD_PORT", "7789"))
 BASE = "http://%s:%d" % (HOST, PORT)
 POLL_SECONDS = float(os.environ.get("VM_CLIPBOARD_POLL", "0.3"))
-# Local clipboard sampling interval. Polling rather than `wl-paste --watch`:
-# --watch takes a COMMAND and runs it on each change, so it costs a subprocess
-# per copy anyway, and its state would live in a process that cannot see the
-# revision counter below.
 LOCAL_POLL_SECONDS = 0.25
 MAX_BYTES = 8 * 1024 * 1024
 
 log_lock = threading.Lock()
-# The last wl-copy process, kept only so it can be reaped. Never waited on.
 _last_copy = None
 
 
@@ -93,12 +88,6 @@ def write_clipboard(text):
         return False
     global _last_copy
     try:
-        # Deliberately not communicate(): it waits for EOF on the pipes AND for
-        # the process to exit, and wl-copy's daemon child keeps running for as
-        # long as the content is current — so waiting hangs forever. Write, close
-        # stdin, and let it own the selection. The previous instance is polled,
-        # never waited on, so it is reaped without blocking; only one daemon
-        # survives at a time anyway, since taking the selection retires the last.
         if _last_copy is not None:
             _last_copy.poll()
         _last_copy = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE)
@@ -197,8 +186,6 @@ def main():
         log("is the VM running with the clipboard bridge started?")
         return 1
     log("bridged to %s" % BASE)
-    # Mark the guest as provisioned so the host can stop telling the user to
-    # read the README on every VM start.
     try:
         urllib.request.urlopen(
             urllib.request.Request(BASE + "/ready", data=b"1", method="PUT"),

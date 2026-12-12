@@ -49,14 +49,10 @@ function batteryFraction(device) {
   return device && device.isPresent ? Math.max(0, Math.min(1, device.percentage)) : 0
 }
 
-// Mosquito: a critically low battery colors the bar icon red.
 function isLowBattery(fraction) {
   return fraction >= 0 && fraction < 0.10
 }
 
-// rateFresh is false while the charge rate still dates from before external
-// power arrived. A battery that reports its rate every half minute reads
-// "charging at 0 W" until then, which is not a threshold holding it.
 function chargeThresholdActive(device, onBattery, states, rateFresh, limitState) {
   var d = device || {}
   var s = states || {}
@@ -100,9 +96,6 @@ function modeLabel(device, onBattery, states, tr, rateFresh, limitState) {
   return t("power.charging", "Charging")
 }
 
-// omarchy-battery-status --shell answers in plain digits with the unit
-// attached ("13.1W", "75-80%"); the panel writes each number in the
-// language's digits and decimal separator, keeping its decimals and unit.
 function localizeReading(raw, fmt) {
   var f = typeof fmt === "function" ? fmt : function(v, d) { return d === undefined ? String(v) : Number(v).toFixed(d) }
   return String(raw === undefined || raw === null ? "" : raw).replace(/\d+(?:\.\d+)?/g, function(number) {
@@ -185,10 +178,6 @@ function moveFocus(focusRow, profileIndex, dx, dy, hasLimit, hasTopUp, profileCo
   return { focusRow: rows[rowIdx], profileIndex: pIdx }
 }
 
-// The last 24 hours, oldest first, from the battery service's hourly
-// tallies. An hour with no level of its own (asleep or off) sits on the line
-// between its neighbours, marked unmeasured; `change` is the level against
-// the hour before, and `used` adds up the drops the service counted.
 function usageChart(hours, nowSeconds) {
   var tallies = hours || {}
   var current = nowSeconds - nowSeconds % 3600

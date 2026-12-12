@@ -12,9 +12,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// flatSetup builds the smallest Setup state that exercises the one-page tree:
-// two categories, one collapsed, so the tests can assert both the flat
-// listing and the fold.
 func flatSetup() model {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSetup}
@@ -37,10 +34,6 @@ func flatSetup() model {
 	return m
 }
 
-// pressKey feeds a key to the picker and resolves the ONE command it returns,
-// so tests exercise the same Enter → PickerResultMsg path the terminal does.
-// A single resolution matters: looping would let the post-push confirm/blink
-// messages overwrite the very fields under test.
 func pressKey(m model, k tea.KeyMsg) model {
 	var cmd tea.Cmd
 	m.setupPicker, cmd = m.setupPicker.Update(k)
@@ -51,9 +44,6 @@ func pressKey(m model, k tea.KeyMsg) model {
 	return m
 }
 
-// TestSetupIsOnePage checks the shape of the reworked Setup: every category
-// AND its modules live in the same list, children are indented under their
-// parent, and the old "Install selection" row is gone for good.
 func TestSetupIsOnePage(t *testing.T) {
 	m := flatSetup()
 	view := m.setupPicker.View()
@@ -63,12 +53,9 @@ func TestSetupIsOnePage(t *testing.T) {
 			t.Fatalf("flat Setup is missing %q:\n%s", want, view)
 		}
 	}
-	// Children are drawn under their category with the tree connectors, not
-	// as a second level reachable by Enter.
 	if !strings.Contains(view, "├─") || !strings.Contains(view, "└─") {
 		t.Fatalf("expected tree connectors on the flat page:\n%s", view)
 	}
-	// No second-level entry point left.
 	for _, it := range m.setupPicker.items {
 		if it.Value == "install-selection" || it.Value == "uninstall-selection" {
 			t.Fatalf("obsolete selection row %q is back", it.Value)
@@ -76,11 +63,6 @@ func TestSetupIsOnePage(t *testing.T) {
 	}
 }
 
-// TestSetupLeafValueRoundTrip guards the value format the whole tree depends on:
-// a leaf row must carry "item:<folder>:<key>" so the host can look the module
-// up in setupByValue and split it back. It regressed once already when the
-// host pre-prefixed the id that BuildFolderTree prefixes itself, producing
-// "item:item:apps:reaper" that matched nothing.
 func TestSetupLeafValueRoundTrip(t *testing.T) {
 	m := flatSetup()
 	var leaf string
@@ -104,9 +86,6 @@ func TestSetupLeafValueRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSetupEnterOnCategoryNeedsSelection pins the folder rule: Enter on a
-// category applies the Tab-checked rows, never the whole folder and never the
-// cursor row. Folding still belongs to the arrows alone.
 func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 	m := flatSetup()
 	idx := -1
@@ -131,7 +110,6 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 		t.Fatalf("folder Enter auto-selected rows: %v", m.selected)
 	}
 
-	// The arrows still fold, both ways.
 	mm, _ := m.update(tuikit.PickerSortMsg{Dir: -1})
 	if mm.folderOpen["apps"] {
 		t.Fatal("← should fold the category")
@@ -139,7 +117,6 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 	if mm.setupPicker.SelectedValue() != folderValue("apps") {
 		t.Fatalf("cursor jumped on fold: %q", mm.setupPicker.SelectedValue())
 	}
-	// While collapsed, the children really are gone from the list.
 	for _, it := range mm.setupPicker.items {
 		if it.Value == setupValue("apps", "reaper") {
 			t.Fatal("← left the children listed under a collapsed category")
@@ -160,8 +137,6 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 	}
 }
 
-// TestSetupEnterOnModuleInstallsOne checks Enter on a module row applies the
-// module only after it has been explicitly Tab-checked.
 func TestSetupEnterOnModuleInstallsOne(t *testing.T) {
 	m := flatSetup()
 	idx := -1
@@ -188,8 +163,6 @@ func TestSetupEnterOnModuleInstallsOne(t *testing.T) {
 	}
 }
 
-// TestSetupEnterOnModuleUninstalls is the uninstall-mode mirror of the test
-// above: the same one page also removes an explicitly selected module.
 func TestSetupEnterOnModuleUninstalls(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -207,9 +180,6 @@ func TestSetupEnterOnModuleUninstalls(t *testing.T) {
 	m.selected[setupValue("mosquito", "live-mode")] = true
 	m = pressKey(m, tea.KeyMsg{Type: tea.KeyEnter})
 
-	// Enter on a MODULE asks to remove that module. The preinstalls list is NOT
-	// in the way: it opens only when its own row is ticked, so an uninstall of
-	// one module is one confirmation and not two screens.
 	if m.top() != scrConfirm {
 		t.Fatalf("Enter on a module should confirm, top=%d", m.top())
 	}
@@ -221,8 +191,6 @@ func TestSetupEnterOnModuleUninstalls(t *testing.T) {
 	}
 }
 
-// TestSetupCountSuffixIsPerCategory checks the "n/m" counter: it belongs to the
-// category and only counts that category's ticked modules.
 func TestSetupCountSuffixIsPerCategory(t *testing.T) {
 	m := flatSetup()
 	m.selected[setupValue("apps", "reaper")] = true
@@ -245,10 +213,6 @@ func TestSetupCountSuffixIsPerCategory(t *testing.T) {
 	}
 }
 
-// TestStatusArrivesFullyExpanded is the regression for "Status opens with every
-// folder closed, then opening one flips the lot": the rows were built straight
-// from statusTree() when the backend answered, bypassing the rebuild that seeds
-// statusOpen, so nothing was expanded and the first fold touched every key.
 func TestStatusArrivesFullyExpanded(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrStatus}
@@ -259,8 +223,6 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 		{Id: "extracto", Category: "apps", State: "missing"},
 		{Id: "bat", Category: "tuis", State: "ok"},
 	}
-	// nil is the shape a fresh model can reach, and the reason the function
-	// needs a pointer receiver at all.
 	m.statusOpen = nil
 	m.statusPicker = m.rebuildStatus()
 
@@ -275,8 +237,6 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 	if len(folded) != 0 {
 		t.Fatalf("Status must open fully expanded, these came in folded: %v", folded)
 	}
-	// The map is now shared with the caller, so folding one category is the
-	// only thing the next rebuild may change.
 	m.statusOpen["apps"] = false
 	m.statusPicker = m.rebuildStatus()
 	for _, it := range m.statusPicker.items {
@@ -289,11 +249,6 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 	}
 }
 
-// TestSetupBlinkKeepsTheCursor is the regression for "moving the cursor in
-// Setup feels slow and broken". rebuildSetup used to hand back a brand-new
-// picker, so the cursor fell back to row 0 — and rebuildSetup runs on the
-// accent blink, twice a second, so holding "down" fought it and the cursor
-// crawled upward instead of down.
 func TestSetupBlinkKeepsTheCursor(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.rebuildSetup()
@@ -303,7 +258,6 @@ func TestSetupBlinkKeepsTheCursor(t *testing.T) {
 		t.Fatalf("could not park the cursor on the last row: %d != %d", got, last)
 	}
 
-	// Two blink ticks, exactly what the timer delivers.
 	for i := 0; i < 2; i++ {
 		m, _ = m.update(blinkMsg{})
 		if got := m.setupPicker.Index(); got != last {
@@ -312,15 +266,10 @@ func TestSetupBlinkKeepsTheCursor(t *testing.T) {
 	}
 }
 
-// TestSetupBlinkSkipsWorkWhenTheAccentRowIsOffscreen covers the other half: the
-// blink only changes the "mosquito" category's accent, so when that row is not
-// in the viewport there is nothing to repaint. It must not rebuild regardless —
-// the rebuild is what costs, not the flag.
 func TestSetupBlinkSkipsWorkWhenTheAccentRowIsOffscreen(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = nil
 	m.setupItems = nil
-	// A long list of flat leaves with no "mosquito" category in it at all.
 	m.setupFolders = []FolderRec{{Folder: "apps", Label: "Apps"}}
 	for i := 0; i < 40; i++ {
 		m.setupItems = append(m.setupItems, SetupItemRec{
@@ -343,17 +292,12 @@ func TestSetupBlinkSkipsWorkWhenTheAccentRowIsOffscreen(t *testing.T) {
 	}
 }
 
-// TestSetupLeftArrowFoldsFromInsideTheCategory is the "← closes the folder I am
-// in" rule. It used to look only at the selected row's own value, so a leaf
-// row resolved to "not a folder" and the arrows did nothing until the cursor
-// had been walked back up to the title.
 func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	m := flatSetup()
 	m.folderOpen["apps"] = true
 	m.folderOpen["mosquito"] = true
 	m.setupPicker = m.rebuildSetup()
 
-	// Park the cursor on a MODULE inside "apps".
 	leaf := setupValue("apps", "reaper")
 	idx := -1
 	for i, it := range m.setupPicker.items {
@@ -366,7 +310,6 @@ func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	}
 	m.setupPicker = m.setupPicker.SelectIndex(idx)
 
-	// First ← from a module only walks the cursor up to its category.
 	m2, _ := m.update(tuikit.PickerSortMsg{Dir: -1})
 	if !m2.folderOpen["apps"] {
 		t.Fatal("← from a module closed its category instead of focusing it")
@@ -374,11 +317,9 @@ func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	if got := m2.setupPicker.SelectedValue(); got != folderValue("apps") {
 		t.Fatalf("cursor is on %q after ←, want the category name (%q)", got, folderValue("apps"))
 	}
-	// The other category is untouched.
 	if !m2.folderOpen["mosquito"] {
 		t.Fatal("← folded an unrelated category")
 	}
-	// A second ←, now on the category, closes only that one.
 	m3, _ := m2.update(tuikit.PickerSortMsg{Dir: -1})
 	if m3.folderOpen["apps"] {
 		t.Fatal("← from the category title did not close it")
@@ -392,7 +333,6 @@ func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	}
 }
 
-// The same rule on the Status tree, which uses its own row prefixes.
 func TestStatusLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrStatus}
@@ -432,8 +372,6 @@ func TestStatusLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	}
 }
 
-// rowPads is the left margin of every non-blank rendered line: where each row
-// actually starts on screen.
 func rowPads(view string) []int {
 	var out []int
 	for _, l := range strings.Split(view, "\n") {
@@ -446,9 +384,6 @@ func rowPads(view string) []int {
 	return out
 }
 
-// isSubsequence reports whether want appears in got in order. Folding only ever
-// ADDS rows, so the rows that were already there must keep their exact
-// position — same values, same order.
 func isSubsequence(want, got []int) bool {
 	i := 0
 	for _, g := range got {
@@ -459,11 +394,6 @@ func isSubsequence(want, got []int) bool {
 	return i == len(want)
 }
 
-// The picker CENTERS its row block, so the block's width IS the left margin. It
-// used to measure only the rows currently on screen, so opening a folder with
-// long children ("lame language models", "Omarchy preinstalls") made the block
-// grow and re-centered the whole page: every other line slid sideways. Folding
-// must only add rows, never move one.
 func TestSetupFoldingDoesNotReflowThePage(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "lame", Label: "lame language models"})
@@ -487,8 +417,6 @@ func TestSetupFoldingDoesNotReflowThePage(t *testing.T) {
 	}
 }
 
-// Same rule on the Uninstall tree, where "preinstalls" is a folder whose child
-// row is a very long sentence.
 func TestUninstallFoldingDoesNotReflowThePage(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -517,15 +445,9 @@ func TestUninstallFoldingDoesNotReflowThePage(t *testing.T) {
 	}
 }
 
-// A category with something ticked inside it wears the accent square at the end
-// of its row, exactly like the plugin manager's folder that has an applied fix.
-// Setup and Uninstall are mostly a wall of category names with a count on the
-// right, and the count alone does not say whether the ticked module is in there
-// yet — the two were easy to confuse.
 func TestCategoryRowsCarryTheAccentSquareWhenSomethingIsTicked(t *testing.T) {
 	m := flatSetup()
 	m.folderOpen = map[string]bool{"apps": true, "mosquito": true}
-	// A partial tick leaves the square empty: only the whole folder fills it.
 	m.selected[setupValue("apps", "reaper")] = true
 
 	view := ansi.Strip(m.rebuildSetup().View())
@@ -543,7 +465,6 @@ func TestCategoryRowsCarryTheAccentSquareWhenSomethingIsTicked(t *testing.T) {
 	if got := rows["Apps"]; strings.Contains(got, tuikit.MarkBadge) {
 		t.Errorf("partially ticked category shows the %q: %q", tuikit.MarkBadge, got)
 	}
-	// The full folder ticks it: the square means "the whole folder goes".
 	m.selected[setupValue("apps", "extracto")] = true
 	view = ansi.Strip(m.rebuildSetup().View())
 	rows = map[string]string{}
@@ -560,7 +481,6 @@ func TestCategoryRowsCarryTheAccentSquareWhenSomethingIsTicked(t *testing.T) {
 	if got := rows["Apps"]; !strings.Contains(got, tuikit.MarkBadge) {
 		t.Errorf("fully ticked category has no %q: %q", tuikit.MarkBadge, got)
 	}
-	// Nothing ticked inside the others, so no square — otherwise it is noise.
 	for _, name := range []string{"mosquito", "Menu entries"} {
 		if got := rows[name]; strings.Contains(got, tuikit.MarkBadge) {
 			t.Errorf("untouched category %q still shows the %q: %q", name, tuikit.MarkBadge, got)
@@ -568,10 +488,6 @@ func TestCategoryRowsCarryTheAccentSquareWhenSomethingIsTicked(t *testing.T) {
 	}
 }
 
-// The visible rows are derived by filtering the fully-open tree, so every
-// folder row arrives already stamped FoldExpanded. It has to be restamped from
-// the real fold state: a closed folder that keeps the expanded marker draws an
-// open arrow over a folder showing no children at all.
 func TestClosedFolderKeepsTheCollapsedMarker(t *testing.T) {
 	m := flatSetup()
 	m.folderOpen = map[string]bool{} // everything closed
@@ -580,12 +496,10 @@ func TestClosedFolderKeepsTheCollapsedMarker(t *testing.T) {
 		if it.Folder && it.Fold != tuikit.FoldCollapsed {
 			t.Errorf("closed folder %q drawn as %v, want collapsed", it.Display, it.Fold)
 		}
-		// Only tree children matter here; "Update"/"Back" are plain rows.
 		if _, _, ok := tuikit.TreeSplit(it.Value); ok && !it.Folder {
 			t.Errorf("closed folder leaked the child row %q", it.Display)
 		}
 	}
-	// And the converse: opening it really does show the children.
 	m.folderOpen["apps"] = true
 	m.setupPicker = m.rebuildSetup()
 	kids := 0
@@ -605,13 +519,6 @@ func TestClosedFolderKeepsTheCollapsedMarker(t *testing.T) {
 	}
 }
 
-// Building the Setup rows must NEVER talk to the backend. It used to: the
-// "remove-ai" row asked whether omarchy's agentic stuff was still there while
-// the rows were being assembled, and that answer costs ~900ms because the
-// backend shells out to `omarchy plugin list` and `crash-notify`. Since
-// rebuildSetup runs on every blink tick, every tick of a checkbox and every
-// fold, the screen forked a shell that took most of a second and froze solid.
-// The answer is fetched once, in the background, and read from the model.
 func TestSetupRowsNeverForkTheBackend(t *testing.T) {
 	calls := 0
 	orig := aiRemovedQuery
@@ -628,7 +535,6 @@ func TestSetupRowsNeverForkTheBackend(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("rebuildSetup asked the backend %d time(s) while building rows", calls)
 	}
-	// Neither may the blink, nor a fold, nor a tick of a checkbox.
 	for i := 0; i < 5; i++ {
 		m.blinkOn = !m.blinkOn
 		m.setupPicker = m.rebuildSetup()
@@ -642,8 +548,6 @@ func TestSetupRowsNeverForkTheBackend(t *testing.T) {
 	}
 }
 
-// Until the background answer arrives, the "bring back" row stays greyed: there
-// is nothing to bring back until a removal has actually happened.
 func TestRemoveAIRowIsDisabledUntilTheAnswerArrives(t *testing.T) {
 	calls := 0
 	orig := aiRemovedQuery
@@ -670,7 +574,6 @@ func TestRemoveAIRowIsDisabledUntilTheAnswerArrives(t *testing.T) {
 	if !row(m).Disabled {
 		t.Error("row is live before the backend has even been asked")
 	}
-	// The answer says a removal DID happen, so the restore is now selectable.
 	mm, _ := m.Update(fetchAIRemovedCmd()())
 	got := mm.(model)
 	if !got.aiRemovedKnown || !got.aiRemoved {
@@ -684,11 +587,6 @@ func TestRemoveAIRowIsDisabledUntilTheAnswerArrives(t *testing.T) {
 	}
 }
 
-// moduleLines returns the indices of the rendered lines showing one of the
-// given category labels, in order. Matching on the label rather than on the
-// category marker glyph keeps the test indifferent to which marker a tab draws,
-// and matching labels rather than "any row" keeps it off the indented child
-// rows, whose offset under their folder is the tree, not a layout defect.
 func moduleLines(view string, labels ...string) []int {
 	var out []int
 	for i, l := range strings.Split(view, "\n") {
@@ -703,7 +601,6 @@ func moduleLines(view string, labels ...string) []int {
 	return out
 }
 
-// categoryLabels is the list of category row labels a rebuilt picker shows.
 func categoryLabels(p navPicker) []string {
 	var out []string
 	for _, it := range p.Items() {
@@ -714,9 +611,6 @@ func categoryLabels(p navPicker) []string {
 	return out
 }
 
-// blankBetween reports whether the rendered view has an empty line strictly
-// between two line indices. A delegate that spends two terminal lines per
-// option leaves one, which is what put a blank band down the middle of Setup.
 func blankBetween(view string, from, to int) bool {
 	for _, l := range strings.Split(view, "\n")[from+1 : to] {
 		if strings.TrimSpace(ansi.Strip(l)) == "" {
@@ -726,28 +620,12 @@ func blankBetween(view string, from, to int) bool {
 	return false
 }
 
-// The row block is the left margin: once it is wider than the pane it is laid
-// out flush left and every row must start on the SAME column. Two bugs showed
-// up here at once. The block was pinned to the FULL tree — every folder open —
-// and "lame language models" carries a long child ("bring back omarchy's
-// agentic stuff"), so on a 100-column pane the block measured 118 columns:
-// wider than the pane, lipgloss wrapped the rows instead of centering them and
-// each row kept its own start, so the modules stepped down the screen. And the
-// delegate was rebuilt when the block was pinned, losing the compact layout —
-// one terminal line per option — which put a blank line between every module
-// and halved the list.
 func TestSetupAndUninstallShareOneLeftColumn(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "lame", Label: "lame language models"})
 	m.setupItems = append(m.setupItems,
-		// Long enough that the FULL tree — every folder open — measures wider
-		// than the 100-column pane, which is the real situation: the row block
-		// then lays out flush left instead of being centered.
 		SetupItemRec{Folder: "lame", Key: "remove-ai", Label: "bring back omarchy's agentic stuff " + strings.Repeat("and more ", 12)},
 	)
-	// Only the install tab grows a "Menu entries" folder, so it is the row
-	// that makes the two trees differ in width — exactly the situation that
-	// used to leave the two tabs on different columns.
 	m.menuEntries = []MenuEntryRec{{Name: "power", Label: "Power"}}
 
 	for _, mode := range []string{"setup", "uninstall"} {
@@ -757,13 +635,8 @@ func TestSetupAndUninstallShareOneLeftColumn(t *testing.T) {
 		rows := strings.Split(view, "\n")
 		mods := moduleLines(view, categoryLabels(m.setupPicker)...)
 		if len(mods) < 2 {
-			t.Fatalf("%s: %d lignes de categorie, attendu au moins 2", mode, len(mods))
+			t.Fatalf("%s: %d category rows, want at least 2", mode, len(mods))
 		}
-		// Every category row starts on one and the same column. The cursor row
-		// is allowed 2 columns of slack: "▶"/"▼" are East-Asian Ambiguous and
-		// render one cell wider than the three spaces that replace them, which
-		// has always shifted the cursor row by that much and is not what this
-		// test is about. Before the fix the rows scattered over six columns.
 		cols := map[int]int{}
 		for _, i := range mods {
 			p := ansi.Strip(rows[i])
@@ -776,28 +649,23 @@ func TestSetupAndUninstallShareOneLeftColumn(t *testing.T) {
 			}
 		}
 		if want == 0 {
-			t.Fatalf("%s: aucune colonne de reference", mode)
+			t.Fatalf("%s: no reference column", mode)
 		}
 		if cols[want] != len(mods)-1 {
-			t.Errorf("%s: %d/%d lignes de categorie a la colonne %d, les autres a %v",
+			t.Errorf("%s: %d/%d category rows at column %d, the rest at %v",
 				mode, cols[want], len(mods), want, cols)
 		}
 		for c := range cols {
 			if c != want && c < want-2 {
-				t.Errorf("%s: ligne de categorie a la colonne %d, attendu %d", mode, c, want)
+				t.Errorf("%s: category row at column %d, want %d", mode, c, want)
 			}
 		}
-		// And the page is contiguous: no empty line anywhere between the first
-		// and the last category row, child rows included.
 		if blankBetween(view, mods[0], mods[len(mods)-1]) {
-			t.Errorf("%s: ligne vide entre les categories", mode)
+			t.Errorf("%s: blank line between categories", mode)
 		}
 	}
 }
 
-// Switching tab must not move the layout. The install tree is the superset —
-// it carries rows the uninstall tree does not — so pinning each tab to its own
-// width gave the two tabs two different left margins for the same modules.
 func TestSwitchingTabKeepsTheSameColumn(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "lame", Label: "lame language models"})
@@ -814,14 +682,10 @@ func TestSwitchingTabKeepsTheSameColumn(t *testing.T) {
 		return len(p) - len(strings.TrimLeft(p, " "))
 	}
 	if a, b := columnOf("setup"), columnOf("uninstall"); a != b {
-		t.Errorf("colonne différente selon l'onglet: setup %d, uninstall %d", a, b)
+		t.Errorf("different column per tab: setup %d, uninstall %d", a, b)
 	}
 }
 
-// A mixed uninstall (modules + stock preinstall packages) asks the
-// preinstall removal first and holds the module uninstall behind it: nothing
-// runs before its own confirmation, and the preinstall key never reaches the
-// module path.
 func TestUninstallSelectionRunsAfterThePreinstallsStep(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -832,14 +696,11 @@ func TestUninstallSelectionRunsAfterThePreinstallsStep(t *testing.T) {
 	if m.pendingAction != "preinstalls-remove" || len(m.pendingArgs) != 1 || m.pendingArgs[0] != "obsidian" {
 		t.Fatalf("pendingAction=%q pendingArgs=%q, want preinstalls-remove [obsidian]", m.pendingAction, m.pendingArgs)
 	}
-	// The uninstall is held, not run and not confirmed.
 	if len(m.uninstallWait) != 1 || m.uninstallWait[0] != "reaper" {
 		t.Fatalf("uninstallWait = %q — want the module held behind the removal", m.uninstallWait)
 	}
 }
 
-// A mixed uninstall was confirmed ONCE, so once the removal is done the held
-// module uninstall starts immediately instead of asking a second time.
 func TestPreinstallsAreRemovedBeforeTheUninstallRuns(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -855,11 +716,6 @@ func TestPreinstallsAreRemovedBeforeTheUninstallRuns(t *testing.T) {
 	}
 }
 
-// A row carrying a description must not change the height of the rows around
-// it. "lame language models" holds "bring back omarchy's agentic stuff", and
-// opening that folder used to leave a blank line between EVERY module: the
-// delegate reported two-line rows for the whole list because of that one row,
-// so the page halved and the extra vertical gaps appeared.
 func TestOneDescribedRowDoesNotDoubleThePage(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = append(m.setupFolders, FolderRec{Folder: "lame", Label: "lame language models"})
@@ -882,16 +738,10 @@ func TestOneDescribedRowDoesNotDoubleThePage(t *testing.T) {
 	}
 }
 
-// "bring back omarchy's agentic stuff" carries no description at all, in
-// either tree. Even greyed out — where it used to gain an "already there —
-// nothing to bring back" sub-line — it stays a single line, so it cannot make
-// the page two lines tall.
 func TestRemoveAIRowHasNoSubLine(t *testing.T) {
 	rec := SetupItemRec{Folder: "lame", Key: "remove-ai", Label: "bring back omarchy's agentic stuff"}
 	for _, uninstall := range []bool{false, true} {
 		m := initialModel() // aiRemovedKnown=false, so aiRemovalLogged() is false:
-		// in Setup the row is greyed out, which is the case that used to gain
-		// a sub-line.
 		m.setupFolders = []FolderRec{{Folder: "lame", Label: "lame language models"}}
 		m.setupItems = []SetupItemRec{rec}
 		m.folderOpen = map[string]bool{"lame": true}
@@ -914,8 +764,6 @@ func TestRemoveAIRowHasNoSubLine(t *testing.T) {
 	}
 }
 
-// withMenuEntries seeds the Menu entries blocks so the tree has children under
-// that folder, the way a loaded backend result would.
 func (m model) withMenuEntries() model {
 	m.menuEntries = []MenuEntryRec{
 		{Name: "mega-caffeine", Label: "Mega caffeine", Present: true},
@@ -936,12 +784,6 @@ func indexOfValue(p navPicker, v string) int {
 	return -1
 }
 
-// The Menu entries children used to be built with the bare entry name, so the
-// row came out as "item:mega-caffeine" while every other child is
-// "item:<folder>:<key>". visibleSetupRows works out a leaf's owning folder from
-// its value, found a folder called "mega-caffeine" that is never open, and
-// dropped the row. The fold state was being set correctly the whole time, so
-// pressing → on "Menu entries" looked like it did nothing at all.
 func TestRightArrowExpandsMenuEntries(t *testing.T) {
 	m := flatSetup().withMenuEntries()
 	m.setupPicker = m.rebuildSetup()
@@ -953,7 +795,6 @@ func TestRightArrowExpandsMenuEntries(t *testing.T) {
 	}
 	m.setupPicker = m.setupPicker.SelectIndex(idx)
 
-	// Folded by default: a corner of Setup rather than the page's subject.
 	if m.setupPicker.Items()[idx].Fold == tuikit.FoldExpanded {
 		t.Fatal("Menu entries should start folded")
 	}
@@ -963,8 +804,6 @@ func TestRightArrowExpandsMenuEntries(t *testing.T) {
 	if !m.folderOpen[menuEntriesFolder] {
 		t.Fatal("→ did not record the folder as open")
 	}
-	// The real assertion: the children have to REACH THE SCREEN, not just the
-	// fold map. This is what the broken shape failed at.
 	for _, name := range []string{"mega-caffeine", "live-mode"} {
 		want := tuikit.TreeValue(tuikit.TreeItemPrefix, menuEntriesFolder+":"+name)
 		if indexOfValue(m.setupPicker, want) < 0 {
@@ -972,7 +811,6 @@ func TestRightArrowExpandsMenuEntries(t *testing.T) {
 		}
 	}
 
-	// And → then ← puts it back.
 	m = pressKey(m, tea.KeyMsg{Type: tea.KeyLeft})
 	if m.folderOpen[menuEntriesFolder] {
 		t.Error("← did not fold Menu entries back")
@@ -982,12 +820,6 @@ func TestRightArrowExpandsMenuEntries(t *testing.T) {
 	}
 }
 
-// Enter on the Menu entries row has to open the entries screen. The check
-// compared against a bare "menu-entries", but the row is a tree folder and
-// carries "cat:menu-entries", so the value could never match — and the generic
-// "Enter on a folder does nothing" guard above it swallowed the row first. The
-// row took focus and did nothing: the menu blocks could not be deployed from
-// Setup at all.
 func TestEnterOnMenuEntriesOpensTheScreen(t *testing.T) {
 	m := flatSetup().withMenuEntries()
 	m.setupPicker = m.rebuildSetup()
@@ -1002,13 +834,6 @@ func TestEnterOnMenuEntriesOpensTheScreen(t *testing.T) {
 	}
 }
 
-// "i" is INFO, and Enter is the action.
-//
-// It used to be the other way round: `i` re-dispatched Enter, so `i` installed
-// the selection and the description lived on `?`. The reason recorded at the
-// time was that `i` had no branch for a plain module row, so it did nothing at
-// all on the thing you install — but the gap was a missing branch, not a wrong
-// key, and a module row is an "item:" row the info handler already answers.
 func TestInfoKeyDescribesAModuleRow(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.rebuildSetup()
@@ -1022,14 +847,11 @@ func TestInfoKeyDescribesAModuleRow(t *testing.T) {
 	if m.top() != scrInfo {
 		t.Fatalf("i on a module row went to screen %d, want the info popup (%d)", m.top(), scrInfo)
 	}
-	// And it must not have queued an install behind it.
 	if m.pendingAction != "" {
 		t.Errorf("i queued the action %q; describing a module must not install it", m.pendingAction)
 	}
 }
 
-// The category row keeps its own description, which is a different shape from a
-// module's: what the group is for, not what the one entry is.
 func TestInfoKeyDescribesACategoryRow(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.rebuildSetup()
@@ -1044,9 +866,6 @@ func TestInfoKeyDescribesACategoryRow(t *testing.T) {
 	}
 }
 
-// Enter still does the installing. The two keys must not have been swapped into
-// each other's jobs: describing a module is not installing it, and installing a
-// module must not need a second key.
 func TestEnterStillActsOnAModuleRow(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.rebuildSetup()
@@ -1056,10 +875,6 @@ func TestEnterStillActsOnAModuleRow(t *testing.T) {
 	}
 	m.setupPicker = m.setupPicker.SelectIndex(idx)
 	m.selected[setupValue("apps", "reaper")] = true
-	// pressKey, not a bare update: Enter is turned into a PickerResultMsg by
-	// the PICKER, and a command's message lands on the next update. The old
-	// test could call update once because `i` re-dispatched the result
-	// synchronously, re-entering update from inside update.
 	m = pressKey(m, tea.KeyMsg{Type: tea.KeyEnter})
 
 	if m.top() != scrConfirm {
@@ -1073,8 +888,6 @@ func TestEnterStillActsOnAModuleRow(t *testing.T) {
 	}
 }
 
-// ...and in the Uninstall tree Enter removes that module, through the
-// preinstalls step, like it always did.
 func TestEnterRemovesAModuleRowInTheUninstallTree(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1095,9 +908,6 @@ func TestEnterRemovesAModuleRowInTheUninstallTree(t *testing.T) {
 	}
 }
 
-// Enter on a module row acts on the WHOLE ticked set, not just the row under
-// the cursor: ticking several with Tab and pressing Enter used to uninstall
-// one and silently drop the rest.
 func TestEnterUninstallsEveryTickedModule(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1126,8 +936,6 @@ func TestEnterUninstallsEveryTickedModule(t *testing.T) {
 	}
 }
 
-// Same rule on the install side: the whole ticked set is installed, grouped
-// by folder, in one confirmation.
 func TestEnterInstallsEveryTickedModule(t *testing.T) {
 	m := flatSetup()
 	m.selected[setupValue("apps", "reaper")] = true
@@ -1152,8 +960,6 @@ func TestEnterInstallsEveryTickedModule(t *testing.T) {
 	}
 }
 
-// The shortcut has to be advertised: "i" was in no legend anywhere, which is
-// the other half of "I can't seem to deploy menu entries".
 func TestSetupLegendAdvertisesTheInstallKey(t *testing.T) {
 	m := flatSetup()
 	out := m.View()
@@ -1164,11 +970,6 @@ func TestSetupLegendAdvertisesTheInstallKey(t *testing.T) {
 	}
 }
 
-// The Extras setting follows the kit's rule: the row shows the state it is
-// moving to the instant it is chosen, and the write goes on to run afterwards.
-// It used to write FIRST, synchronously, and rebuild the label from a fresh
-// read afterwards — so the row could not change until the subprocess finished
-// and the whole TUI was frozen for the duration.
 func TestExtrasSettingFlipsBeforeItIsApplied(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings}
@@ -1181,7 +982,6 @@ func TestExtrasSettingFlipsBeforeItIsApplied(t *testing.T) {
 		t.Fatalf("row does not show the off state:\n%s", m.View())
 	}
 
-	// Enter on the row: the kit asks for the OTHER state.
 	idx := indexOfValue(m.pickPicker, crashNotifyValue)
 	if idx < 0 {
 		t.Fatal("the crash-notify row is missing from Extras")
@@ -1192,8 +992,6 @@ func TestExtrasSettingFlipsBeforeItIsApplied(t *testing.T) {
 		t.Fatal("Enter produced no command")
 	}
 
-	// The row is repainted with the new state, and the write is a command
-	// returned alongside — the display does not wait for it.
 	m, apply := m.update(cmd())
 	if !m.crashNotify {
 		t.Fatal("the cached state did not move to the new value before the write")
@@ -1204,14 +1002,11 @@ func TestExtrasSettingFlipsBeforeItIsApplied(t *testing.T) {
 	if apply == nil {
 		t.Fatal("no command to apply the setting: the flip would never reach disk")
 	}
-	// The cursor must survive the rebuild the flip causes.
 	if got := m.pickPicker.SelectedValue(); got != crashNotifyValue {
 		t.Fatalf("the flip moved the cursor to %q", got)
 	}
 }
 
-// A write that fails puts the row back: the menu must never end up claiming a
-// change that did not happen.
 func TestExtrasSettingPutsTheRowBackWhenTheWriteFails(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings}
@@ -1224,7 +1019,6 @@ func TestExtrasSettingPutsTheRowBackWhenTheWriteFails(t *testing.T) {
 	if !m.crashNotify {
 		t.Fatal("precondition: the flip did not happen")
 	}
-	// The backend refused, and the setting really is still off.
 	m, _ = m.update(tuikit.ToggleOptionResultMsg{Value: crashNotifyValue, On: false, Failed: true, Err: errors.New("refused")})
 	if m.crashNotify {
 		t.Fatal("a failed write left the row claiming the change happened")
@@ -1234,7 +1028,6 @@ func TestExtrasSettingPutsTheRowBackWhenTheWriteFails(t *testing.T) {
 	}
 }
 
-// idxPreinstalls finds the first inline preinstall row in the tree.
 func idxPreinstalls(m model) int {
 	for i, it := range m.setupPicker.Items() {
 		if _, key := splitSetupValue(it.Value); strings.HasPrefix(key, "preinstall:") {
@@ -1244,8 +1037,6 @@ func idxPreinstalls(m model) int {
 	return -1
 }
 
-// With a preinstall package ticked, the apply asks its removal first and
-// the module uninstall waits behind it.
 func TestTickingPreinstallsRoutesTheApplyThroughItsList(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1274,8 +1065,6 @@ func TestTickingPreinstallsRoutesTheApplyThroughItsList(t *testing.T) {
 	}
 }
 
-// Unticked, the preinstalls list is not in the way at all: one confirmation and
-// the module goes. The step is opt-in, which is what keeping the row buys.
 func TestUntickedPreinstallsDoesNotAddAStep(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1286,8 +1075,6 @@ func TestUntickedPreinstallsDoesNotAddAStep(t *testing.T) {
 	}
 }
 
-// Enter on an inline preinstall row asks its removal straight away —
-// no list screen in between.
 func TestEnterOnPreinstallsRowOpensTheList(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1310,95 +1097,18 @@ func TestEnterOnPreinstallsRowOpensTheList(t *testing.T) {
 	}
 }
 
-// A row carrying a description must not change the height of the rows around
-// it. "lame language models" holds "bring back omarchy's agentic stuff", and
-// opening that folder used to leave a blank line between EVERY module: the
-// delegate reported two-line rows for the whole list because of that one row,
-// so the page halved and the extra vertical gaps appeared.
-
-// "bring back omarchy's agentic stuff" carries no description at all, in
-// either tree. Even greyed out — where it used to gain an "already there —
-// nothing to bring back" sub-line — it stays a single line, so it cannot make
-// the page two lines tall.
-
-// withMenuEntries seeds the Menu entries blocks so the tree has children under
-// that folder, the way a loaded backend result would.
-
-// The Menu entries children used to be built with the bare entry name, so the
-// row came out as "item:mega-caffeine" while every other child is
-// "item:<folder>:<key>". visibleSetupRows works out a leaf's owning folder from
-// its value, found a folder called "mega-caffeine" that is never open, and
-// dropped the row. The fold state was being set correctly the whole time, so
-// pressing → on "Menu entries" looked like it did nothing at all.
-
-// Enter on the Menu entries row has to open the entries screen. The check
-// compared against a bare "menu-entries", but the row is a tree folder and
-// carries "cat:menu-entries", so the value could never match — and the generic
-// "Enter on a folder does nothing" guard above it swallowed the row first. The
-// row took focus and did nothing: the menu blocks could not be deployed from
-// Setup at all.
-
-// "i" is INFO, and Enter is the action.
-//
-// It used to be the other way round: `i` re-dispatched Enter, so `i` installed
-// the selection and the description lived on `?`. The reason recorded at the
-// time was that `i` had no branch for a plain module row, so it did nothing at
-// all on the thing you install — but the gap was a missing branch, not a wrong
-// key, and a module row is an "item:" row the info handler already answers.
-
-// The category row keeps its own description, which is a different shape from a
-// module's: what the group is for, not what the one entry is.
-
-// Enter still does the installing. The two keys must not have been swapped into
-// each other's jobs: describing a module is not installing it, and installing a
-// module must not need a second key.
-
-// ...and in the Uninstall tree Enter removes that module, through the
-// preinstalls step, like it always did.
-
-// The shortcut has to be advertised: "i" was in no legend anywhere, which is
-// the other half of "I can't seem to deploy menu entries".
-
-// The Extras setting follows the kit's rule: the row shows the state it is
-// moving to the instant it is chosen, and the write goes on to run afterwards.
-// It used to write FIRST, synchronously, and rebuild the label from a fresh
-// read afterwards — so the row could not change until the subprocess finished
-// and the whole TUI was frozen for the duration.
-
-// A write that fails puts the row back: the menu must never end up claiming a
-// change that did not happen.
-
-// idxPreinstalls finds the first inline preinstall row in the tree.
-
-// With a preinstall package ticked, the apply asks its removal first and
-// the module uninstall waits behind it.
-
-// Unticked, the preinstalls list is not in the way at all: one confirmation and
-// the module goes. The step is opt-in, which is what keeping the row buys.
-
-// Enter on the Preinstalls row opens the list on its own, with no uninstall
-// waiting behind it.
-
-// The "mosquito" folder repeats its own name on every row it contains. The
-// prefix is display-only and must disappear there, and ONLY there.
 func TestTrimOwnPrefix(t *testing.T) {
 	cases := []struct {
 		folder, label, want string
 	}{
-		// In the folder that is itself called mosquito: the prefix is noise.
 		{"mosquito", "mosquito-audio-plugin-manager - v1.0.0", "audio-plugin-manager - v1.0.0"},
 		{"mosquito", "mosquito-jamjamjam - v1.0.0", "jamjamjam - v1.0.0"},
 		{"mosquito", "mosquito-live-mode - v1.0.0", "live-mode - v1.0.0"},
-		// A label that is nothing but the prefix must not vanish to "".
 		{"mosquito", "mosquito", "mosquito"},
-		// A name that merely STARTS with those letters is not prefixed.
 		{"mosquito", "mosquitomarchy - v1.0.0", "mosquitomarchy - v1.0.0"},
-		// Rows without the prefix are untouched.
 		{"mosquito", "mosquito-move-manager - v1.0.0", "move-manager - v1.0.0"},
-		// Other folders keep it: there the prefix carries real information.
 		{"plugins", "mosquitomarchy - v1.0.0", "mosquitomarchy - v1.0.0"},
 		{"apps", "mosquito-extractor - v1.0.0", "mosquito-extractor - v1.0.0"},
-		// Mid-string "mosquito" is never stripped.
 		{"mosquito", "the-mosquito-plugin - v1.0.0", "the-mosquito-plugin - v1.0.0"},
 	}
 	for _, c := range cases {
@@ -1408,9 +1118,6 @@ func TestTrimOwnPrefix(t *testing.T) {
 	}
 }
 
-// End to end on the rendered rows: the backend still says
-// "mosquito-audio-plugin-manager", and the row must come out without the prefix
-// while its value keeps the key, since that is what Enter routes on.
 func TestSetupRowLabelHidesTheFolderPrefix(t *testing.T) {
 	m := flatSetup()
 	m.setupFolders = []FolderRec{{Folder: "mosquito", Label: "mosquito", Accent: true}}
@@ -1423,8 +1130,6 @@ func TestSetupRowLabelHidesTheFolderPrefix(t *testing.T) {
 	for _, r := range rows {
 		if strings.Contains(r.Display, "live-mode") && !r.Folder {
 			found = true
-			// Display carries the tree glyphs and the tick box ahead of the
-			// label, so assert on the text rather than the whole string.
 			if strings.Contains(r.Display, "mosquito") {
 				t.Errorf("row label still says mosquito: %q", r.Display)
 			}
@@ -1537,9 +1242,6 @@ func TestAudioChildrenInstallThroughMosquitoGroup(t *testing.T) {
 	}
 }
 
-// TestUninstallThemesAreNestedAndFolded pins the Themes > user/defaults
-// structure: the parent is one row, the two children stay folded until the
-// parent is opened, and the child bundle rows carry their □/■ square.
 func TestUninstallThemesAreNestedAndFolded(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSetup}
@@ -1593,9 +1295,6 @@ func TestUninstallThemesAreNestedAndFolded(t *testing.T) {
 	}
 }
 
-// TestBackupThemesNestedBranches pins the backup tree's Themes branches: user
-// is the non-last child (├─), defaults is last (└─), and defaults' children
-// stop at the corner instead of drawing a continuing vertical line.
 func TestBackupThemesNestedBranches(t *testing.T) {
 	m := initialModel()
 	m.backupFolders = []FolderRec{
@@ -1667,9 +1366,6 @@ func TestBackupFolderSquareAndParentToggleIncludeChildren(t *testing.T) {
 	}
 }
 
-// TestPOnDavinciOpensAltDrivers: the 780M profile is a deliberate per-row
-// action. Pressing P with the cursor on davinci must open the confirm; on any
-// other row it must do nothing.
 func TestPOnDavinciOpensAltDrivers(t *testing.T) {
 	m := flatSetup()
 	it := SetupItemRec{Folder: "apps", Key: "davinci-resolve", Label: "DaVinci Resolve"}
@@ -1678,9 +1374,6 @@ func TestPOnDavinciOpensAltDrivers(t *testing.T) {
 	m.setupPicker = m.rebuildSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "davinci-resolve"))
 
-	// The key must be advertised where it is usable: the old hint was appended
-	// after the whole shortcut bar, so BottomBar truncated it away at normal
-	// widths and D was invisible.
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "P 780M drivers") {
 		t.Fatalf("Setup legend does not advertise the P key on the davinci row:\n%s", view)
 	}
@@ -1701,8 +1394,6 @@ func TestPOnDavinciOpensAltDrivers(t *testing.T) {
 	}
 }
 
-// TestPDavinciInUninstallRestoresDrivers: P in Uninstall must offer the way
-// back to the initial drivers, like P restores REAPER's config.
 func TestPDavinciInUninstallRestoresDrivers(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -1728,8 +1419,6 @@ func TestPDavinciInUninstallRestoresDrivers(t *testing.T) {
 	}
 }
 
-// TestNativePatchPromptExplainsTheFlow: the hidden p on the native Ableton
-// row must explain the HWID/tool/.auz steps instead of offering a silent patch.
 func TestNativePatchPromptExplainsTheFlow(t *testing.T) {
 	m := initialModel()
 	m2, _ := m.update(patchSecretMsg{items: []PatchRec{{Key: "ableton-native", Label: "ableton-native"}}})
@@ -1743,8 +1432,6 @@ func TestNativePatchPromptExplainsTheFlow(t *testing.T) {
 	}
 }
 
-// TestPatchHintOnlyWhenScriptExists: the hidden "p" hint follows the app's
-// Patch flag, and p with nothing to patch does nothing at all (no toast).
 func TestPatchHintOnlyWhenScriptExists(t *testing.T) {
 	m := flatSetup()
 	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true}
@@ -1764,8 +1451,6 @@ func TestPatchHintOnlyWhenScriptExists(t *testing.T) {
 	}
 }
 
-// Ableton's Move wine step is uppercase P on the Ableton row, separate from
-// the hidden p that still applies the R2R patch.
 func TestMoveWineUsesUppercaseP(t *testing.T) {
 	m := flatSetup()
 	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true, MovePatch: true}
@@ -1827,8 +1512,6 @@ func TestMoveNativeUsesUppercaseP(t *testing.T) {
 	}
 }
 
-// `l` is the one-key fold gesture on a tree: it must close the category the
-// cursor is in and never act on a row (Enter is the only validation here).
 func TestVimLFoldsATreeWithoutActing(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
@@ -1854,8 +1537,6 @@ func TestVimLFoldsATreeWithoutActing(t *testing.T) {
 	}
 }
 
-// Without the Move script the P hint and the key stay silent; p (the R2R
-// patch) is still advertised.
 func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 	m := flatSetup()
 	it := SetupItemRec{Folder: "apps", Key: "ableton-wires-wl", Label: "Ableton Live — v1", Patch: true}
@@ -1874,9 +1555,6 @@ func TestPOnAbletonWithoutMoveScriptIsInert(t *testing.T) {
 	}
 }
 
-// ← obeys ONE rule in nested trees too: a folder folds itself, a row inside a
-// folder only moves the cursor to that folder. It never closes the outer
-// category from a nested row, and closing a subfolder leaves its parent open.
 func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 	for _, tc := range []struct{ top, inner, leaf string }{
 		{"themes", "user", "achraf67"},
@@ -1913,7 +1591,6 @@ func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 				m.setupPicker = m.setupPicker.SelectValue(value)
 			}
 
-			// From a row inside the subfolder: focus its folder, fold nothing.
 			selectRow(setupValue(tc.inner, tc.leaf))
 			m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
 			if !m.folderOpen[tc.top] || !m.folderOpen[tc.inner] {
@@ -1923,7 +1600,6 @@ func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 				t.Fatalf("cursor after ← = %q, want %q", got, folderValue(tc.inner))
 			}
 
-			// On the subfolder's own header: close only that subfolder.
 			selectRow(folderValue(tc.inner))
 			m, _ = m.update(tuikit.PickerSortMsg{Dir: -1})
 			if m.folderOpen[tc.inner] {
@@ -1936,7 +1612,6 @@ func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 				t.Fatalf("cursor after fold = %q, want %q", got, folderValue(tc.inner))
 			}
 
-			// And on the outer category: close it without touching children.
 			m.folderOpen[tc.inner] = true
 			m.setupPicker = m.rebuildSetup()
 			selectRow(folderValue(tc.top))
@@ -1951,8 +1626,6 @@ func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 	}
 }
 
-// A module directly in a category goes to that CATEGORY, not to a sibling
-// subfolder that happens to sit just above it in alphabetical order.
 func TestSetupLeftFromDirectLeafSkipsSiblingSubfolder(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSetup}
@@ -1991,8 +1664,6 @@ func TestSetupLeftFromDirectLeafSkipsSiblingSubfolder(t *testing.T) {
 	}
 }
 
-// A greyed row with no backend info stays silent: no "nothing left to do"
-// filler was added for it.
 func TestDisabledRowHasNoFillerInfo(t *testing.T) {
 	m := flatSetup()
 	m.setupItems[0].Disabled = true

@@ -1,37 +1,8 @@
 #!/usr/bin/env bash
-# lib-move-manager-features.sh — extended capabilities layered on top of the
-# core lib, sourced by the actions backend so the Go TUI can drive them:
-#   · Convert a preset        — Ableton Live .adg → Move drum-rack preset
-#     (a Move-readable .adg + an .ablpresetbundle with the kit's samples;
-#     powers the port of the L2Move Python converter).
-#   · Convert a Bitwig preset — Bitwig Drum Machine .bwpreset → Move preset
-#     (a Move-readable .adg + a self-contained .ablpresetbundle; built on the
-#     module-local bwpreset-converter/convert_bw_kit.py + template_blocks.pkl).
-#   · Schwung                 — the Move device's community module system:
-#     status / install / update / uninstall, plus its webapp manager
-#     (dedicated Chrome profile, exactly like the Move Manager webapp).
-#   · Bitwig Move integration — vendored move-bitwig: controller scripts for
-#     Bitwig Studio + the on-device module (schwung route), build/install/
-#     uninstall + the "add controller" tip.
-#
-# MUST be sourced AFTER lib-move-manager-core.sh with prefs loaded and the
-# project dir resolved (the actions backend already does that). Gate on the
-# Move connection the same way every on-device action does: the functions
-# here read $connected / detect_move and report a clear JSON status instead
-# of hanging when the device isn't reachable.
 
-# ────────────────────────────────── presets ──────────────────────────────────
-# The working folder the manager's presets land in. Named exactly "Presets"
-# under the configured working directory ($MOVE_DIR), matching the converter's
-# own default output root (<working-dir>/Presets).
 PRESETS_DIR="$MOVE_DIR/Presets"
 
 find_wine_drive_c() {
-  # $1 = any path inside a Wine prefix (e.g. a learned Ableton exe). Echoes
-  # the prefix's drive_c, or nothing. "drive_c" is the boundary the Wine
-  # layout never varies: wine-system → "…/.wine-ableton/drive_c/…", distrobox
-  # containers → "…/gamingbox/…/.wine/drive_c/…". Stopping at drive_c keeps
-  # this cross-prefix; anything a sibling module learns is reusable here.
   local p="$1" rest
   [[ -n $p ]] || return 1
   rest="${p%%/drive_c/*}"
@@ -43,15 +14,9 @@ find_wine_drive_c() {
 }
 
 adg_preset_search_root() {
-  # Passed to the converter as --search-root. When the .adg references
-  # samples by Windows path (C:/Users/… — how Ableton under Wine saves them),
-  # the converter remaps those onto <drive_c>/Users/… . The drive_c comes from
-  # the Ableton version chosen in Settings (LEARNED_ABLETON_EXE); without it
-  # the converter still falls back to its own relative/basename search.
   if [[ -n ${LEARNED_ABLETON_EXE:-} ]]; then
     find_wine_drive_c "$LEARNED_ABLETON_EXE" && return 0
   fi
-  # Same wine prefix the core itself uses for Ableton discovery.
   if [[ -d "$HOME/.wine-ableton/drive_c" ]]; then
     printf '%s\n' "$HOME/.wine-ableton/drive_c"
     return 0
@@ -60,15 +25,10 @@ adg_preset_search_root() {
 }
 
 adg_presets_default_dir() {
-  # Where the TUI's "Convert a preset" file picker starts: the Ableton preset
-  # folders of the version chosen in Settings (Win User Library is where
-  # Ableton saves a "Save as preset…"). First existing candidate wins.
   local root drive
   root="$(adg_preset_search_root)" || root=""
   if [[ -n $root ]]; then
     local d
-    # Wine on Linux writes the user dir as lowercase "users"; some
-    # case-insensitive mounts show "Users". Match either.
     for d in \
       "$root"/[Uu]sers/*/Documents/Ableton/User\ Library/Presets/Instruments/Drum\ Rack \
       "$root"/[Uu]sers/*/Documents/Ableton/User\ Library/Presets/Instruments \
@@ -94,14 +54,9 @@ adg_presets_default_dir() {
 }
 
 convert_adg_presets() {
-  # $@ = one or more .adg preset files → produces, in $PRESETS_DIR, a
-  # Move-readable .adg per kit + (samples permitting) an .ablpresetbundle.
-  # Exit 0 even when a bundle is skipped (the .adg output is kept — that's a
-  # partial success by design); rc=1 only for real failures.
   local bin root out
   bin="${CONVERT_ADG_BIN:-}"
   if [[ -z $bin || ! -f $bin ]] && [[ -f "$(dirname "${BASH_SOURCE[0]}")/convert-adg-to-move" ]]; then
-    # Development layout: the converter sits next to this file in the repo.
     bin="$(dirname "${BASH_SOURCE[0]}")/convert-adg-to-move"
   fi
   [[ -n $bin && -f $bin ]] || bin="$BIN_DIR/convert-adg-to-move"
@@ -114,9 +69,6 @@ convert_adg_presets() {
 }
 
 pick_adg_file() {
-  # One-off .adg selection (mirror of pick_file_manually, for presets: start
-  # in the Ableton preset folder of the Settings-chosen version). Echoes the
-  # chosen path, or nothing when cancelled.
   local title="$1" dir chosen=""
   dir="$(adg_presets_default_dir)"
   if [[ $(current_file_picker) == superfile ]] && command -v spf >/dev/null 2>&1; then
@@ -137,11 +89,6 @@ pick_adg_file() {
   printf '%s\n' "$chosen"
 }
 
-# ───────────────────────── Bitwig .bwpreset → Move preset ─────────────────────
-# The Bitwig Drum Machine converter ships INSIDE this module, at
-# bwpreset-converter/{convert_bw_kit.py,template_blocks.pkl}. It is resolved
-# module-local first (repo/dev checkout) and then from the deployed copy under
-# $BIN_DIR — the same lookup order convert-adg-to-move uses above.
 
 convert_bwpreset_bin() {
   local module_dir bin
@@ -155,10 +102,6 @@ convert_bwpreset_bin() {
 }
 
 convert_bwpresets() {
-  # $@ = one or more Bitwig .bwpreset files → under $PRESETS_DIR (the manager's
-  # <working-dir>/Presets): bwpreset/ (source copy), adg/ (.adg + samples/),
-  # ablbundle/ (.ablpresetbundle, samples embedded). The working dir comes from
-  # the manager settings ($MOVE_DIR), never hardcoded.
   local bin template
   bin="$(convert_bwpreset_bin)"
   if [[ -z $bin || ! -f $bin ]]; then
@@ -173,11 +116,6 @@ convert_bwpresets() {
 }
 
 pick_bwpreset_file() {
-  # One-off Bitwig .bwpreset selection (mirror of pick_adg_file). The picker
-  # starts in the SAME folder as the .adg picker: the drum-rack presets folder
-  # of the Ableton version chosen in Settings (a Bitwig Drum Machine preset's
-  # .adg counterpart would live there). The conversion OUTPUT still lands in
-  # $PRESETS_DIR under the manager working dir.
   local title="$1" dir chosen=""
   dir="$(adg_presets_default_dir)"
   if [[ $(current_file_picker) == superfile ]] && command -v spf >/dev/null 2>&1; then
@@ -198,7 +136,6 @@ pick_bwpreset_file() {
   printf '%s\n' "$chosen"
 }
 
-# ────────────────────────────────── Schwung ──────────────────────────────────
 SCHWUNG_MANAGER_ID="schwung-manager"
 SCHWUNG_MANAGER_NAME="Schwung Manager"
 SCHWUNG_WEBAPP_LAUNCHER="$BIN_DIR/schwung-manager-webapp"
@@ -213,15 +150,9 @@ schwung_http_code() {
 }
 
 schwung_status_json() {
-  # Reachability of move.local:7700 is the practical "installed?" probe —
-  # schwung's manager webapp is what answers there; Move connection is the
-  # larger gate checked via detect_move first by the TUI.
   local reachable=false installed=false version=""
   if detect_move; then
     reachable=true
-    # Schwung's manager answers with a redirect (303) to its UI, not a 200 —
-    # accept any 2xx/3xx so an installed schwung is not reported "not
-    # installed" (the user's report: schwung installed yet offered again).
     local code; code="$(schwung_http_code)"
     if [[ $code =~ ^[23] ]]; then
       installed=true
@@ -242,15 +173,9 @@ schwung_latest_version() {
 }
 
 schwung_run_installer() {
-  # Official installer/updater (install.sh doubles as the upgrade path) —
-  # interactive (module selection, SSH setup/retries), so it runs in a
-  # visible terminal and blocks. Uninstall uses uninstall.sh the same way.
   local title="$1" target_script="$2"
   local script
   if [[ $target_script == http* ]]; then
-    # Keep the URL and the temp file DISTINCT: the previous code reused the
-    # same variable for both, so it downloaded from the temp path and always
-    # failed ("could not download schwung script").
     script="$(mktemp)"
     if ! curl -fsSL --max-time 30 "$target_script" -o "$script" 2>/dev/null; then
       rm -f "$script"
@@ -276,9 +201,6 @@ schwung_run_installer() {
 }
 
 ensure_schwung_webapp() {
-  # Mirrors ensure_webapp() for the schwung manager — same dedicated-profile
-  # scheme, so open/close detection matches the profile exactly like the Move
-  # Manager webapp's does.
   local desktop home_dir url exec_line
   desktop="$HOME/.local/share/applications/${SCHWUNG_MANAGER_ID}.desktop"
   home_dir="${XDG_CACHE_HOME:-$HOME/.cache}/${SCHWUNG_MANAGER_ID}"
@@ -334,20 +256,10 @@ close_schwung_manager_now() {
   pkill -f -- "--user-data-dir=$profile" >/dev/null 2>&1 || true
 }
 
-# ────────────────────────── Bitwig Move integration ──────────────────────────
 MOVE_BITWIG_DIR="$HOME/.local/share/mosquito-move-manager/move-bitwig"
-# Bitwig's REAL user Controller Scripts dir on Linux is ~/Bitwig Studio (the
-# BitwigStudio.log watcher confirms it) — NOT ~/Documents/Bitwig Studio as on
-# Windows/macOS. Prefer whichever exists, defaulting to the native Linux one.
 BITWIG_CONTROLLERS_ROOT="$HOME/Bitwig Studio/Controller Scripts"
-# Bitwig lists controllers as "<vendor> → <controller>", so the scripts must
-# live under an Ableton/Move/ subfolder of the user Controller Scripts dir —
-# copying them flat at the root made Bitwig show no vendor at all.
 BITWIG_CONTROLLERS_DIR="$BITWIG_CONTROLLERS_ROOT/Ableton/Move"
 BITWIG_CONTROLLERS_VENDOR_DIR="$BITWIG_CONTROLLERS_ROOT/Ableton"
-# Native route: Pikub's single-file controller lives in its own vendor folder.
-# Bitwig loads every *.control.js below Controller Scripts, so the two routes
-# must never coexist — each install removes the other.
 BITWIG_NATIVE_DIR="$BITWIG_CONTROLLERS_ROOT/Ableton Move"
 BITWIG_NATIVE_SCRIPT="$BITWIG_NATIVE_DIR/AbletonMove.control.js"
 NATIVE_BITWIG_DIR="$HOME/.local/share/mosquito-move-manager/native-bitwig"
@@ -360,9 +272,6 @@ bitwig_move_controllers_dir() {
 }
 
 bitwig_move_status_json() {
-  # bitwig(installed) · controllers(deployed in the Bitwig user scripts dir)
-  # · onDevice(module present on the Move, via ssh — only when schwung +
-  # reachable Move, otherwise "unknown").
   local bitwig=false controllers=false native=false schwung=false ondevice="unknown" bitwig_bin=""
   bitwig_bin="$(command -v "${BITWIG_BIN:-bitwig-studio}" 2>/dev/null || true)"
   [[ -n $bitwig_bin ]] && bitwig=true
@@ -370,10 +279,6 @@ bitwig_move_status_json() {
     controllers=true
   fi
   [[ -f $BITWIG_NATIVE_SCRIPT ]] && native=true
-  # Same 2xx/3xx acceptance as schwung_status_json: the manager answers 303,
-  # not 200. If ssh then fails nothing is claimed — onDevice stays "unknown"
-  # (never a false "not installed"), so the menu keeps offering both install
-  # and uninstall.
   if detect_move && [[ $(schwung_http_code) =~ ^[23] ]]; then
     schwung=true
     local out
@@ -392,11 +297,6 @@ bitwig_move_status_json() {
 }
 
 bitwig_move_install() {
-  # 1) controller scripts → the Bitwig user Controller Scripts/Ableton/Move/
-  #    vendor subfolder (so Bitwig lists "Ableton → Move") ; 2) build + push
-  #    the Move module via the vendored move-bitwig scripts (interactive ssh
-  #    — visible terminal). Bitwig must be restarted (or Controllers
-  #    rescanned) afterwards for the vendor to appear.
   local cdir mbdir
   cdir="$(bitwig_move_controllers_dir)"
   mbdir="$MOVE_BITWIG_DIR"
@@ -404,7 +304,6 @@ bitwig_move_install() {
     err "move-bitwig sources not deployed ($mbdir) — re-run the setup script."
     return 1
   fi
-  # One route at a time: the native script would be loaded alongside this one.
   bitwig_move_remove_native
   mkdir -p "$cdir"
   cp -f "$mbdir"/Controller\ Scripts/* "$cdir"/ 2>/dev/null || {
@@ -424,17 +323,11 @@ bitwig_move_install() {
 }
 
 bitwig_move_uninstall() {
-  # Remove only OUR vendor subfolder (Controller Scripts/Ableton/Move) and,
-  # if it is left empty, the Ableton vendor folder. Nothing else in the
-  # Controller Scripts tree is ever touched. The on-device module is a
-  # separate uninstall (bitwig_move_uninstall_module).
   local cdir
   cdir="$(bitwig_move_controllers_dir)"
   if [[ -d $cdir ]]; then
     rm -rf "$cdir" 2>/dev/null || true
   fi
-  # Drop the Ableton vendor folder only if it is now empty (rmdir refuses a
-  # non-empty dir) — any other vendor/controller there is left untouched.
   rmdir "$BITWIG_CONTROLLERS_VENDOR_DIR" 2>/dev/null || true
   ok "controller scripts removed from $cdir"
 }
@@ -450,7 +343,6 @@ bitwig_move_native_install() {
     err "native Bitwig script not deployed ($src) — re-run the setup script."
     return 1
   fi
-  # One route at a time: drop the Schwung vendor folder (and only that) first.
   bitwig_move_uninstall >/dev/null 2>&1 || true
   mkdir -p "$BITWIG_NATIVE_DIR"
   cp -f "$src" "$BITWIG_NATIVE_SCRIPT" 2>/dev/null || {
@@ -462,17 +354,11 @@ bitwig_move_native_uninstall() {
   if [[ -f $BITWIG_NATIVE_SCRIPT ]]; then
     rm -f "$BITWIG_NATIVE_SCRIPT" 2>/dev/null || true
   fi
-  # Drop the vendor folder only if it is now empty.
   rmdir "$BITWIG_NATIVE_DIR" 2>/dev/null || true
   ok "native controller removed from $BITWIG_NATIVE_DIR"
 }
 
 bitwig_move_uninstall_module() {
-  # Remove the on-device Move Bitwig module. Prefer the vendored uninstall
-  # script when it exists; otherwise ssh the removal directly. Runs in a
-  # visible terminal like the install so the user sees ssh's output/errors
-  # (detection needs ssh to the Move; install and uninstall are offered
-  # regardless so a broken ssh never makes the module look absent).
   local mbdir target
   mbdir="$MOVE_BITWIG_DIR"
   if [[ -x $mbdir/scripts/uninstall.sh ]]; then
@@ -493,9 +379,6 @@ bitwig_move_uninstall_module() {
 }
 
 open_bitwig_now() {
-  # Launches Bitwig Studio without a project (the conversion flow opens it
-  # with an .als via core's open_in_bitwig; the controller-install tip only
-  # needs the app itself up).
   local bin
   bin="$(command -v "${BITWIG_BIN:-bitwig-studio}" 2>/dev/null || true)"
   if [[ -z $bin ]]; then
@@ -503,8 +386,6 @@ open_bitwig_now() {
     return 1
   fi
   info "launching Bitwig Studio"
-  # Detached (own session/process group): the manager exiting must not take
-  # Bitwig down with it.
   setsid "$bin" </dev/null >/dev/null 2>&1 3>&- &
   disown 2>/dev/null || true
   ok "Bitwig Studio opened ($!)"

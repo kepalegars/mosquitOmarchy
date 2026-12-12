@@ -2,12 +2,6 @@ package main
 
 import "testing"
 
-// TestUninstallKeyKeepsCatalogLines: uninstall keys survive normalization in
-// backend-routable shape. Regression test: catalog lines carry URLs, and the
-// old strip-at-first-colon turned
-// "WEB WhatsApp|https://web.whatsapp.com/|whatsapp" into
-// "//web.whatsapp.com/|whatsapp" — "Unknown module" for every webapp (and
-// the same fate for any APP/TUI/PLUG line with a colon in it).
 func TestUninstallKeyKeepsCatalogLines(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"reaper", "reaper"},
@@ -20,7 +14,6 @@ func TestUninstallKeyKeepsCatalogLines(t *testing.T) {
 		{"item:apps:APP GIMP|gimp", "APP GIMP|gimp"},
 		{"mosquitomarchy", "mosquitomarchy"},
 		{"plugins:mosquitomarchy", "mosquitomarchy"},
-		// Routing keys must keep their prefix: the backend dispatch is on it.
 		{"theme:rarity", "theme:rarity"},
 		{"stocktheme:nord", "stocktheme:nord"},
 		{"patch:reaper", "patch:reaper"},

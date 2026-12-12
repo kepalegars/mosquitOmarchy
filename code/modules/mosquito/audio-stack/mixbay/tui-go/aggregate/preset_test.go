@@ -74,14 +74,12 @@ func TestMakePresetBlocksKeepsChosenChannels(t *testing.T) {
 	if got := positions(p.Inputs[0]); got != "[ FL FR ]" {
 		t.Fatalf("stereo stream positions = %q", got)
 	}
-	// A whole node and one of its channels cannot both be selected.
 	if err := (Preset{Name: "ok", Outputs: []Member{
 		{Node: "card"},
 		{Node: "card", Channels: []string{"FL"}},
 	}}).Validate(); err == nil {
 		t.Fatal("whole node plus one channel must be refused")
 	}
-	// The fingerprint keeps the old length form so old recipes stay applicable.
 	if fp := strings.Join(p.Fingerprint, ","); !strings.Contains(fp, "pro-output-0|Audio/Sink|1") {
 		t.Fatalf("fingerprint changed format: %q", fp)
 	}

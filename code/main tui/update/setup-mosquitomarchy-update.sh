@@ -1,43 +1,4 @@
 #!/usr/bin/env bash
-# setup-mosquitomarchy-update.sh — update watchdog (module "mosquitomarchy-update").
-#
-# Installs two Omarchy hooks:
-#
-#   ~/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check
-#     POST-BOOT. At each desktop start it checks, in order:
-#
-#   1. the mosquitOmarchy GITHUB repo: is there a newer version than
-#      the local checkout? → notification, and the "update zone" rules apply:
-#        • OWNER → update the repo as fast as possible (commit + push).
-#        • USERS → self-update in an EMERGENCY via ./mosquitomarchy-setup.sh --update-repo.
-#        • RECOMMENDED → wait for the owner's update instead of pulling yourself.
-#   2. otherwise, pending Omarchy-related updates → PERSISTENT desktop
-#      notification, repeated at every boot until "omarchy update" is run.
-#      The "Review with opencode" action opens a terminal running opencode to
-#      review the pending update for conflicts with this package's customizations:
-#        • SIMPLE conflicts (renamed paths/keys breaking our blocks) → the review
-#          proposes the fixes for the corresponding mosquitOmarchy scripts.
-#        • DEEP conflicts (duplicated functions such as battery stay-awake /
-#          mega-caffeine, bar/idle overhaul) → the review proposes adjustments
-#          but does NOT integrate them before a discussion.
-#
-# Checks use the already-synced pacman databases (no network at boot), with a
-# weekly best-effort refresh (fakeroot pacman -Syu --print, no password). The
-# repo check uses `git ls-remote` (github.com, 15 s timeout), skipped if git or
-# the checkout is missing.
-#
-#   ~/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones
-#     POST-UPDATE. After `omarchy update` upgraded Omarchy, rebuilds the plugin
-#     clones (Levels Guard, Battery) whose upstream source moved, and only when
-#     the clone was not edited by hand (see the hook's header). Never installs
-#     anything, never uses sudo, always exits 0.
-#
-# Usage:
-#   ./setup-mosquitomarchy-update.sh    # install both hooks
-#   ./setup-mosquitomarchy-update.sh -y # install without confirmation
-#   ./setup-mosquitomarchy-update.sh -h # help
-#
-# Removal is handled by mosquitomarchy-setup.sh (module "mosquitomarchy-update").
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
@@ -70,9 +31,6 @@ ask(){
   r="${r:-$def}"; [[ "$r" =~ ^[oOyY] ]]
 }
 
-# The hook is written as a standalone file (no dependency on the repo path,
-# except the git checkout it is asked to watch): once installed it lives in
-# the user config and survives a repo removal.
 write_hook(){
   cat > "$DEST" <<'HOOK'
 #!/usr/bin/env bash
@@ -113,11 +71,11 @@ if command -v git >/dev/null 2>&1 && [[ -d "$REPO_DIR/.git" ]]; then
     remote_head="$(timeout 15 git -C "$REPO_DIR" ls-remote "$REPO_REMOTE" "refs/heads/$REPO_BRANCH" 2>/dev/null | head -1 | awk '{print $1}')"
     if [[ -n "$remote_head" && "$remote_head" != "$local_head" ]]; then
       cat > "$SCRIPTS_FLAG.msg" <<M
-Mise à jour des SCRIPTS disponible (repo mosquitOmarchy).
-  • PROPRIÉTAIRE : poussez cette version dès que possible (recommandé).
-  • URGENCE     : auto-update via ./mosquitomarchy-setup.sh --update-repo
-                   (avant de tirer soi-même, voir la zone "Updating").
-  • RECOMMANDÉ  : attendre la mise à jour du propriétaire.
+Scripts update available (mosquitOmarchy repo).
+  • OWNER       : push this version as soon as possible (recommended).
+  • EMERGENCY   : auto-update via ./mosquitomarchy-setup.sh --update-repo
+                   (before pulling yourself, see the "Updating" section).
+  • RECOMMENDED : wait for the owner's update.
 M
       printf '%s' "$(cat "$SCRIPTS_FLAG.msg")" > "$SCRIPTS_FLAG"
       # Short on purpose: long bodies get clipped by the notification daemon.
@@ -154,29 +112,29 @@ LIST="$(sed 's/^/     • /' "$REL")"
 # ── opencode review prompt ──
 PROMPT="$STATE_DIR/review.txt"
 {
-  printf 'Une mise à jour Omarchy concerne %s paquet(s) en attente :\n%s\n\n' "$COUNT" "$LIST"
+  printf 'An Omarchy update covers %s pending package(s):\n%s\n\n' "$COUNT" "$LIST"
   cat <<'EOF'
-Contexte : ce système utilise le package mosquitOmarchy (~/mosquitOmarchy),
-qui personnalise des fichiers maintenant susceptibles d'évoluer avec cette mise à jour :
-- ~/.config/hypr/bindings.lua                     (blocs -- >>> mosquitOmarchy_…)
-- ~/.config/hypr/hyprland.lua                      (blocs Handbrake / Touchpad)
-- ~/.config/omarchy/extensions/omarchy-menu.jsonc  (blocs // >>> mosquitOmarchy)
-- ~/.config/omarchy/plugins/                        (mosquito.battery, clones custom.lock/<user>.lock)
+Context: this system uses the mosquitOmarchy package (~/mosquitOmarchy),
+which customizes files that may change with this update:
+- ~/.config/hypr/bindings.lua                     (-- >>> mosquitOmarchy_… blocks)
+- ~/.config/hypr/hyprland.lua                      (Handbrake / Touchpad blocks)
+- ~/.config/omarchy/extensions/omarchy-menu.jsonc  (// >>> mosquitOmarchy blocks)
+- ~/.config/omarchy/plugins/                        (mosquito.battery, custom.lock/<user>.lock clones)
 - ~/.config/hypr/touchpad.lua
 - ~/.local/bin/                                     (backlight, power-helper,
                                                      mega-caffeine, guitarpro, …)
-- système : /etc/udev/rules.d/99-lenovo-charge-threshold.rules,
-            /usr/local/bin/power-helper, /opt/resolve (patch libav)
+- system: /etc/udev/rules.d/99-lenovo-charge-threshold.rules,
+            /usr/local/bin/power-helper, /opt/resolve (libav patch)
 
-Vérifie la mise à jour en attente pour les conflits possibles :
-1. CAS SIMPLE (chemins/clés renommés, références cassées dans nos blocs)
-   → propose les corrections pour les scripts mosquitOmarchy concernés.
-2. CAS PROFOND (fonctions dupliquées ex. battery stay-awake / mega-caffeine,
-   refonte du bar ou de l'idle) → NE PAS appliquer directement : propose des
-   ajustements et ne les intègre qu'après discussion.
+Check the pending update for possible conflicts:
+1. SIMPLE CASE (renamed paths/keys, broken references in our blocks)
+   → suggest fixes for the affected mosquitOmarchy scripts.
+2. DEEP CASE (duplicated features, e.g. battery stay-awake / mega-caffeine,
+   bar or idle rework) → do NOT apply directly: suggest adjustments and only
+   integrate them after discussion.
 
-Rends un rapport court : paquets concernés, fichiers de ce package potentiellement
-affectés, corrections proposées.
+Produce a short report: affected packages, files of this package that may be
+affected, proposed fixes.
 EOF
 } > "$PROMPT"
 
@@ -190,8 +148,8 @@ if [[ -n "$TERM" ]]; then
   ACTION="review=$TERM -e bash -lc 'echo; echo \"Review Omarchy update conflicts (opencode) — context: $PROMPT\"; echo; exec opencode'"
 fi
 
-TITLE="Mise à jour Omarchy : $COUNT paquet(s) en attente"
-BODY="Installées via 'omarchy update'. Démarrages suivants : nouvelle notification tant qu'elles ne sont pas installées.
+TITLE="Omarchy update: $COUNT pending package(s)"
+BODY="Installed via 'omarchy update'. Subsequent startups: a new notification as long as they are not installed.
 $LIST"
 
 if command -v notify-send >/dev/null 2>&1; then
@@ -218,8 +176,6 @@ else
   write_hook
 fi
 
-# The post-update hook is a repo file (kept separate so it can be tested on its
-# own); it is copied, not linked, so it survives a repo removal.
 if [[ ! -f $POST_SRC ]]; then
   warn "post-update hook source missing: $POST_SRC"
 else

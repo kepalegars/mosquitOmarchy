@@ -1,44 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - SuperFile (terminal file manager, launched as a regular app)
-# =============================================================================
-# Installs superfile (`spf`) as an app you simply launch — it does NOT take
-# over the default file-manager role. Concretely it sets up:
-#
-#   1. the `superfile` package (pacman, official repo; an AUR `superfile-git`
-#      providing the same `spf` binary is accepted too)
-#   2. an Omarchy applications-menu entry
-#      (~/.local/share/applications/superfile.desktop) that opens `spf` in a
-#      terminal, plus its icon in the hicolor theme
-#      (~/.local/share/icons/hicolor/256x256/apps/superfile.png, sourced from
-#      the official icon committed next to this script)
-#   3. Enter/Right on a `.sh`/`.bash`/`.zsh` (or a bare executable) runs it in
-#      a new terminal instead of opening it in the editor; editing is a
-#      separate action, using superfile's own editor hotkey and the
-#      Omarchy/system default editor ($EDITOR)
-#   4. an Omarchy theme (config.toml -> theme/omarchy.toml) generated from
-#      Omarchy's active theme, re-applied automatically on every Omarchy theme
-#      switch via a ~/.config/omarchy/hooks/theme-set.d/ hook
-#
-# Deliberately absent: `xdg-mime default superfile.desktop inode/directory`,
-# any default-file-manager .desktop role, the FileChooser
-# xdg-desktop-portal override, and any SUPER+SHIFT+F / Nautilus keybinding
-# override. Nothing here changes the system's file manager. Bind a shortcut to
-# SuperFile from the mosquitOmarchy TUI (Keybindings screen, "SuperFile" entry).
-#
-# Usage:
-#   ./setup-superfile.sh                # install
-#   ./setup-superfile.sh -y             # non-interactive install
-#   ./setup-superfile.sh --apply-theme  # regenerate theme only (used by the hook)
-#   ./setup-superfile.sh --status
-#   ./setup-superfile.sh --remove
-#
-# NOTE: the `pacman -S` step needs root — this script calls `sudo` inline for
-# exactly that line. Everything else is entirely user-scoped.
-# =============================================================================
-# --apply-theme is invoked non-interactively by the Omarchy theme-set hook;
-# keep gui-run from reopening the script in a terminal (there is none in a
-# desktop hook).
 for __a in "$@"; do [[ $__a == --apply-theme ]] && export GUI_RUN_EXEC=1; done
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
@@ -91,13 +51,7 @@ ask() {
   local r; read -rp "$1 [y/N] " r; [[ ${r:-n} =~ ^[yY] ]]
 }
 
-# -----------------------------------------------------------------------------
-# Package install (root-gated — see header note)
-# -----------------------------------------------------------------------------
 install_superfile_pkg() {
-  # Accepts either the official `superfile` package or an AUR `superfile-git`
-  # already providing the same `spf` binary — no need to fight a conflicting
-  # reinstall if the user already has one of them.
   if command -v spf >/dev/null 2>&1; then
     local existing; existing="$(pkg_has superfile && echo superfile || { pkg_has superfile-git && echo superfile-git; })"
     ok "spf already available${existing:+ ($existing installed)}"
@@ -108,12 +62,6 @@ install_superfile_pkg() {
   ok "superfile installed"
 }
 
-# -----------------------------------------------------------------------------
-# Menu entry + icon (regular app launcher — NOT a file-manager role)
-# -----------------------------------------------------------------------------
-# Launches `spf` inside a terminal window, matching the repo's other TUI
-# entries. foot is Omarchy's default terminal, so prefer it and fall back to
-# xdg-terminal-exec otherwise.
 superfile_launch_cmd() {
   if command -v foot >/dev/null 2>&1; then
     echo "foot -a org.omarchy.superfile -e spf"
@@ -168,11 +116,6 @@ remove_desktop_entry() {
   ok "superfile.desktop removed"
 }
 
-# The `superfile` PACKAGE ships /usr/share/applications/spf.desktop (root),
-# which shows a second, redundant "spf" entry in the Omarchy apps menu. We
-# shadow it with a user Hidden=true override so only our "SuperFile" entry
-# shows; the package file itself is never touched, and updates to the package
-# can't bring the entry back.
 SPF_PKG_DESKTOP="$APPS_DIR/spf.desktop"
 hide_pkg_spf_desktop() {
   mkdir -p "$APPS_DIR"
@@ -193,9 +136,6 @@ unhide_pkg_spf_desktop() {
   fi
 }
 
-# Strip the legacy "superfile-module-keybindings" block this module used to
-# inject into bindings.lua when it took over SUPER+SHIFT+F. That default-FM
-# role is gone; clean the stale block up so it stops overriding Nautilus.
 remove_legacy_keybindings() {
   [[ -f $HYPR_BINDINGS ]] || return 0
   if grep -q 'superfile-module-keybindings' "$HYPR_BINDINGS"; then
@@ -204,51 +144,9 @@ remove_legacy_keybindings() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# "Enter/Right on a script -> RUN it in a new terminal" (superfile's
-# [open_with] table)
-# -----------------------------------------------------------------------------
-# superfile's own default action for Enter/Right on a non-directory file is
-# `xdg-open <file>` (executeOpenCommand() in its source), unless the file's
-# extension has an entry in [open_with] — matched by
-# strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")), so an
-# extensionless executable matches the empty-string key "". superfile then
-# runs the [open_with] command *detached from the terminal*
-# (utils.DetachFromTerminal(): new session, stdin/stdout/stderr nil), so a
-# plain `sh = "bash"` would run the script with no visible output and no way
-# to interact with it. xdg-open has no useful default for a bare executable
-# (no matching MIME handler), so pressing Enter on one silently does
-# nothing. This routes shell scripts and bare executables to a small wrapper
-# that opens a NEW terminal; when installed, PDFs go to tdf in that terminal.
 
-# Extensions routed to $EXEC_WRAPPER: shell scripts plus bare executables
-# (no extension, or the chmod +x'd binaries superfile would otherwise hand to
-# xdg-open with no handler). If tdf is installed, PDFs also use the wrapper;
-# other file types keep their existing superfile/xdg-open handling.
 EXEC_OPEN_EXTS=(sh bash zsh)  # plus the bare "" (no extension) key, always added separately below
 
-# superfile's multi-select is the reason the audio plugin manager can take
-# several installers at once, and it is very close to undiscoverable.
-#
-# The keys that "confirm" something -- Enter, Right, `l` -- are the SAME keys
-# that toggle the selection while selection mode is active. So the natural
-# attempt, "select a few files and press Enter", appears to do nothing except
-# flip checkboxes, and the key you would press to get out is the one you just
-# pressed. There is no hint that selection mode exists at all.
-#
-# The way out is to leave selection mode first: `v` toggles it, so the flow is
-#   v, a (or A), v again, Enter
-# Two changes make that survivable:
-#
-#   * `a` joins the capital `A` on "select all", so either works.
-#
-# What this cannot fix is discoverability from inside superfile, so the audio
-# plugin manager's own screen has to name the keys. An invented key name would
-# be worse than nothing: superfile validates its hotkey file and would warn on a
-# field it does not know.
-#
-# superfile MERGES a partial hotkeys file into its defaults, so only the keys
-# being changed are written and everything else keeps working as shipped.
 write_select_hotkeys() {
   local hf
   hf="$(spf path-list 2>/dev/null | sed -n 's/.*Hotkeys file path[^/]*//p' | tr -d ' ' | tail -1)"
@@ -267,12 +165,6 @@ write_select_hotkeys() {
     ok "superfile hotkey: $k = [$v]"
   }
 
-  # `a` joins the capital `A`. These are the ONLY two keys worth touching:
-  # there is no per-item "select" key in superfile at all -- toggling an item is
-  # done by `confirm`, the same Enter/Right/`l` that opens a file. That is the
-  # whole reason the flow feels broken: inside selection mode the key you would
-  # press to confirm is the key that flips a checkbox, and binding around it is
-  # not possible because there is nothing else to bind.
   set_key file_panel_select_all_items "'a', 'A', ''"
   set_key change_panel_mode           "'v', ''"
 }
@@ -335,30 +227,15 @@ EOF
 
 remove_exec_open_wrapper() { rm -f "$EXEC_WRAPPER"; }
 
-# The pre-simplification install stored a chosen text editor here and routed
-# recognized text/code extensions through the wrapper above. There is no
-# editor option any more (editing uses superfile's own editor hotkey with
-# $EDITOR, the Omarchy/system default), so drop the stale preference.
 remove_legacy_editor_preference() { rm -f "$STATE_DIR/editor"; }
 
 write_open_with_exec_mappings() {
   mkdir -p "$SUPERFILE_CONFIG_DIR"
   if [[ ! -f $SUPERFILE_CONFIG ]]; then
-    # First run before superfile itself has ever generated one: a minimal
-    # file is enough, but superfile 1.6 prints a big "missing fields" error on
-    # every exit unless told to use its defaults silently.
     printf '# Generated by setup-superfile.sh — see https://superfile.dev/configure/superfile-config/ to customize further.\nignore_missing_fields = true\n\n[open_with]\n' > "$SUPERFILE_CONFIG"
   elif ! grep -q '^\[open_with\]' "$SUPERFILE_CONFIG"; then
-    # [open_with] MUST stay the LAST table in the file (TOML can't reopen a
-    # table once another one follows it) — safe to append since the config
-    # doesn't have one yet at all.
     printf '\n[open_with]\n' >> "$SUPERFILE_CONFIG"
   fi
-  # Drop the previously-managed block, then merge our keys in: the wrapper
-  # mapping for "" (bare executables) plus each shell-script extension. Any
-  # pre-existing key with the same name is replaced (duplicate TOML keys are
-  # invalid and the module owns these names); every other key in [open_with]
-  # — and every other table — is preserved untouched.
   sed -i '/# >>> superfile-module-exec-open >>>/,/# <<< superfile-module-exec-open <<</d' "$SUPERFILE_CONFIG"
   sed -i '/# >>> superfile-module-tdf-open >>>/,/# <<< superfile-module-tdf-open <<</d' "$SUPERFILE_CONFIG"
   local tmp; tmp="$(mktemp)"
@@ -405,13 +282,6 @@ remove_open_with_exec_mappings() {
   ok "superfile [open_with] script/executable mappings removed"
 }
 
-# -----------------------------------------------------------------------------
-# Omarchy theme sync (superfile follows the active Omarchy theme, not just at
-# install — a theme-set hook re-applies it on every Omarchy theme switch too)
-# -----------------------------------------------------------------------------
-# Merged from the former apply-omarchy-theme.sh: generates
-# ~/.config/superfile/theme/omarchy.toml from Omarchy's CURRENT active theme
-# colors and points config.toml at it. Idempotent — safe to re-run any time.
 apply_omarchy_theme() {
   [[ -f $OMARCHY_COLORS ]] || { warn "no active Omarchy theme found ($OMARCHY_COLORS) — skipping"; return 0; }
 
@@ -428,8 +298,6 @@ apply_omarchy_theme() {
   red="$(omarchy_color red)"
   blue="$(omarchy_color blue)"
 
-  # Bare fallbacks -- an Omarchy theme is expected to define all of these,
-  # but a partial/custom theme shouldn't crash the generator.
   accent="${accent:-#b5e61d}"; muted="${muted:-#4e9237}"
   background="${background:-#0d0d0b}"; dark_background="${dark_background:-$background}"
   foreground="${foreground:-#dbcfbf}"; dark_foreground="${dark_foreground:-$muted}"
@@ -506,7 +374,6 @@ EOF
   elif grep -q '^theme *=' "$SUPERFILE_CONFIG"; then
     sed -i 's/^theme *=.*/theme = "omarchy"/' "$SUPERFILE_CONFIG"
   else
-    # Top-level keys must come before any [table] header -- prepend.
     { printf 'theme = "omarchy"\n\n'; cat "$SUPERFILE_CONFIG"; } > "$SUPERFILE_CONFIG.tmp"
     mv "$SUPERFILE_CONFIG.tmp" "$SUPERFILE_CONFIG"
   fi
@@ -549,15 +416,10 @@ EOF
 
 remove_theme_hook() {
   rm -f "$THEME_HOOK_FILE"
-  # Stale artifact from the pre-merge install (a deployed copy of the old
-  # apply-omarchy-theme.sh) — no longer installed, clean it up if present.
   rm -f "$REAL_HOME/.local/bin/superfile-apply-omarchy-theme"
   ok "Omarchy theme-change hook removed"
 }
 
-# -----------------------------------------------------------------------------
-# --status
-# -----------------------------------------------------------------------------
 do_status() {
   info "SuperFile module status"
   echo "  • superfile package: $(pkg_has superfile && echo "installed ($(pacman -Q superfile | awk '{print $2}'))" || echo "not installed")"
@@ -578,9 +440,6 @@ do_status() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# --remove
-# -----------------------------------------------------------------------------
 do_remove() {
   remove_open_with_exec_mappings
   remove_exec_open_wrapper
@@ -591,9 +450,6 @@ do_remove() {
   unhide_pkg_spf_desktop
   remove_legacy_keybindings
   remove_legacy_editor_preference
-  # Stale state written by the pre-simplification default-FM era. The module no
-  # longer takes that role, so these files are meaningless; the system's XDG
-  # default is deliberately left untouched.
   rm -f "$STATE_DIR/prev-default-fm" "$STATE_DIR/fm-mode"
   rmdir "$STATE_DIR" 2>/dev/null || true
   command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
@@ -602,9 +458,6 @@ do_remove() {
   echo "  (uninstall manually if wanted: sudo pacman -Rns superfile)"
 }
 
-# -----------------------------------------------------------------------------
-# MAIN
-# -----------------------------------------------------------------------------
 if $STATUS_ONLY; then do_status; exit 0; fi
 if $REMOVE; then do_remove; exit 0; fi
 if $APPLY_THEME; then apply_omarchy_theme; exit 0; fi

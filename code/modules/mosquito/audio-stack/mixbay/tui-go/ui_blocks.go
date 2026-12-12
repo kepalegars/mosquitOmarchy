@@ -1,25 +1,7 @@
-// UI presets compose the shared mixbay blocks. The EVO renderer and the
-// UGM192 panel already draw from the same primitives (evoCanvas, boxTop/Side,
-// hslider, drawMeter*, drawStatusBarWith, drawHelpFooter); this table names
-// the composition so a community card can request the same blocks by data.
-//
-// Block → renderer
-//
-//	tabBar         evoRender.drawTabBar / ugmTabBar / singleTabBar
-//	controlsGrid   EVO Controls sections (inputs/outputs, mono/stereo)
-//	controlsSingle evoRender.ugmControlsBody (one software control + meter)
-//	mixerGrid      EVO MIXER bus matrix
-//	levelsColumns  drawLevelsBody / ugmLevelsBody
-//	statusBar      drawStatusBarWith
-//	help           drawHelpFooter
 package main
 
 import "mosquitomarchy.local/mosquitomixbay-tui/drivers"
 
-// presetBlockSets is the default composition of each preset, used when a card
-// does not declare ui.blocks. A declared list is authoritative for which tabs
-// and pages are drawn; the preset (or the device) still chooses the input
-// model, because a composition must match the controls it can drive.
 var presetBlockSets = map[string][]string{
 	"evo8":        {"tabBar", "controlsGrid", "mixerGrid", "levelsColumns", "statusBar", "help"},
 	"evo4":        {"tabBar", "controlsGrid", "mixerGrid", "levelsColumns", "statusBar", "help"},
@@ -29,8 +11,6 @@ var presetBlockSets = map[string][]string{
 	"auto":        {"controlsGrid", "statusBar", "help"},
 }
 
-// presetBlocks returns the default blocks for a preset, falling back to the
-// generic composition for an unknown one.
 func presetBlocks(preset string) []string {
 	if b, ok := presetBlockSets[preset]; ok {
 		return b
@@ -38,8 +18,6 @@ func presetBlocks(preset string) []string {
 	return presetBlockSets["auto"]
 }
 
-// hasBlock reports whether the active card asked for a block. An undeclared
-// composition keeps the preset's historical default.
 func (m model) hasBlock(b string) bool {
 	blocks := m.blocks
 	if len(blocks) == 0 {
@@ -53,13 +31,6 @@ func (m model) hasBlock(b string) bool {
 	return false
 }
 
-// controlModel names the input model behind the composition. A preset (or the
-// native device id) keeps its historical model; a card that declares blocks
-// on another preset picks one from them, but only when the card can actually
-// drive it. That is what routes a single-pair card to the one-control panel
-// and an auto card with a controls grid to the EVO frame, while an
-// action-only card (no controls, no mixer) stays on the picker with its
-// openers.
 func (m model) controlModel() string {
 	switch m.preset {
 	case "evo8", "evo4":
@@ -107,17 +78,12 @@ const (
 	modelLevels = "levels"
 )
 
-// uiPage is one viewable tab: the block that draws its body plus the window
-// id the renderers already use for it.
 type uiPage struct {
 	block string
 	label string
 	win   int
 }
 
-// pages returns the tabs the active composition may show, in tab-bar order.
-// Empty groups are skipped by the renderers, so a card with only outputs or
-// only meters still gets its page.
 func (m model) pages() []uiPage {
 	model := m.controlModel()
 	var out []uiPage
@@ -148,8 +114,6 @@ func (m model) pages() []uiPage {
 	return out
 }
 
-// currentPage returns the page to draw, falling back to the first one when
-// the stored window belongs to a composition the card no longer has.
 func (m model) currentPage() (uiPage, bool) {
 	pages := m.pages()
 	if len(pages) == 0 {
@@ -170,8 +134,6 @@ func (m model) currentPage() (uiPage, bool) {
 	return pages[0], true
 }
 
-// cyclePage moves to the next tab in the composition and keeps the nav stack
-// in step: only the mixer is a pushed screen.
 func (m *model) cyclePage() {
 	pages := m.pages()
 	if len(pages) < 2 {
@@ -191,16 +153,12 @@ func (m *model) cyclePage() {
 	m.showPage(next)
 }
 
-// showPage moves to a page and keeps the nav stack in step: only the mixer is
-// a pushed screen.
 func (m *model) showPage(next uiPage) {
 	wasMixer := m.top() == scrMixer
 	switch {
 	case next.block == "mixerGrid" && !wasMixer:
 		m.push(scrMixer)
 	case next.win == evoWinControls && wasMixer:
-		// Levels is drawn over the mixer stack entry, exactly as the evotui
-		// port did; only landing back on Controls pops it.
 		m.pop()
 	}
 	m.evo.setWindow(next.win)

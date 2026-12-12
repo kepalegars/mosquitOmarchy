@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// An aggregate's internal links touch hardware sinks but are not patchbay
-// wiring. --replace must never remove them and they must not change a saved
-// preset's fingerprint.
 const aggregateFixture = `[
  {"id":10,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"alsa_output.usb-Audient_EVO8-00.pro-output-0","media.class":"Audio/Sink","audio.channels":2,"api.alsa.card":3,"device.class":"sound"}}},
  {"id":11,"type":"PipeWire:Interface:Node","info":{"props":{"node.name":"agg_studio_pair","media.class":"Audio/Sink","audio.channels":2,"node.virtual":true}}},

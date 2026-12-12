@@ -1,44 +1,14 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// Taken verbatim from Pitchfork (plugins/io.github.kemezz.pitchfork):
-//   PitchDropdown.qml
-//   MIT License, Copyright (c) 2026 Hyeongjin
-//
-// It is copied rather than rewritten because its popup height policy IS the fix
-// it documents (see the note below): the kit's Dropdown sizes the popup to its
-// rows and then subtracts border and padding from that, so its list is always a
-// few pixels short of its content and scrolls by exactly that sliver. Rewriting
-// it would re-introduce the bug it exists to avoid.
-// ─────────────────────────────────────────────────────────────────────────────
 
-// A single-select dropdown, painted with the kit's control chrome but with its
-// own popup height policy.
-// The kit's own Dropdown sets the popup's total height to the height its rows
-// need, and the popup then subtracts its border and padding from that to size
-// the list -- so the list is always a few pixels shorter than its content and
-// every menu scrolls by exactly that sliver. A list that can be dragged two
-// pixels reads as broken rather than as scrollable, which is the reason this
-// component exists.
-// The policy here is: size the popup's *content* box, and give it either the
-// whole list or a half-row of the next one.
-//   rows <= maxVisibleRows   the exact height of the rows, and the list is
-//                            made non-interactive, so it cannot move at all
-//   rows >  maxVisibleRows   one row short of the cap plus half of the next,
-//                            so the cut-off row is itself the affordance
 
 import QtQuick
 import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
-// `options` takes { value, label } rows, which is the shape Tunings.js
-// already produces. Keyboard handling matches the kit so the panel's own
-// cursor rules still apply: Enter or Space opens, Esc closes, j/k or the
-// arrows walk, Enter selects.
 Item {
     id: root
 
     property string label: ""
-    // Input only: the component never writes it. See selectCurrent below.
     property string value: ""
     property var options: []
     property color foreground: Color.popups.text
@@ -49,12 +19,7 @@ Item {
     property int rowHeight: Style.spacing.controlHeight
     property int popupRowHeight: Style.spacing.popupRowHeight
     property int rowSpacing: Style.spacing.labelGap
-    // How many rows may be shown in full. Nine or more inputs is where the
-    // half-row peek starts; below that every menu fits exactly.
     property int maxVisibleRows: 8
-    // Panel-cursor flag, as on the kit's controls: a panel that runs its own
-    // keyboard cursor paints the trigger through this rather than through Qt
-    // focus.
     property bool hasCursor: false
     readonly property var popupBorderSpec: Border.localOrSurfaceSpec("popups", "border", root.popupBorder, Color.popups.border, Style.normalBorderWidth)
     readonly property bool popupOpen: popup.opened
@@ -184,8 +149,6 @@ Item {
                 x: 0
                 y: trigger.height + Style.spacing.xxs
                 width: trigger.width
-                // The content box, not the outer height: the padding below is
-                // then added on top of it rather than eaten out of it.
                 contentHeight: root.listHeight
                 padding: Style.spacing.hairline
                 leftPadding: Border.left(root.popupBorderSpec) + Style.spacing.hairline
@@ -217,12 +180,6 @@ Item {
                         return -1;
                     }
 
-                    // Emits and does not assign. The kit's dropdown writes
-                    // the new value onto its own `value` property, which
-                    // destroys the caller's binding to it -- and the panel
-                    // needs that binding intact, because choosing an
-                    // instrument can reset the tuning row underneath it and
-                    // the trigger has to follow.
                     function selectCurrent() {
                         if (optionList.currentIndex < 0 || optionList.currentIndex >= root.options.length)
                             return ;
@@ -235,8 +192,6 @@ Item {
                     model: root.options
                     currentIndex: -1
                     clip: true
-                    // A list that fits has nothing to scroll, so it does not
-                    // accept a drag or a wheel event either.
                     interactive: root.overflowing
                     boundsBehavior: Flickable.StopAtBounds
                     Keys.priority: Keys.BeforeItem
@@ -269,10 +224,6 @@ Item {
                         radius: Style.cornerRadius
                         color: option.onCursor ? Style.hoverFillFor(root.foreground, root.accent) : "transparent"
 
-                        // Which row is in force, shown alongside which row the
-                        // cursor is on. The kit's dropdown paints only the
-                        // cursor, so an open menu says where you are but not
-                        // what you already chose.
                         Text {
                             id: mark
 

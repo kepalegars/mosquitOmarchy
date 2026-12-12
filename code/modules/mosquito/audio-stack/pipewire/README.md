@@ -79,7 +79,7 @@ forces the current values and sets the persisted config aside for the session.
   or buffer size mid-session is a good way to get audio crackles.
   `PIPEWIRE_AUTOLOCK=no` starts them editable.
 - **L** locks the values immediately; when locked, **L** replaces the panel's
-  interface with an inline confirmation ("Unlock PipeWire settings? Changing
+  interface with an inline confirmation ("Unlock PipeWire Settings? Changing
   the sample rate or buffer size can cause audio crackles.") inside the same
   panel, without resizing it. Accepting restores the arrows and editing.
 

@@ -7,8 +7,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// The key picker only lists SUPER + X; anything else (SUPER + ALT + M, …)
-// needs a manual entry row to be reachable at all.
 func TestKeyPickerOffersManualEntry(t *testing.T) {
 	m := initialModel()
 	m.kbFree = []string{"SUPER + A", "SUPER + B"}
@@ -25,8 +23,6 @@ func TestKeyPickerOffersManualEntry(t *testing.T) {
 	}
 }
 
-// A combo picked from the "free" list is checked too: that list only knows
-// bindings.lua, so another hypr config can still own the key.
 func TestPickedKeyAlsoChecksOwner(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 34
@@ -53,8 +49,6 @@ func TestManualKeyWarnsBeforeOverriding(t *testing.T) {
 		t.Fatalf("submitting the key did not return to the picker: top=%v step=%d", mm.top(), mm.kbInputStep)
 	}
 
-	// Backend says the combo is already owned: the confirm must say so and
-	// carry "force" so kb-add knows the user accepted the override.
 	mm, _ = mm.update(kbCheckMsg{combo: "SUPER + ALT + M", taken: true, where: "Omarchy default (Launch terminal)", overridable: true})
 	if mm.top() != scrConfirm {
 		t.Fatalf("taken key did not ask for confirmation: top=%v", mm.top())
@@ -66,7 +60,6 @@ func TestManualKeyWarnsBeforeOverriding(t *testing.T) {
 		t.Fatalf("warning missing the existing owner: %q", mm.pendingMsg)
 	}
 
-	// A free combo goes through the same confirm, without the override.
 	mm, _ = mm.update(kbCheckMsg{combo: "SUPER + SHIFT + F12"})
 	if mm.top() != scrConfirm || len(mm.pendingArgs) != 4 {
 		t.Fatalf("free key confirm wrong: top=%v args=%v", mm.top(), mm.pendingArgs)
@@ -76,8 +69,6 @@ func TestManualKeyWarnsBeforeOverriding(t *testing.T) {
 	}
 }
 
-// A conflict declared after our block cannot be overridden: no "Bind anyway"
-// prompt, and the manual entry comes back with its text for editing.
 func TestUnsolvableConflictReturnsToEntry(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 34
@@ -95,8 +86,6 @@ func TestUnsolvableConflictReturnsToEntry(t *testing.T) {
 	}
 }
 
-// Cancelling a bind prompt (plain or "Bind anyway") resumes the manual entry
-// instead of dropping its text.
 func TestCancelBindPromptResumesEntry(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 34

@@ -2,14 +2,6 @@ package profiles
 
 import "strings"
 
-// USB identity is the stable half of a card's identity: the kernel, Pactl and
-// a profile disagree on display names ("Fireface UCX II (24060185)" versus
-// "RME Fireface UCX II"), but the vendor/product pair does not change. A card
-// may declare an 'x' wildcard in its product id ("3xxx") because a vendor's
-// Class Compliant family shares one product range: the wildcard says "an RME
-// CC card", and the name still has to pick the model.
-
-// usbIDMatch compares a card's id pattern with the real one Pactl reports.
 func usbIDMatch(pattern, id string) bool {
 	pattern, id = normalizeUSBID(pattern), normalizeUSBID(id)
 	if pattern == "" || id == "" || len(pattern) != len(id) {
@@ -29,9 +21,6 @@ func normalizeUSBID(s string) string {
 
 func usbIDExact(id string) bool { return !strings.Contains(normalizeUSBID(id), "x") }
 
-// USBCards returns the installed and embedded cards whose USB identity
-// matches. Both sources are needed: an installed card may be missing from a
-// stale index, and an embedded card may not be installed yet.
 func USBCards(vid, pid string) []Card {
 	var out []Card
 	seen := map[string]bool{}
@@ -45,11 +34,6 @@ func USBCards(vid, pid string) []Card {
 	return out
 }
 
-// PickUSBCard narrows the cards sharing a USB identity by the connected name.
-// An exact product id names one model, so it is enough on its own. A wildcard
-// family must match the name: the longest display (vendor prefix ignored) or
-// card_match contained in it wins, and ambiguity reports no match rather than
-// offering another model's mixer.
 func PickUSBCard(cards []Card, name string) (Card, bool) {
 	if len(cards) == 1 && usbIDExact(cards[0].Spec.USBVID) && usbIDExact(cards[0].Spec.USBPID) {
 		return cards[0], true
@@ -67,8 +51,6 @@ func PickUSBCard(cards []Card, name string) (Card, bool) {
 			l = len(d)
 		}
 		for _, m := range c.Spec.CardMatch {
-			// "Fireface UCX II at" is the kernel's long name; the connected
-			// string may stop before the " at usb-…" tail.
 			if mm := sameName(strings.TrimSuffix(m, " at")); mm != "" && strings.Contains(n, mm) && len(mm) > l {
 				l = len(mm)
 			}

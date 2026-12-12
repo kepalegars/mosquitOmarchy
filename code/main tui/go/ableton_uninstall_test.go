@@ -10,15 +10,9 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestStartUninstallRoutesAbletonToItsOwnFlow: Ableton cannot go through the
-// generic uninstall confirm — it opens the module's own one-edition-at-a-time
-// flow before confirming. startUninstall must therefore hand the terminal to
-// that flow (a non-nil command) and stash any keys batched behind Ableton so
-// they resume afterwards.
 func TestStartUninstallRoutesAbletonToItsOwnFlow(t *testing.T) {
 	m := initialModel()
 
-	// Ableton alone: no confirm screen, a command is returned, nothing stashed.
 	m2, cmd := m.startUninstall([]string{"ableton-wires-wl"}, "Uninstall Ableton?")
 	if cmd == nil {
 		t.Fatalf("ableton uninstall produced no command (its flow never ran)")
@@ -30,7 +24,6 @@ func TestStartUninstallRoutesAbletonToItsOwnFlow(t *testing.T) {
 		t.Fatalf("ableton uninstall opened the generic confirm instead of its own flow")
 	}
 
-	// Ableton batched with another module: the other waits until it returns.
 	m3, cmd := m.startUninstall([]string{"ableton-wires-wl", "reaper"}, "Uninstall 2 items?")
 	if cmd == nil {
 		t.Fatalf("batched ableton uninstall produced no command")
@@ -40,10 +33,6 @@ func TestStartUninstallRoutesAbletonToItsOwnFlow(t *testing.T) {
 	}
 }
 
-// TestStartAbletonInstallHoldsRestOfPlan: Ableton's install runs in its own
-// interactive terminal flow. Any other module batched with it must wait and
-// be applied once it returns, instead of being handed to the non-interactive
-// actions runner.
 func TestStartAbletonInstallHoldsRestOfPlan(t *testing.T) {
 	m := initialModel()
 	m2, cmd := m.startAbletonInstall("ableton-wires-wl", []string{"apps\tableton-wires-wl\treaper", "tweaks\tfoo"})
@@ -76,8 +65,6 @@ func TestCleanAbletonLog(t *testing.T) {
 	}
 }
 
-// debugfs rdump's ownership warnings are harmless for a home install and must
-// not make the log look like a failed step, but a real debugfs error must stay.
 func TestCleanAbletonLogDropsRdumpNoise(t *testing.T) {
 	raw := "step 6 copying\ndebugfs 1.47.4 (6-Mar-2025)\n" +
 		"dump_file: Operation not permitted while changing ownership of opt/push3/Live\n" +
@@ -95,9 +82,6 @@ func TestCleanAbletonLogDropsRdumpNoise(t *testing.T) {
 	}
 }
 
-// TestAbletonErrorKeepsLogFrame: a failed module run must not fall straight
-// back to the menu. It asks to view the transcript, and that transcript is a
-// real scrInfo (so `c` copies it).
 func TestAbletonErrorKeepsLogFrame(t *testing.T) {
 	m := initialModel()
 	m.lastOutput = "# exit: exit status 1\nstep 4 failed"

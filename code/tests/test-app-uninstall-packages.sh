@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Explicit module uninstalls remove their packages regardless of the setup -y
-# flag, while delegating KeePassXC/Zen integration cleanup and keeping user data.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

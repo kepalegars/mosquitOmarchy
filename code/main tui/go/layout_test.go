@@ -9,23 +9,8 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// This file is the end-to-end guard on the layout rule documented in
-// code/lib/tui-kit/responsive.go. Every other test in this package checks
-// behaviour at ONE size (usually 120x40). These check geometry at EVERY size,
-// because the reported bug was never "the TUI is wrong" — it was "the TUI is
-// wrong in a 74x18 tile, or a 100x24 one, and looks fine in the terminal I
-// happened to test in".
-
-// ansiSGR strips the colour escapes so geometry is measured on the
-// visible text, not on the escape bytes.
 var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
 
-// TestViewNeverOverflows renders every screen at every tile size and asserts
-// the composed output fits the window exactly.
-//
-// The symptom this replaces: a screen taller than the terminal does not get
-// cut off, it makes the terminal SCROLL, taking the title out of view. So
-// "too many lines" and "the banner vanished" are the same bug, and only the
 // line count catches it.
 func TestViewNeverOverflows(t *testing.T) {
 	screens := []struct {
@@ -45,9 +30,6 @@ func TestViewNeverOverflows(t *testing.T) {
 		{"theme-image", []screen{scrMain, scrThemeImage}},
 		{"theme-done", []screen{scrMain, scrThemeDone}},
 	}
-	// Tile shapes actually seen in a Hyprland tiling layout: narrow and short
-	// (a quarter of a 1080p screen), a phone-ish portrait half, a wide-short
-	// strip, and the comfortable fullscreen sizes.
 	sizes := [][2]int{
 		{74, 18}, {80, 20}, {90, 22}, {100, 24}, {110, 26},
 		{120, 30}, {140, 36}, {160, 50},
@@ -80,13 +62,6 @@ func TestViewNeverOverflows(t *testing.T) {
 	}
 }
 
-// TestHomeTitleNeverWraps is the specific regression for the shredded wordmark.
-//
-// BoxedMosquitOmarchy is 121 columns. It was rendered at whatever width the
-// window happened to be and lipgloss hard-wrapped it, so in any tile under 121
-// columns the banner showed vertical slices of glyphs instead of the word.
-// A wrapped title is detected by its shape: the art's rows all start and end
-// with a box-drawing character, and a wrapped one has stray fragments.
 func TestHomeTitleNeverWraps(t *testing.T) {
 	for w := 30; w <= 200; w++ {
 		for _, h := range []int{10, 18, 24, 40, 60} {
@@ -106,11 +81,6 @@ func TestHomeTitleNeverWraps(t *testing.T) {
 	}
 }
 
-// TestHomeTitleMatchesItsReserve asserts the banner occupies exactly the rows
-// the picker was laid out to leave free. These were two independent
-// calculations (a hardcoded 14, chosen by a magic w<74 threshold, versus
-// whatever the renderer produced), so when they disagreed the title was what
-// got clipped.
 func TestHomeTitleMatchesItsReserve(t *testing.T) {
 	for w := 40; w <= 200; w += 7 {
 		for h := 10; h <= 60; h += 5 {
@@ -126,9 +96,6 @@ func TestHomeTitleMatchesItsReserve(t *testing.T) {
 	}
 }
 
-// TestContentSizeFitsTheGap asserts the panel each screen is told to render
-// actually fits between the title and the shortcut bar, at every size. This is
-// the arithmetic that produced the +4 / +2 / +17 row overflows.
 func TestContentSizeFitsTheGap(t *testing.T) {
 	for w := 40; w <= 200; w += 3 {
 		for h := 10; h <= 60; h += 2 {
@@ -148,9 +115,6 @@ func TestContentSizeFitsTheGap(t *testing.T) {
 	}
 }
 
-// The panel is capped at ManagerContent.MaxW so a list stays readable on a wide
-// terminal, but the title ladder must NOT be measured against that same cap:
-// the 121-column wordmark has to use the window's real width.
 func TestHomeTitleUsesTheWindowNotThePanelCap(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 200, 44
@@ -161,19 +125,12 @@ func TestHomeTitleUsesTheWindowNotThePanelCap(t *testing.T) {
 		t.Errorf("on a 200-column terminal the title is not the boxed wordmark: %q", title)
 	}
 
-	// The 121-column art cannot fit 80 columns; it must degrade to the
-	// one-line box, not wrap.
 	m.w = 80
 	if title := ansiSGR.ReplaceAllString(m.homeTitle(), ""); strings.Contains(title, "███") || !strings.Contains(title, "┌") {
 		t.Errorf("on an 80-column terminal the title should be the one-line box: %q", title)
 	}
 }
 
-// TestHomeTitleUsesOneColumnOfMargin pins the margin arithmetic: the boxed
-// wordmark is 121 columns, and the layout keeps one column of breathing room
-// each side, so 123 columns is the narrowest window that can still show it.
-// The margin used to be subtracted twice, which pushed that boundary out to 125
-// and demoted the title in windows that had room for it.
 func TestHomeTitleUsesOneColumnOfMargin(t *testing.T) {
 	for _, tc := range []struct {
 		w    int
@@ -188,9 +145,6 @@ func TestHomeTitleUsesOneColumnOfMargin(t *testing.T) {
 	}
 }
 
-// TestHomeTitleIsASCIIAtTheDefaultWindow guards the cell size the floating
-// window must provide for the one-line 121-column wordmark. install-tui.sh
-// sizes it for this; the title must be the ANSI Shadow art there, not the box.
 func TestHomeTitleIsASCIIAtTheDefaultWindow(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 130, 36
@@ -206,8 +160,6 @@ func TestHomeTitleIsASCIIAtTheDefaultWindow(t *testing.T) {
 	}
 }
 
-// Whatever the terminal, no title line may be wider than the window, and the
-// title must never exceed the rows it budgeted for.
 func TestHomeTitleNeverOverflows(t *testing.T) {
 	for w := 20; w <= 240; w += 7 {
 		m := initialModel()

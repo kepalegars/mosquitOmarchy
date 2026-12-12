@@ -1,179 +1,179 @@
-# douze + Omarchy360 — étude complète et plan d'intégration Mixbay
+# douze + Omarchy360 — full study and Mixbay integration plan
 
-> Sources étudiées (clones du 31/10/2026) :
-> - `xenicle/douze` — daemon/CLI de contrôle SSL 12, protocole USB rétro-ingénierié.
-> - `FenrirRhogar/omarchy360` — plugin Omarchy (barre + overlay) pour ce daemon.
-> - `07dcolem/omarchy-target-boot` — plugin « reboot into » (utilisé comme
->   référence pour le module `reboot-into-windows`, pas pour l'audio).
+> Sources studied (clones from 31/10/2026):
+> - `xenicle/douze` — control daemon/CLI for the SSL 12, reverse-engineered USB protocol.
+> - `FenrirRhogar/omarchy360` — Omarchy plugin (bar + overlay) for that daemon.
+> - `07dcolem/omarchy-target-boot` — "reboot into" plugin (used as a
+>   reference for the `reboot-into-windows` module, not for audio).
 >
-> Ce rapport est un document de travail : il décrit ce que font les projets,
-> ce qui est réutilisable dans Mixbay, et ce qui ne l'est pas (licences,
-> dépendances, limites matérielles).
+> This report is a working document: it describes what the projects do,
+> what is reusable in Mixbay, and what is not (licenses,
+> dependencies, hardware limitations).
 
 ---
 
-## 1. Résumé exécutif
+## 1. Executive summary
 
-**douze** fait pour la SSL 12 ce que Mixbay fait pour l'EVO : il rend contrôlable
-en logiciel ce que le boîtier n'expose pas en standard. La différence est que
-l'EVO passe par un petit module noyau (`evo_raw`, ioctl USB), alors que la
-SSL 12 a un **second périphérique USB vendor-specific** (`31e9:0024`) dont le
-protocole a été capturé et décodé. douze est donc à la fois :
+**douze** does for the SSL 12 what Mixbay does for the EVO: it makes
+controllable in software what the box does not expose as standard. The difference is that
+the EVO goes through a small kernel module (`evo_raw`, USB ioctl), whereas the
+SSL 12 has a **second vendor-specific USB device** (`31e9:0024`) whose
+protocol has been captured and decoded. douze is therefore at once:
 
-- un **driver userspace** (pyusb/libusb) qui possède l'interface de contrôle,
-- un **daemon HTTP local** (`127.0.0.1:1212`) qui garde l'état, le pousse à la
-  carte et sert des événements (mètres, boutons façade, horloge),
-- une **GUI web** et un **hôte VST3** (`Douze FX`) qui insère des plugins dans
-  le graphe PipeWire.
+- a **userspace driver** (pyusb/libusb) that owns the control interface,
+- a **local HTTP daemon** (`127.0.0.1:1212`) that keeps state, pushes it to the
+  card and serves events (meters, front-panel buttons, clock),
+- a **web GUI** and a **VST3 host** (`Douze FX`) that inserts plugins into
+  the PipeWire graph.
 
-**Omarchy360** est une façade native Omarchy (QML/Quickshell) de ce daemon :
-strips, bus de cue, monitoring, boutons USER, profils, page « apps » avec
-routage par application et mètres. Il ne touche jamais l'USB lui-même : il
-consomme l'API HTTP de douze et PipeWire pour le reste.
+**Omarchy360** is a native Omarchy front end (QML/Quickshell) for that daemon:
+strips, cue bus, monitoring, USER buttons, profiles, an "apps" page with
+per-application routing and meters. It never touches USB itself: it
+consumes douze's HTTP API and PipeWire for the rest.
 
-Pour Mixbay, les points les plus réutilisables sont :
+For Mixbay, the most reusable parts are:
 
-1. **La couche d'accueil « première connexion »** : prompt unique par interface
-   (udev, kmod, split PipeWire, règle WirePlumber), accepté une fois.
-2. **Les recettes PipeWire « Pro Audio »** : découpage d'un sink 8 canaux en
-   quatre stéréos, `node.passive`, `dont-reconnect`, `target.object`, et la
-   règle anti-suspend WirePlumber.
-3. **La politique udev** : `TAG+="uaccess"` **numéroté sous 73**, sinon la règle
-   est silencieusement ignorée.
-4. **Le modèle de mixer** d'Omarchy360 (strips, bus, DIR, FOLLOW, liens stéréo,
-   routage par app) : c'est de la logique pure, portable en Go.
-5. **La méthode de reverse engineering** : captures USB, fixtures, écritures
-   seulement observées, shadow des contrôles write-only.
+1. **The "first connection" onboarding layer**: a single prompt per interface
+   (udev, kmod, PipeWire split, WirePlumber rule), accepted once.
+2. **The PipeWire "Pro Audio" recipes**: splitting an 8-channel sink into
+   four stereos, `node.passive`, `dont-reconnect`, `target.object`, and the
+   WirePlumber anti-suspend rule.
+3. **The udev policy**: `TAG+="uaccess"` **numbered below 73**, otherwise the rule
+   is silently ignored.
+4. **Omarchy360's mixer model** (strips, bus, DIR, FOLLOW, stereo links,
+   per-app routing): this is pure logic, portable to Go.
+5. **The reverse engineering method**: USB captures, fixtures, only
+   observed writes, shadowing of write-only controls.
 
-Ce qui n'est **pas** réutilisable tel quel : le code de douze est **AGPLv3**.
-MosquitOmarchy est MIT. On peut reprendre les **faits de protocole** (CC0) et
-réimplémenter, ou garder douze comme **daemon externe** et parler à son API
-HTTP — c'est la voie recommandée pour Mixbay. Omarchy360 est MIT : sa logique
-UI peut être reprise avec attribution.
+What is **not** reusable as is: douze's code is **AGPLv3**.
+MosquitOmarchy is MIT. You can reuse the **protocol facts** (CC0) and
+reimplement, or keep douze as an **external daemon** and talk to its HTTP
+API — that is the recommended path for Mixbay. Omarchy360 is MIT: its UI
+logic can be reused with attribution.
 
 ---
 
-## 2. douze — architecture réelle
+## 2. douze — actual architecture
 
-### 2.1 Fichiers et responsabilités
+### 2.1 Files and responsibilities
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `tools/sslctl.py` | CLI de contrôle : `status`, `show`, `master`, `channel`, `fader`, `route`, `48v`, `hpf`, `inst`, `phase`, `dim`, `cut`, `mono`, `alt`, `talk`, `altspk`, `loopback`, `bus`, `user`, `sync`. Maintient l'état logique dans `~/.config/sslctl/state.json` et le compile vers la matrice de gains. |
-| `tools/douze.py` | Daemon : handshake USB, keepalive 150 ms, lecture des mètres, restauration de l'état au branchement, API HTTP `GET /state`, `POST /api`, `GET /events` (SSE), GUI web. |
-| `tools/douze.html` | GUI web locale (http://localhost:1212) : mixer, monitoring, profils, FX. |
-| `tools/douzefx.py` + `fx/` | Hôte VST3 : un process par strip, chaîne de plugins, micro/sink virtuel, scan un process jetable par fichier. |
-| `tools/install-pipewire.sh` | Trouve le nom du nœud ALSA de la carte (contient le numéro de série), remplit le template et installe la règle WirePlumber. |
-| `tools/sslctl.py` / `ssldecode.py` / `usbdump.py` | Outils de capture/décodage du protocole. |
-| `PROTOCOL.md` | Notes de rétro-ingénierie, domaine public CC0. |
-| `captures/` | Captures `.pcapng` + journal des expériences. |
-| `systemd/douze.service` | Service utilisateur, `WantedBy=graphical-session.target`. |
+| `tools/sslctl.py` | Control CLI: `status`, `show`, `master`, `channel`, `fader`, `route`, `48v`, `hpf`, `inst`, `phase`, `dim`, `cut`, `mono`, `alt`, `talk`, `altspk`, `loopback`, `bus`, `user`, `sync`. Keeps the logical state in `~/.config/sslctl/state.json` and compiles it into the gain matrix. |
+| `tools/douze.py` | Daemon: USB handshake, 150 ms keepalive, meter reads, state restore on plug-in, HTTP API `GET /state`, `POST /api`, `GET /events` (SSE), web GUI. |
+| `tools/douze.html` | Local web GUI (http://localhost:1212): mixer, monitoring, profiles, FX. |
+| `tools/douzefx.py` + `fx/` | VST3 host: one process per strip, plugin chain, virtual mic/sink, one throwaway process per file for scanning. |
+| `tools/install-pipewire.sh` | Finds the card's ALSA node name (contains the serial number), fills in the template and installs the WirePlumber rule. |
+| `tools/sslctl.py` / `ssldecode.py` / `usbdump.py` | Protocol capture/decoding tools. |
+| `PROTOCOL.md` | Reverse engineering notes, public domain CC0. |
+| `captures/` | `.pcapng` captures + experiment log. |
+| `systemd/douze.service` | User service, `WantedBy=graphical-session.target`. |
 
-### 2.2 Le modèle central : une matrice de gains, pas un mixer
+### 2.2 The core model: a gain matrix, not a mixer
 
-Le boîtier n'a **ni faders, ni pans, ni mutes, ni solos**. Il expose une
-**matrice de gains crosspoint** source → bus. SSL 360 (et douze) émule le reste
-côté hôte :
+The box has **no faders, no pans, no mutes, no solos**. It exposes a
+**source → bus crosspoint gain matrix**. SSL 360 (and douze) emulates the rest
+on the host side:
 
 ```
-instance = 30 × couche + slot_source
-couches : 0/1 = Mix 1-2 L/R
+instance = 30 × layer + source_slot
+layers  : 0/1 = Mix 1-2 L/R
           2/3 = Line 3-4 L/R
           4/5 = HP A L/R
           6/7 = HP B L/R
 slots   : 0/1 = Playback 1-2 L/R, 2/3 = Pb 3-4, 4/5 = Pb 5-6, 6/7 = Pb 7-8,
-          8–11 = Analogiques 1–4, 24–28 = retours de bus
-valeur  : gain linéaire u32 LE, 0 dB = 2^25, 0 = -∞
+          8–11 = Analog 1–4, 24–28 = bus returns
+value   : linear gain u32 LE, 0 dB = 2^25, 0 = -∞
 ```
 
-- **Fader mono** : même valeur dans les deux couches L/R du bus.
-- **Fader stéréo** : slot L → couche L, slot R → couche R.
-- **Pan** : loi à puissance constante, **−3 dB au centre** ; cellule =
-  niveau + pan.
-- **Cut** : écrit 0 dans les cellules du canal, puis restaure.
-- **Solo** : écrit 0 dans les cellules de tous les autres canaux, toutes
-  couches, puis restaure.
-- **DIR** : source à 0 dB dans le bus cible + sends à -∞ ; OFF restaure.
-- **FOLLOW MIX 1-2** : booléen device (sub 07, contrôle 7) ; un bus qui suit
-  ignore ses propres sends **et DIR** — d'où le correctif Omarchy360 qui
-  coupe FOLLOW quand DIR s'active.
-- **AFL** : mix principal à -∞ + retour bus (slots 26/27) à 0 dB, puis
-  restauration.
+- **Mono fader**: same value in both L/R layers of the bus.
+- **Stereo fader**: slot L → layer L, slot R → layer R.
+- **Pan**: constant-power law, **−3 dB at center**; cell =
+  level + pan.
+- **Cut**: writes 0 into the channel's cells, then restores.
+- **Solo**: writes 0 into the cells of all other channels, all
+  layers, then restores.
+- **DIR**: source at 0 dB into the target bus + sends at -∞; OFF restores.
+- **FOLLOW MIX 1-2**: device boolean (sub 07, control 7); a bus that follows
+  ignores its own sends **and DIR** — hence the Omarchy360 fix that
+  disables FOLLOW when DIR is activated.
+- **AFL**: main mix at -∞ + bus return (slots 26/27) at 0 dB, then
+  restoration.
 
-Conséquence pour Mixbay : le même découpage « état logique → compilation vers
-les contrôles matériels » est déjà celui de l'EVO (shadow MU60, snapshots). Un
-driver SSL 12 dans Mixbay devrait garder un état logique identique et écrire
-la matrice, pas exposer des « faders » inexistants.
+Consequence for Mixbay: the same split of "logical state → compilation into
+hardware controls" is already the EVO's (MU60 shadow, snapshots). An SSL 12
+driver in Mixbay should keep an identical logical state and write
+the matrix, not expose non-existent "faders".
 
-### 2.3 Le protocole USB en une page
+### 2.3 The USB protocol in one page
 
-Topologie : la SSL 12 est un hub Microchip interne `0424:2422` avec deux
-périphériques :
+Topology: the SSL 12 is an internal Microchip hub `0424:2422` with two
+devices:
 
-| Port | VID:PID | Rôle |
+| Port | VID:PID | Role |
 |---|---|---|
-| 1 | `31e9:0024` | « SSL Control I/F », vendor-specific, bulk EP `0x81` IN / `0x02` OUT, 64 octets |
-| 2 | `31e9:0005` | « SSL 12 », audio UAC2, `snd-usb-audio` |
+| 1 | `31e9:0024` | "SSL Control I/F", vendor-specific, bulk EP `0x81` IN / `0x02` OUT, 64 bytes |
+| 2 | `31e9:0005` | "SSL 12", UAC2 audio, `snd-usb-audio` |
 
-- **Aucun driver noyau** ne s'attache au contrôle : accès libusb direct.
-- Trame : `ff | opcode | len | payload | checksum`, checksum =
-  `(opcode + len + somme(payload)) & 0xff`.
-- IN : chaque paquet USB de 64 octets commence par `31 xx`, puis un flux
-  d'octets continu ; il faut retirer l'en-tête de chaque tranche et
-  réassembler.
-- Handshake : `ff 01`, `ff 02`, `ff 05`, `ff 4b`, `ff 4e`, puis 36 × `ff 13`
-  (groupes/LED), puis des `0x6b` (get/set paramètre).
-- Keepalive `0x1b` toutes les 150 ms ; mètres `0x6c sub 09` ~20–25 trames/s.
-- Les réponses `0x6b` reviennent en `0x6c` (opcode+1).
-- Les sets continus (sub 06) n'ont pas d'ACK ; les booléens (sub 04) ont un
-  écho sub 05.
-- `MU60` (mixer EVO) n'existe pas ici : sur SSL 12, la matrice est lisible et
-  écrivable, mais les **faders/pan/mute/solo restent côté hôte**.
-- **Horloge** : notification `0x11`, premier u32 = fréquence réelle du device
-  (44100, 48000, 192000 observés). douze la relit toutes les 20 s, car la
-  carte peut changer de fréquence sans notifier (rebranchement).
-- **Mètres** : `0x6c sub 09`, indices calibrés (0–3 Analogiques, 12/13 Pb 1-2,
+- **No kernel driver** attaches to the control interface: direct libusb access.
+- Frame: `ff | opcode | len | payload | checksum`, checksum =
+  `(opcode + len + sum(payload)) & 0xff`.
+- IN: every 64-byte USB packet starts with `31 xx`, followed by a continuous
+  byte stream; you must strip the header of each chunk and
+  reassemble.
+- Handshake: `ff 01`, `ff 02`, `ff 05`, `ff 4b`, `ff 4e`, then 36 × `ff 13`
+  (groups/LEDs), then `0x6b` (get/set parameter).
+- Keepalive `0x1b` every 150 ms; meters `0x6c sub 09` ~20–25 frames/s.
+- `0x6b` responses come back as `0x6c` (opcode+1).
+- Continuous sets (sub 06) have no ACK; booleans (sub 04) have a
+  sub 05 echo.
+- `MU60` (EVO mixer) does not exist here: on the SSL 12, the matrix is readable and
+  writable, but **faders/pan/mute/solo stay on the host side**.
+- **Clock**: notification `0x11`, first u32 = actual device rate
+  (44100, 48000, 192000 observed). douze re-reads it every 20 s, because the
+  card can change rate without notifying (replugging).
+- **Meters**: `0x6c sub 09`, calibrated indices (0–3 Analog, 12/13 Pb 1-2,
   14/15 Line 3-4, 16/17 HP A, 18/19 HP B, 20/21 Monitor, 22–27 Pb 3-8).
-- **LEDs** : `0x13` groupes indexés par **bouton physique** (0x0c CUT, 0x0d
-  ALT, 0x0e TALK), pas par fonction ; nécessaire quand un bouton est réassigné.
-- **Pas de séquence de fermeture** : le trafic s'arrête net.
+- **LEDs**: `0x13` groups indexed by **physical button** (0x0c CUT, 0x0d
+  ALT, 0x0e TALK), not by function; needed when a button is reassigned.
+- **No shutdown sequence**: traffic stops abruptly.
 
-### 2.4 Ce qui est still inconnu / expérimental
+### 2.4 What is still unknown / experimental
 
-- Certains contrôles SETTINGS/clock (`sub 07 : 0x0d, 0x0e, 0x1f`,
-  `sub 08 : 0x0a, 0x10, 0x1a`, `sub 06 : 0x08, 0x1c`) identifiés mais non
-  décodés.
-- ADAT 1–8 : slots et mètres présumés, **jamais testés avec une source
-  optique**.
-- Talkback trim/routing : fixed firmware, non ajustable.
-- Firmware 1.41 vs 1.44 : quelques différences (bouton gui, mètres talkback).
+- Some SETTINGS/clock controls (`sub 07 : 0x0d, 0x0e, 0x1f`,
+  `sub 08 : 0x0a, 0x10, 0x1a`, `sub 06 : 0x08, 0x1c`) identified but not
+  decoded.
+- ADAT 1–8: slots and meters presumed, **never tested with an optical
+  source**.
+- Talkback trim/routing: fixed in firmware, not adjustable.
+- Firmware 1.41 vs 1.44: a few differences (gui button, talkback meters).
 
 ---
 
-## 3. PipeWire, Pro Audio et gestion des kHz
+## 3. PipeWire, Pro Audio and kHz handling
 
-### 3.1 Pourquoi le profil Pro Audio est obligatoire
+### 3.1 Why the Pro Audio profile is mandatory
 
-La carte expose 8 canaux de lecture **seulement** en profil « Pro Audio ».
-Dans le profil duplex par défaut, les ports `pro-output-0..7` n'existent pas :
-le split PipeWire crée quatre loopbacks qui ne se connectent à rien. C'est la
-première cause de « les sinks `ssl12.pbXX` n'apparaissent jamais ».
+The card exposes 8 playback channels **only** in the "Pro Audio" profile.
+In the default duplex profile, the `pro-output-0..7` ports do not exist:
+the PipeWire split creates four loopbacks that connect to nothing. This is the
+first cause of "the `ssl12.pbXX` sinks never show up".
 
-Vérification :
+Check:
 
 ```bash
 pw-link -o | grep -i solid
-# doit lister …pro-output-0:playback_AUX0 … AUX7
+# should list …pro-output-0:playback_AUX0 … AUX7
 pactl list cards short
 ```
 
-### 3.2 Le split en quatre stéréos
+### 3.2 The split into four stereos
 
-`pipewire/99-ssl12-sinks.conf` est un **template** : `@SSL12_NODE@` est
-remplacé par le nom du nœud ALSA, qui contient le numéro de série et diffère
-donc d'une machine à l'autre.
+`pipewire/99-ssl12-sinks.conf` is a **template**: `@SSL12_NODE@` is
+replaced by the ALSA node name, which contains the serial number and therefore
+differs from one machine to another.
 
-Chaque paire est un `libpipewire-module-loopback` :
+Each pair is a `libpipewire-module-loopback`:
 
 ```ini
 capture.props = {
@@ -191,28 +191,28 @@ playback.props = {
 }
 ```
 
-Points clés :
+Key points:
 
-- **`node.passive = true`** : le loopback ne force pas la carte à rester
-  active ; il suit le flux.
-- **`node.dont-reconnect = true`** : si le nœud ALSA est recréé (boot,
-  hot-plug, reset USB), les loopbacks **ne se reconnectent pas seuls**.
-  douze répare au démarrage avec `pw-link` ; sans daemon, il faut le faire à
-  la main.
-- **`stream.dont-remix = true`** : pas de remix automatique des canaux.
-- **`target.object`** : le nom du nœud ALSA, pas un index.
-- **`media.class = Audio/Sink`** côté capture : les applis ciblent
-  `ssl12.pb12` comme une sortie normale.
+- **`node.passive = true`**: the loopback does not force the card to stay
+  active; it follows the stream.
+- **`node.dont-reconnect = true`**: if the ALSA node is recreated (boot,
+  hot-plug, USB reset), the loopbacks **do not reconnect on their own**.
+  douze repairs at startup with `pw-link`; without a daemon, you have to do it
+  by hand.
+- **`stream.dont-remix = true`**: no automatic channel remix.
+- **`target.object`**: the ALSA node name, not an index.
+- **`media.class = Audio/Sink`** on the capture side: apps target
+  `ssl12.pb12` like a normal output.
 
-### 3.3 WirePlumber : ne jamais suspendre la carte
+### 3.3 WirePlumber: never suspend the card
 
-Les loopbacks sont passifs. Dès que plus rien ne joue, la sortie SSL passe
-« idle » et WirePlumber la suspend après 5 s. Au premier son, le flux de
-lecture repart alors que la capture (tenue par une bande FX micro) tourne
-depuis le boot : PipeWire « resync » à chaque cycle, sans converger →
-craquements, voix hachée.
+The loopbacks are passive. As soon as nothing is playing, the SSL output goes
+"idle" and WirePlumber suspends it after 5 s. On the first sound, the playback
+stream restarts while the capture (held by a mic FX strip) has been running
+since boot: PipeWire "resyncs" on every cycle, without converging →
+crackles, choppy voice.
 
-La règle :
+The rule:
 
 ```ini
 monitor.alsa.rules = [
@@ -227,40 +227,40 @@ monitor.alsa.rules = [
 ]
 ```
 
-Symptôme dans le journal :
+Symptom in the journal:
 
 ```
 spa.alsa: hw:0,0p: follower avail:10 delay:10 target:512 thr:512, resync (64 suppressed)
 ```
 
-Remède : redémarrer **les trois unités ensemble**
-(`pipewire pipewire-pulse wireplumber`), jamais suspendre le nœud à la main
-(il revient avec un canal mort).
+Remedy: restart **all three units together**
+(`pipewire pipewire-pulse wireplumber`), never suspend the node by hand
+(it comes back with a dead channel).
 
-### 3.4 kHz : trois fréquences à ne pas confondre
+### 3.4 kHz: three rates not to confuse
 
-1. **Fréquence réelle du device** : lue dans la notification `0x11`
-   (`_clock[0]`). C'est la seule qui compte pour détecter un désaccord.
-2. **Fréquence du graphe PipeWire** : `default.clock.rate` (souvent 48000),
+1. **Actual device rate**: read from notification `0x11`
+   (`_clock[0]`). It is the only one that matters for detecting a mismatch.
+2. **PipeWire graph rate**: `default.clock.rate` (often 48000),
    `default.clock.quantum`, `api.alsa.period-size`.
-3. **Fréquence du flux ALSA** : ce que le client demande ; ALSA peut croire
-   44100 alors que la carte est à 48000.
+3. **ALSA stream rate**: what the client requests; ALSA may believe
+   44100 while the card is at 48000.
 
-douze compare la fréquence device à la vitesse réelle de l'hôte
-(`douzefx.vitesse_hote()`) et expose `_clock_mismatch`. Omarchy360 affiche
-`● connected 48 kHz` + `⚠ clock mismatch`. Cas vécu : `[48000, 48000, 44100,
-192000]` pendant qu'ALSA croyait à 44100 et que `hw_ptr` avançait à
-48001/s ; après réouverture du flux, `[44100, …]` et 44097/s.
+douze compares the device rate with the host's actual rate
+(`douzefx.vitesse_hote()`) and exposes `_clock_mismatch`. Omarchy360 displays
+`● connected 48 kHz` + `⚠ clock mismatch`. Real case: `[48000, 48000, 44100,
+192000]` while ALSA believed 44100 and `hw_ptr` advanced at
+48001/s; after reopening the stream, `[44100, …]` and 44097/s.
 
-Pour Mixbay, la leçon est directe : **lire la fréquence réelle du device**
-(quand le protocole l'expose) et la comparer à celle du graphe, au lieu de
-supposer que `pactl` dit vrai. Le module `pipewire-settings` existant
-(`code/modules/mosquito/audio-stack/pipewire/`) est le bon endroit pour exposer
-`default.clock.rate` / quantum et un avertissement de mismatch par interface.
+For Mixbay, the lesson is direct: **read the actual device rate**
+(when the protocol exposes it) and compare it with the graph's, instead of
+assuming `pactl` tells the truth. The existing `pipewire-settings` module
+(`code/modules/mosquito/audio-stack/pipewire/`) is the right place to expose
+`default.clock.rate` / quantum and a per-interface mismatch warning.
 
-### 3.5 Réparation des loopbacks après hot-plug
+### 3.5 Repairing loopbacks after hot-plug
 
-Sans daemon :
+Without a daemon:
 
 ```bash
 card=$(pw-link -o | grep -oE 'alsa_output\.usb-Solid_State_Logic_SSL_12_[^:]*\.pro-output-0' | head -1)
@@ -270,304 +270,304 @@ for i in 0 1 2 3 4 5 6 7; do
 done
 ```
 
-Piège : `pw-link -d` **par nom** déconnecte tous les flux qui partagent ce nom
-de port. Utiliser les IDs de port (`pw-link -lI`).
+Pitfall: `pw-link -d` **by name** disconnects all streams sharing that port
+name. Use port IDs (`pw-link -lI`).
 
 ---
 
-## 4. udev, permissions, pièges
+## 4. udev, permissions, pitfalls
 
-### 4.1 La règle et son numéro
+### 4.1 The rule and its number
 
-Le dépôt douze fournit `udev/99-douze.rules` :
+The douze repository provides `udev/99-douze.rules`:
 
 ```udev
 SUBSYSTEM=="usb", ATTRS{idVendor}=="31e9", ATTRS{idProduct}=="0024", MODE="0660", GROUP="audio"
 ```
 
-Omarchy360 recommande plutôt :
+Omarchy360 recommends instead:
 
 ```udev
 SUBSYSTEM=="usb", ATTRS{idVendor}=="31e9", ATTRS{idProduct}=="0024", TAG+="uaccess"
 ```
 
-**Piège majeur** : `TAG+="uaccess"` est traité par `73-seat-late.rules`. Une
-règle `99-*` avec uaccess **ne fait rien** (elle est appliquée trop tard).
-Il faut un numéro **< 73** (`70-douze.rules`) ou utiliser `MODE`/`GROUP`
-(mais alors il faut être dans le groupe `audio` et se reconnecter).
+**Major pitfall**: `TAG+="uaccess"` is processed by `73-seat-late.rules`. A
+`99-*` rule with uaccess **does nothing** (it is applied too late).
+You need a number **< 73** (`70-douze.rules`) or use `MODE`/`GROUP`
+(but then you must be in the `audio` group and log back in).
 
-Le module `code/modules/Apps/douze/setup-douze.sh` installe `70-douze.rules` avec
-uaccess : pas de groupe à ajouter, pas de re-login.
+The `code/modules/Apps/douze/setup-douze.sh` module installs `70-douze.rules` with
+uaccess: no group to add, no re-login.
 
-### 4.2 Le daemon possède l'interface
+### 4.2 The daemon owns the interface
 
-`sslctl` et le daemon ne peuvent pas parler à la carte en même temps. Si
-`python tools/sslctl.py info` dit « permission denied » :
+`sslctl` and the daemon cannot talk to the card at the same time. If
+`python tools/sslctl.py info` says "permission denied":
 
-1. `lsusb | grep 31e9` → doit montrer `31e9:0024 SSL Control I/F` (si seul
-   `0005` apparaît, la carte est dans un mode qui cache le contrôle :
-   rebrancher).
-2. `getfacl /dev/bus/usb/*/*` → l'utilisateur doit avoir l'ACL uaccess.
-3. La règle ne s'applique qu'aux **événements** : `udevadm control --reload`
-   puis rebrancher.
-4. Le daemon tourne ? `systemctl --user stop douze`.
+1. `lsusb | grep 31e9` → must show `31e9:0024 SSL Control I/F` (if only
+   `0005` appears, the card is in a mode that hides the control interface:
+   replug it).
+2. `getfacl /dev/bus/usb/*/*` → the user must have the uaccess ACL.
+3. The rule only applies to **events**: `udevadm control --reload`
+   then replug.
+4. Is the daemon running? `systemctl --user stop douze`.
 
-### 4.3 Matrice de troubleshooting (douze + Omarchy360)
+### 4.3 Troubleshooting matrix (douze + Omarchy360)
 
-| Symptôme | Cause probable | Action |
+| Symptom | Likely cause | Action |
 |---|---|---|
-| `douze offline` | daemon arrêté | `systemctl --user status douze` |
-| `SSL 12 not connected` | carte absente/hub | vérifier USB, port direct |
-| `USBError: Access denied` | règle udev absente/trop tardive | règle 70 + rebrancher |
-| Sinks `ssl12.pbXX` absents | profil non-Pro Audio, ou nom de nœud changé | passer en Pro Audio, relancer `install-pipewire.sh` |
-| Carte silencieuse, “suspended” | loopbacks déconnectés après hot-plug | réparer avec `pw-link` (IDs) |
-| Clics/voix hachée | carte suspendue, resync | règle WirePlumber, restart des 3 unités |
-| Une app n'a pas de mètre | positions de canaux inconnues | `omarchy360-peaks` (pw-record + pw-link) |
-| App entendue mais pas routée | `target.object`/pair occupée | vérifier les 3 paires libres |
-| DIR sans effet | FOLLOW MIX 1-2 actif sur la sortie | couper FOLLOW (Omarchy360 le fait) |
-| Bouton ALT mort | ALT SPK désactivé (prérequis firmware) | activer ALT SPK |
-| Plugin UI figé | éditeur VST qui ne rend pas la main | redémarrer le strip ; douze mémorise les éditeurs bloquants |
-| Micro brut entendu | appli capture le défaut système, pas le micro virtuel | `wpctl set-default <virtual>` + choix explicite dans l'app |
-| `LD_LIBRARY_PATH` → plugins Windows morts | yabridge/Wine | ne pas étendre, remplacer ; le lanceur douze le fait |
+| `douze offline` | daemon stopped | `systemctl --user status douze` |
+| `SSL 12 not connected` | card absent/hub | check USB, direct port |
+| `USBError: Access denied` | udev rule missing/too late | rule 70 + replug |
+| `ssl12.pbXX` sinks missing | non-Pro Audio profile, or node name changed | switch to Pro Audio, rerun `install-pipewire.sh` |
+| Card silent, "suspended" | loopbacks disconnected after hot-plug | repair with `pw-link` (IDs) |
+| Clicks/choppy voice | card suspended, resync | WirePlumber rule, restart the 3 units |
+| An app has no meter | unknown channel positions | `omarchy360-peaks` (pw-record + pw-link) |
+| App heard but not routed | `target.object`/pair busy | check the 3 free pairs |
+| DIR has no effect | FOLLOW MIX 1-2 active on the output | disable FOLLOW (Omarchy360 does it) |
+| ALT button dead | ALT SPK disabled (firmware prerequisite) | enable ALT SPK |
+| Plugin UI frozen | VST editor that does not return | restart the strip; douze remembers blocking editors |
+| Raw mic heard | app captures the system default, not the virtual mic | `wpctl set-default <virtual>` + explicit choice in the app |
+| `LD_LIBRARY_PATH` → Windows plugins dead | yabridge/Wine | do not extend, replace; the douze launcher does it |
 
 ---
 
-## 5. Omarchy360 — ce que le plugin apporte
+## 5. Omarchy360 — what the plugin brings
 
 ### 5.1 Architecture
 
-- `manifest.json` : `bar-widget` + `overlay`, `keepLoaded: true`.
-- `Widget.qml` : icône trois faders, toggle de l'overlay.
-- `MixerOverlay.qml` : fenêtre plein écran, focus clavier.
-- `SslView.qml` : header, onglets, strips, monitoring.
-- `Douze.qml` : client HTTP/SSE.
-- `Ssl.js` : modèle SSL 12 (canaux, bus, liens, DIR, cibles d'app).
-- `Mixer.js` : helpers PipeWire (props, streams, pics).
-- `bin/omarchy360-route` : routage par app via `pactl`.
-- `bin/omarchy360-peaks` : mètres `pw-record` pour les nœuds que Quickshell
-  ne sait pas lire.
+- `manifest.json`: `bar-widget` + `overlay`, `keepLoaded: true`.
+- `Widget.qml`: three-fader icon, overlay toggle.
+- `MixerOverlay.qml`: full-screen window, keyboard focus.
+- `SslView.qml`: header, tabs, strips, monitoring.
+- `Douze.qml`: HTTP/SSE client.
+- `Ssl.js`: SSL 12 model (channels, buses, links, DIR, app targets).
+- `Mixer.js`: PipeWire helpers (props, streams, peaks).
+- `bin/omarchy360-route`: per-app routing via `pactl`.
+- `bin/omarchy360-peaks`: `pw-record` meters for nodes that Quickshell
+  cannot read.
 
-### 5.2 Le client HTTP est la partie à copier
+### 5.2 The HTTP client is the part to copy
 
-`Douze.qml` fait trois choses très propres :
+`Douze.qml` does three very clean things:
 
-1. **File de commandes sérialisée** : chaque `POST /api` renvoie l'état
-   complet ; deux requêtes concurrentes pourraient afficher un état plus
-   ancien que la carte. Donc `queue` + `busy` + `next()`.
-2. **Throttle 50 ms** sur les contrôles continus : une seule valeur (la
-   dernière) par contrôle part par tranche de 50 ms, et on attend que la
-   commande en cours soit finie.
-3. **SSE** via `curl -sN --no-buffer /events` : mètres ~15/s, échos d'état,
-   boutons façade, horloge. Reconnexion toutes les 2 s.
+1. **Serialized command queue**: every `POST /api` returns the full
+   state; two concurrent requests could display a state older
+   than the card's. Hence `queue` + `busy` + `next()`.
+2. **50 ms throttle** on continuous controls: only one value (the
+   last) per control goes out per 50 ms slice, and we wait for the
+   current command to finish.
+3. **SSE** via `curl -sN --no-buffer /events`: meters ~15/s, state echoes,
+   front-panel buttons, clock. Reconnect every 2 s.
 
-C'est exactement le pattern qu'un driver SSL 12 dans Mixbay devrait utiliser
-s'il parle au daemon : un client Go avec une file, un throttle et un flux
-d'événements, pas des appels HTTP concurrents.
+This is exactly the pattern an SSL 12 driver in Mixbay should use
+if it talks to the daemon: a Go client with a queue, a throttle and an event
+stream, not concurrent HTTP calls.
 
-### 5.3 Le modèle UI (Ssl.js) est portable
+### 5.3 The UI model (Ssl.js) is portable
 
-- `CHANNELS` : Analog 1–4, ADAT 1–8, Play 1-2…7-8, avec indices de mètres.
-- `LINK_PAIRS` : 1-2, 3-4, ADAT par paires ; un lien collapse deux strips en
-  un seul, avec pan stéréo.
-- `BUSES` : MIX 1-2, HP A, HP B, LINE 3-4 ; `busOutputs()` gère le cas
-  Line 3-4 = deux monos (extension `line4`).
-- `DIR_BUS` : pb34 → line34, pb56 → hpa, pb78 → hpb ; pb12 n'a pas de DIR.
-- `APP_TARGETS` : SPK, HP A, HP B, L 3-4 ; `SPARE_PAIRS` = pb34/pb56/pb78.
-- `inMainMix`, `busFollows`, `dirOn` : les règles de routage sont explicites
-  et testables.
+- `CHANNELS`: Analog 1–4, ADAT 1–8, Play 1-2…7-8, with meter indices.
+- `LINK_PAIRS`: 1-2, 3-4, ADAT in pairs; a link collapses two strips into
+  one, with stereo pan.
+- `BUSES`: MIX 1-2, HP A, HP B, LINE 3-4; `busOutputs()` handles the
+  Line 3-4 = two monos case (`line4` extension).
+- `DIR_BUS`: pb34 → line34, pb56 → hpa, pb78 → hpb; pb12 has no DIR.
+- `APP_TARGETS`: SPK, HP A, HP B, L 3-4; `SPARE_PAIRS` = pb34/pb56/pb78.
+- `inMainMix`, `busFollows`, `dirOn`: the routing rules are explicit
+  and testable.
 
-C'est cette logique, pas le QML, qu'il faut porter en Go dans Mixbay.
+It is this logic, not the QML, that must be ported to Go in Mixbay.
 
-### 5.4 La page « apps » : routage par application
+### 5.4 The "apps" page: per-application routing
 
-- Une app joue dans **une** paire de playback.
-- Pour l'entendre sur un bus, on déplace le flux vers une paire libre
-  (`pactl move-sink-input`), puis la matrice de la carte copie cette paire
-  vers les sorties voulues (hardware, pas de latence ajoutée).
-- Trois paires libres = trois apps routées séparément. Une quatrième est
-  refusée.
-- Si le bus « suit MIX 1-2 », il faut d'abord couper FOLLOW et copier le mix
-  principal dans le bus (niveaux, pans, CUT) pour que le reste ne change pas.
-- DIR est coupé quand une app prend la paire.
-- WirePlumber mémorise la paire par app ; l'état du mixer (douze) mémorise le
-  routage.
+- An app plays into **one** playback pair.
+- To hear it on a bus, you move the stream to a free pair
+  (`pactl move-sink-input`), then the card's matrix copies that pair
+  to the desired outputs (hardware, no added latency).
+- Three free pairs = three apps routed separately. A fourth is
+  refused.
+- If the bus "follows MIX 1-2", you must first disable FOLLOW and copy the
+  main mix into the bus (levels, pans, CUT) so the rest does not change.
+- DIR is disabled when an app takes the pair.
+- WirePlumber remembers the pair per app; the mixer state (douze) remembers
+  the routing.
 
-### 5.5 Mètres : `omarchy360-peaks`
+### 5.5 Meters: `omarchy360-peaks`
 
 - `pw-record --raw --rate 48000 --format f32 --channels N --channel-map
   AUX0..AUXN-1 --latency 50ms`.
-- Pic linéaire par canal, une ligne toutes ~50 ms.
-- Pour un **stream** (pas un sink/source), `pw-record` ne peut pas le cibler :
-  on crée un nœud `node.autoconnect=false` et on lie les ports du stream avec
-  `pw-link` (IDs de port, pas noms), en re-liaison toutes les 3 s.
-- `PR_SET_PDEATHSIG` + SIGTERM : pas de `pw-record` orphelin.
-- `pw-dump` avec timeout 5 s : un outil bloqué ne fige pas le mètre.
+- Linear peak per channel, one line every ~50 ms.
+- For a **stream** (not a sink/source), `pw-record` cannot target it:
+  you create a `node.autoconnect=false` node and link the stream ports with
+  `pw-link` (port IDs, not names), re-linking every 3 s.
+- `PR_SET_PDEATHSIG` + SIGTERM: no orphaned `pw-record`.
+- `pw-dump` with a 5 s timeout: a stuck tool does not freeze the meter.
 
-Mixbay a déjà `meters/` (capture `pw-record` f32 + ballistiques) : la
-technique « stream mode + re-link périodique » est le complément à ajouter
-pour les applis dont les positions de canaux sont inconnues.
+Mixbay already has `meters/` (`pw-record` f32 capture + ballistics): the
+"stream mode + periodic re-link" technique is the complement to add
+for apps whose channel positions are unknown.
 
-### 5.6 Sécurité
+### 5.6 Security
 
-- L'API douze n'écoute que `127.0.0.1`.
-- La branche `omarchy360` de douze répond **uniquement à l'utilisateur du
-  daemon** (vérification de la table des sockets noyau), refuse les requêtes
-  avec `Origin`/`Host` d'une page web, et borne les racks FX à
+- The douze API only listens on `127.0.0.1`.
+- douze's `omarchy360` branch answers **only to the daemon's user**
+  (kernel socket table check), refuses requests
+  with an `Origin`/`Host` from a web page, and bounds FX racks to
   `~/.config/douze-fx/racks/`.
-- Le plugin ne fait jamais `sudo` : les étapes root sont documentées et
-  exécutées une fois à la main.
+- The plugin never runs `sudo`: root steps are documented and
+  executed once by hand.
 
 ---
 
-## 6. Méthode de reverse engineering (à reproduire pour d'autres interfaces)
+## 6. Reverse engineering method (to reproduce for other interfaces)
 
-1. **Capturer le trafic USB** avec Wireshark + `usbmon` (ou `tshark`), sur le
-   périphérique vendor-specific uniquement.
-2. **Soustraire le bruit de fond** : keepalive 150 ms, flux de mètres ~20/s.
-   Sans ça, les captures sont illisibles.
-3. **Faire une action à la fois** dans l'application vendor, nommer la capture
+1. **Capture USB traffic** with Wireshark + `usbmon` (or `tshark`), on the
+   vendor-specific device only.
+2. **Subtract the background noise**: 150 ms keepalive, meter stream ~20/s.
+   Without that, the captures are unreadable.
+3. **Do one action at a time** in the vendor application, name the capture
    (`04-volume-monitor`, `12-pan`, `20-bus-modes`…).
-4. **Décoder le framing** et vérifier le checksum sur l'ensemble des messages
-   (douze : 2 988 messages, 0 erreur). Un framing faux se voit tout de suite.
-5. **Identifier les couples (contrôle, instance)** et les sous-opcodes
-   (`06` set continu, `04` set booléen, `07` modes, `08` enum).
-6. **Calibrer les échelles** : gain linéaire `2^25 × 10^(dB/20)`, pan à
-   puissance constante −3 dB au centre, indices de mètres par tonalité.
-7. **Écrire seulement des séquences observées**. Pour les contrôles
-   write-only (MU60 EVO), garder un **shadow disque** et ne jamais faire de GET.
-8. **Tester par fixtures** : listes `efibootmgr`, trames, formules dB,
-   conversions. Les captures deviennent des tests de non-régression.
-9. **Documenter les faits en CC0** (comme `PROTOCOL.md`) pour que les autres
-   projets puissent les réutiliser sans copier le code AGPL.
+4. **Decode the framing** and verify the checksum over all messages
+   (douze: 2,988 messages, 0 errors). A wrong framing shows up immediately.
+5. **Identify the (control, instance) pairs** and the sub-opcodes
+   (`06` continuous set, `04` boolean set, `07` modes, `08` enum).
+6. **Calibrate the scales**: linear gain `2^25 × 10^(dB/20)`, constant-power
+   pan −3 dB at center, meter indices by tone.
+7. **Only write observed sequences**. For write-only controls
+   (MU60 EVO), keep an **on-disk shadow** and never do a GET.
+8. **Test with fixtures**: `efibootmgr` lists, frames, dB formulas,
+   conversions. Captures become non-regression tests.
+9. **Document the facts as CC0** (like `PROTOCOL.md`) so other
+   projects can reuse them without copying AGPL code.
 
-Pour une nouvelle interface, la première question n'est pas « quel mixer ? »
-mais « quel est le plus petit ensemble de trames qui change un paramètre, et
-quel est l'état minimal à garder côté hôte ? ».
+For a new interface, the first question is not "which mixer?" but
+"what is the smallest set of frames that changes a parameter, and
+what is the minimal state to keep on the host side?".
 
 ---
 
-## 7. Ce qu'on peut intégrer dans Mixbay
+## 7. What can be integrated into Mixbay
 
-### 7.1 Accueil « première connexion » (déjà amorcé)
+### 7.1 "First connection" onboarding (already started)
 
-Le module `code/modules/mosquito/audio-stack/mixbay/compat/interface-onboarding.sh`
-et l'appel dans `mosquito-mixbay` posent la base :
+The `code/modules/mosquito/audio-stack/mixbay/compat/interface-onboarding.sh` module
+and the call in `mosquito-mixbay` lay the foundation:
 
-- `--needs <dev>` : liste les étapes manquantes (kmod, udev, split, service).
-- `--prompt <dev>` : `gum confirm` « Set up / Later » ; « Later » n'est pas
-  enregistré, donc le prompt revient au prochain lancement.
-- `--apply <dev>` : réutilise l'installateur complet (source unique de vérité).
-- `--accept <dev>` : écrit `~/.config/mosquitomixbay/onboarding.json`.
-- `--status <dev>` : `ok | offline | missing: …`.
+- `--needs <dev>`: lists the missing steps (kmod, udev, split, service).
+- `--prompt <dev>`: `gum confirm` "Set up / Later"; "Later" is not
+  recorded, so the prompt comes back on the next launch.
+- `--apply <dev>`: reuses the full installer (single source of truth).
+- `--accept <dev>`: writes `~/.config/mosquitomixbay/onboarding.json`.
+- `--status <dev>`: `ok | offline | missing: …`.
 
-Prochaine étape : déplacer l'appel du dispatcher vers la **sélection de
-l'interface dans la TUI** (écran `scrDevices`), pour que le prompt apparaisse
-« en allant dans son panneau » et pas seulement au lancement. Ajouter un
-`compat.Step` par `drivers.Spec` et rendre l'application asynchrone avec
-progression.
+Next step: move the dispatcher's call to the **interface selection in
+the TUI** (`scrDevices` screen), so the prompt appears
+"when going into its panel" and not only at launch. Add a
+`compat.Step` per `drivers.Spec` and make the application asynchronous with
+progress.
 
-### 7.2 Recettes réutilisables, par interface
+### 7.2 Reusable recipes, per interface
 
-| Besoin | Recette douze/Omarchy360 | Adaptation Mixbay |
+| Need | douze/Omarchy360 recipe | Mixbay adaptation |
 |---|---|---|
-| Accès contrôle vendor | udev `TAG+="uaccess"` en `70-*` | même règle, numéro < 73 |
-| Contrôle noyau EVO | `evo_raw` + `/dev/evo8` | déjà en place |
-| Split Pro Audio | 4 × `libpipewire-module-loopback` | générique : N paires, template + nom de nœud |
-| Anti-suspend | `session.suspend-timeout-seconds = 0` | règle WirePlumber par interface |
-| Daemon utilisateur | `graphical-session.target`, `PYTHONUNBUFFERED=1`, `KillMode=mixed` | même unité pour un futur daemon SSL 12 |
-| État write-only | shadow JSON + snapshots | déjà le modèle EVO |
-| Client HTTP | file + throttle 50 ms + SSE | driver Go `ssl12` si on garde douze |
-| Mètres inconnus | `pw-record` + `pw-link` par IDs | ajouter au package `meters` |
-| Routage par app | `pactl move-sink-input` + matrice hardware | onglet « Apps » dans Mixbay |
+| Vendor control access | udev `TAG+="uaccess"` in `70-*` | same rule, number < 73 |
+| EVO kernel control | `evo_raw` + `/dev/evo8` | already in place |
+| Pro Audio split | 4 × `libpipewire-module-loopback` | generic: N pairs, template + node name |
+| Anti-suspend | `session.suspend-timeout-seconds = 0` | WirePlumber rule per interface |
+| User daemon | `graphical-session.target`, `PYTHONUNBUFFERED=1`, `KillMode=mixed` | same unit for a future SSL 12 daemon |
+| Write-only state | JSON shadow + snapshots | already the EVO model |
+| HTTP client | queue + 50 ms throttle + SSE | Go `ssl12` driver if we keep douze |
+| Unknown meters | `pw-record` + `pw-link` by IDs | add to the `meters` package |
+| Per-app routing | `pactl move-sink-input` + hardware matrix | "Apps" tab in Mixbay |
 
-### 7.3 Deux voies pour la SSL 12 dans Mixbay
+### 7.3 Two paths for the SSL 12 in Mixbay
 
-**Voie A — daemon externe (recommandée tout de suite).**
-Mixbay ajoute un `drivers.Spec` `ssl12` dont le backend est `BackendHTTP` :
-`Status()` lit `GET /state`, les setters envoient `POST /api`, les mètres
-viennent de `/events`. Aucun code AGPL copié. L'utilisateur installe douze
-via le module `douze` (déjà ajouté), Mixbay détecte le daemon sur
-`127.0.0.1:1212` et bascule en « online » ; sinon il affiche DEMO.
+**Path A — external daemon (recommended right away).**
+Mixbay adds an `ssl12` `drivers.Spec` whose backend is `BackendHTTP`:
+`Status()` reads `GET /state`, the setters send `POST /api`, the meters
+come from `/events`. No AGPL code copied. The user installs douze
+via the `douze` module (already added), Mixbay detects the daemon on
+`127.0.0.1:1212` and switches to "online"; otherwise it displays DEMO.
 
-**Voie B — protocole embarqué (plus tard, si nécessaire).**
-Réimplémenter le protocole en Go à partir de `PROTOCOL.md` (CC0), sans copier
-le code AGPL. C'est un vrai projet (handshake, bulk IN réassemblé, keepalive,
-matrice, mètres, horloge). À ne faire que si la dépendance au daemon devient
-un problème (déploiement, licence, latence).
+**Path B — embedded protocol (later, if necessary).**
+Reimplement the protocol in Go from `PROTOCOL.md` (CC0), without copying
+the AGPL code. That is a real project (handshake, reassembled bulk IN, keepalive,
+matrix, meters, clock). Only do it if the dependency on the daemon becomes
+a problem (deployment, license, latency).
 
-**Voie C — fork UI.**
-Le « fork de toute l'interface » demandé dans le TODO est plus simple qu'il
-n'y paraît : la valeur est dans `Ssl.js` + `Mixer.js` (MIT), pas dans le QML.
-Porter ces règles en Go et les rendre génériques (un modèle `MixerModel` avec
-strips/bus/DIR/FOLLOW/liens) permet de les réutiliser pour EVO, SSL 12, RME,
-etc. Le QML d'Omarchy360 reste une référence visuelle, pas une dépendance.
+**Path C — UI fork.**
+The "fork the whole UI" requested in the TODO is simpler than it
+looks: the value is in `Ssl.js` + `Mixer.js` (MIT), not in the QML.
+Porting those rules to Go and making them generic (a `MixerModel` model with
+strips/bus/DIR/FOLLOW/links) makes them reusable for EVO, SSL 12, RME,
+etc. Omarchy360's QML remains a visual reference, not a dependency.
 
-### 7.4 Plan par étapes
+### 7.4 Step-by-step plan
 
-**P0 — déjà fait / cette passe**
-- Module `douze` (clone, pyusb, udev 70, service, split PipeWire conditionnel,
-  plugin Omarchy360, update/uninstall).
-- Module `reboot-into-windows` (entrée System, countdown 15 s, BootNext
-  one-shot, vérification, reboot).
-- Base d'onboarding Mixbay (EVO) + TODO.
+**P0 — already done / this pass**
+- `douze` module (clone, pyusb, udev 70, service, conditional PipeWire split,
+  Omarchy360 plugin, update/uninstall).
+- `reboot-into-windows` module (System entry, 15 s countdown, one-shot
+  BootNext, verification, reboot).
+- Mixbay onboarding base (EVO) + TODO.
 
-**P1 — rendre l'onboarding générique**
-- `Spec.Compat` : liste d'étapes déclaratives par interface.
-- Prompt dans la TUI à la sélection, état `onboarding.json`.
-- Application asynchrone avec log/progression (pas de blocage du full
+**P1 — make onboarding generic**
+- `Spec.Compat`: list of declarative steps per interface.
+- Prompt in the TUI at selection, `onboarding.json` state.
+- Asynchronous application with log/progress (no blocking of the full
   installer).
-- Tests : device absent, device présent sans kmod, device présent avec tout,
-  « Later » puis relance.
+- Tests: device absent, device present without kmod, device present with everything,
+  "Later" then relaunch.
 
 **P2 — SSL 12 via douze**
-- `drivers.Spec` `ssl12` + backend HTTP (Voie A).
-- `Status()` mappe les strips/bus/monitor ; `Caps` expose mixer, phantom,
+- `ssl12` `drivers.Spec` + HTTP backend (Path A).
+- `Status()` maps strips/bus/monitor; `Caps` exposes mixer, phantom,
   monitor, gains.
-- Mètres via `/events` (ou `pw-record` si le daemon ne les fournit pas).
-- Tests avec un faux daemon HTTP (fixtures JSON) et sans hardware.
+- Meters via `/events` (or `pw-record` if the daemon does not provide them).
+- Tests with a fake HTTP daemon (JSON fixtures) and without hardware.
 
-**P3 — UI générique**
-- Porter `Ssl.js`/`Mixer.js` en Go : `MixerModel`, `Strip`, `Bus`, `Dir`,
+**P3 — generic UI**
+- Port `Ssl.js`/`Mixer.js` to Go: `MixerModel`, `Strip`, `Bus`, `Dir`,
   `Follow`, `LinkPair`, `AppRoute`.
-- Un onglet « Apps » avec `pactl`/`pw-dump`/`pw-link`.
-- Thème tui-kit, pas de QML.
+- An "Apps" tab with `pactl`/`pw-dump`/`pw-link`.
+- tui-kit theme, no QML.
 
 ---
 
-## 8. Risques et limites
+## 8. Risks and limitations
 
-- **Firmware** : le protocole est vérifié sur 1.41/1.44 ; une mise à jour SSL
-  peut changer des contrôles. Les captures et tests sont la seule protection.
-- **Écritures non officielles** : douze n'envoie que des séquences observées,
-  mais il n'y a pas d'API vendor. L'état du mixer est volatile (la carte
-  oublie tout à l'extinction) ; les profils sont côté hôte.
-- **PipeWire** : redémarrer les unités coupe les applis ; les loopbacks ne se
-  reconnectent pas seuls après hot-plug ; `pw-link -d` par nom est dangereux.
-- **udev** : une règle uaccess en 99 est un piège silencieux.
-- **Licence** : douze = AGPLv3, Omarchy360 = MIT, mosquitOmarchy = MIT.
-  Réutiliser les faits CC0 ou passer par l'API HTTP ; ne pas copier le code
-  AGPL dans Mixbay sans changer la licence du projet.
-- **Branche `omarchy360`** : le plugin dépend d'extensions proposées upstream
-  (PR #1) mais pas encore mergées. Le module installe la branche du fork par
-  défaut ; `--upstream` existe pour tester le dépôt d'origine.
-- **ADAT** : expérimental, jamais validé avec une source optique.
-- **Mémoire** : le daemon douze peut consommer beaucoup (FX, GUI web) ; ce
-  n'est pas un daemon léger comme `evo_raw`.
+- **Firmware**: the protocol is verified on 1.41/1.44; an SSL
+  update may change controls. Captures and tests are the only protection.
+- **Unofficial writes**: douze only sends observed sequences,
+  but there is no vendor API. The mixer state is volatile (the card
+  forgets everything on power-off); profiles live on the host side.
+- **PipeWire**: restarting the units cuts apps off; loopbacks do not
+  reconnect on their own after hot-plug; `pw-link -d` by name is dangerous.
+- **udev**: a uaccess rule in 99 is a silent trap.
+- **License**: douze = AGPLv3, Omarchy360 = MIT, mosquitOmarchy = MIT.
+  Reuse the CC0 facts or go through the HTTP API; do not copy the
+  AGPL code into Mixbay without changing the project's license.
+- **`omarchy360` branch**: the plugin depends on extensions proposed upstream
+  (PR #1) but not yet merged. The module installs the fork's branch by
+  default; `--upstream` exists to test the original repository.
+- **ADAT**: experimental, never validated with an optical source.
+- **Memory**: the douze daemon can consume a lot (FX, web GUI); it
+  is not a lightweight daemon like `evo_raw`.
 
 ---
 
-## 9. Références utiles
+## 9. Useful references
 
-- `douze/README.md` — installation, usage `sslctl`, troubleshooting.
-- `douze/PROTOCOL.md` — protocole complet (CC0).
-- `douze/captures/` — captures et journal des expériences.
-- `douze/tools/install-pipewire.sh` — template + nom de nœud + WirePlumber.
-- `douze/wireplumber/51-ssl12-no-suspend.conf` — règle anti-suspend.
-- `douze/systemd/douze.service` — unité utilisateur.
-- `omarchy360/README.md` — fonctionnalités, installation, matrice des sorties.
-- `omarchy360/Douze.qml` — client HTTP/SSE (file, throttle).
-- `omarchy360/Ssl.js` — modèle strips/bus/DIR/FOLLOW.
-- `omarchy360/bin/omarchy360-route` — routage par app (`pactl`).
-- `omarchy360/bin/omarchy360-peaks` — mètres `pw-record` + `pw-link`.
-- `omarchy-target-boot/README.md` + `bin/target-boot` — modèle de sécurité
-  BootNext (écriture unique, vérification, reboot).
+- `douze/README.md` — installation, `sslctl` usage, troubleshooting.
+- `douze/PROTOCOL.md` — full protocol (CC0).
+- `douze/captures/` — captures and experiment log.
+- `douze/tools/install-pipewire.sh` — template + node name + WirePlumber.
+- `douze/wireplumber/51-ssl12-no-suspend.conf` — anti-suspend rule.
+- `douze/systemd/douze.service` — user unit.
+- `omarchy360/README.md` — features, installation, output matrix.
+- `omarchy360/Douze.qml` — HTTP/SSE client (queue, throttle).
+- `omarchy360/Ssl.js` — strips/bus/DIR/FOLLOW model.
+- `omarchy360/bin/omarchy360-route` — per-app routing (`pactl`).
+- `omarchy360/bin/omarchy360-peaks` — `pw-record` + `pw-link` meters.
+- `omarchy-target-boot/README.md` + `bin/target-boot` — BootNext security
+  model (single write, verification, reboot).

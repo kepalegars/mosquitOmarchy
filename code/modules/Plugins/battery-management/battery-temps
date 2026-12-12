@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# battery-temps — one compact line for the power panel:
-#   CPU 56°C            (no discrete GPU)
-#   CPU 56°C  GPU 54°C  (discrete GPU present)
-#
-# Reads hwmon directly: no lm_sensors dependency, no root. A missing sensor
-# prints "--" rather than hiding the field, so the layout never jumps.
 set -u
 
 read_temp() { # <hwmon dir> <input name>
@@ -30,9 +24,6 @@ cpu_temp() {
   return 1
 }
 
-# A discrete GPU is a second display controller. On an APU-only laptop there is
-# exactly one, so no GPU field is printed (and the iGPU's temp is not mistaken
-# for a dGPU). NVIDIA is detected through nvidia-smi even when lspci is absent.
 has_discrete_gpu() {
   local n=0
   if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
@@ -54,7 +45,6 @@ gpu_temp() {
     [[ -r "$h/name" ]] || continue
     read -r name < "$h/name" 2>/dev/null || continue
     [[ $name == amdgpu ]] || continue
-    # boot_vga=0 is the dGPU; the iGPU is the boot VGA on an APU.
     if [[ -r "$h/device/boot_vga" ]]; then
       read -r boot < "$h/device/boot_vga" 2>/dev/null || boot=1
       [[ $boot == 0 ]] || continue

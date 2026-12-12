@@ -10,8 +10,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/drivers"
 )
 
-// The Levels page is spec-driven now: EVO 4 must get its own 4-channel
-// layout, not the EVO 8's six bars with two dead channels.
 func TestEVOMeterBarsFollowSpec(t *testing.T) {
 	cases := []struct {
 		spec     drivers.Spec
@@ -51,9 +49,6 @@ func TestEVOMeterBarsFollowSpec(t *testing.T) {
 	}
 }
 
-// fakePWLink puts a scripted pw-link on PATH: four playback and four capture
-// ports on an Acme node, plus an unrelated EVO node to prove a declared
-// binding never falls back to it.
 func fakePWLink(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

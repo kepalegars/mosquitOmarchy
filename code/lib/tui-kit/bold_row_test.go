@@ -9,12 +9,8 @@ import (
 	"github.com/muesli/termenv"
 )
 
-// boldSGR matches a CSI SGR sequence whose parameters include bold (1),
-// however lipgloss merges it with the colour ("\x1b[1;38;5;188m").
 var boldSGR = regexp.MustCompile(`\x1b\[(?:[0-9]+;)*1(?:;[0-9]+)*m`)
 
-// TestBoldRowIsBold pins PickerItem.Bold: an unselected row still renders its
-// title in bold, without Accent's block or the folder glyph.
 func TestBoldRowIsBold(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI256)

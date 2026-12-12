@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The boot update watchdog must not check/download Ableton releases or notify
-# about Ableton updates; the manual Ableton updater remains separate.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

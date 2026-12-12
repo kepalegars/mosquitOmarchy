@@ -275,6 +275,7 @@ REPLACEMENTS = [
   }''',
         '''  function toggleOutputMute() {
     if (levelsGuardBlockOutput) return
+    if (root.levelsGuardLiveActive && root.levelsGuardLiveLock) return
     if (volumeSink && volumeSink.audio) volumeSink.audio.muted = !volumeSink.audio.muted
   }''',
     ),
@@ -295,6 +296,9 @@ REPLACEMENTS = [
     else if (hasInput) source.audio.muted = mute
   }''',
         '''  function toggleAllMuted() {
+    // The bar icon's right-click mutes everything, including a virtual or
+    // unmanaged sink. During a locked live session it must do nothing.
+    if (root.levelsGuardLiveActive && root.levelsGuardLiveLock) return
     var mute = anyAudible
     if (hasOutput && !levelsGuardBlockOutput) volumeSink.audio.muted = mute
     if (!levelsGuardBlockInput) {
@@ -315,6 +319,7 @@ REPLACEMENTS = [
 ''',
         '''    onWheelMoved: function(delta) {
       if (!root.hasOutput || root.levelsGuardBlockOutput) return
+      if (root.levelsGuardLiveActive && root.levelsGuardLiveLock) return
 ''',
     ),
     (

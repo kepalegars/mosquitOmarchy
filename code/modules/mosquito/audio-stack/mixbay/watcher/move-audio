@@ -1,44 +1,13 @@
 #!/usr/bin/env bash
-# =============================================================================
-# move-audio — the Ableton Move as the desk's audio interface, on request
-# =============================================================================
-# Part of Mixbay's Move profile. The Move exposes a class-compliant USB audio
-# interface locked to 44.1 kHz; this helper is the only thing that switches to
-# it, and it never runs by itself: Mixbay's card watcher offers it when the
-# Move appears, and the audio panel calls it when the Move is picked there.
-#
-#   move-audio --use       Move = default in/out, graph pinned to 44.1 kHz.
-#                          Remembers the previous devices, the four clock keys
-#                          and the persisted PipeWire config.
-#   move-audio --revert    Put all of that back (the unplug answer).
-#   move-audio --release   Same restore, silently, and forget the session:
-#                          live mode calls this so a 44.1 kHz Move never pins
-#                          the live graph. Deactivation does NOT re-select it.
-#   move-audio --status    JSON: connected? selected? what would revert do?
-#   move-audio --self-test
-#
-# Detection needs BOTH the Ableton USB vendor (2982) and an ALSA card whose
-# name says Move: a Push/Note has the vendor but no audio card, and no other
-# card is allowed to trigger the rate pin.
-#
-# State lives in ~/.local/state/mosquitomarchy/move-audio-state. Only --use
-# writes it, so an unplugged Move with no state means nothing was switched.
-# =============================================================================
 set -uo pipefail
 
 ABLETON_VENDOR="2982"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy"
 STATE="$STATE_DIR/move-audio-state"
-# Last default devices seen while the Move was NOT selected. The audio panel
-# switches the default before this helper runs, so at --use time the "previous"
-# default can already be the Move itself; the watcher keeps this record so the
-# revert target is the device the panel replaced, not the Move.
 PREV_DEFAULT="$STATE_DIR/move-previous-default"
 APP="Mixbay"
 UI="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/ui.json"
 
-# jq filter: the card/sink/source whose name, ALSA card name or description
-# mentions Move.
 MOVE_MATCH='.[]
   | select(([.name // "",
              (.properties["alsa.card_name"] // ""),
@@ -46,8 +15,6 @@ MOVE_MATCH='.[]
             | join(" ")) | test("move"; "i"))
   | .name'
 
-# Mixbay's Settings → "Keep notifications on screen": six seconds otherwise.
-# A missing or unreadable ui.json keeps the default.
 notice_timeout(){
   local t=6000
   if [[ -f $UI ]] && command -v jq >/dev/null 2>&1; then
@@ -81,7 +48,6 @@ move_card(){ pactl_names cards; }
 move_sink(){ pactl_names sinks; }
 move_source(){ pactl_names sources; }
 
-# The Move only counts when its AUDIO side is up.
 move_ready(){
   move_usb || return 1
   [[ -n "$(move_card)" ]]
@@ -95,17 +61,11 @@ parse_pw_value(){ # <key>, reads pw-metadata output on stdin
   sed -n "s/.*key:'$1' value:'\([^']*\)'.*/\1/p" | head -n1
 }
 
-# The four keys a rate pin touches. Restoring them one by one also restores
-# "the graph was dynamic before" (an absent key is deleted again), which is
-# what a fixed min=max would quietly destroy.
 PW_KEYS=(clock.rate clock.min-rate clock.max-rate clock.force-rate)
 PW_CONF="$HOME/.config/pipewire/pipewire.conf.d/90-mosquitomarchy-pipewire.conf"
 PW_CONF_SAVE="$STATE_DIR/move-audio-pipewire.conf"
 PW_CONF_ABSENT="$STATE_DIR/move-audio-pipewire.absent"
 
-# set_rate <rate> [force]: pins the graph to one rate "everywhere". rate 0
-# leaves it dynamic. pipewire-settings is the module that owns this (it also
-# persists the choice); the raw metadata calls are the fallback.
 set_rate(){
   local rate="$1" force="${2:-1}"
   if command -v pipewire-settings >/dev/null 2>&1; then
@@ -129,11 +89,6 @@ set_rate(){
 st_get(){ sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -n1; }
 switched(){ [[ -s $STATE ]]; }
 
-# The rate "before" is what the previous default output was RUNNING at, not
-# clock.rate: the graph's configured rate can be 96 kHz while a forced rate (or
-# the card's own clock) keeps everything at 44.1, and then the go-back offer
-# named a rate the user was never at. A forced rate wins; otherwise read the
-# previous sink, and only then fall back to the graph default.
 sink_rate(){
   [[ -n ${1:-} ]] || return 0
   pactl -f json list sinks 2>/dev/null \
@@ -149,10 +104,6 @@ current_rate(){
   pw_value clock.rate
 }
 
-# prev_targets <default sink> <default source> -> "sink<TAB>source" to revert
-# to. When the panel already made the Move the default, fall back to the last
-# non-Move selection the watcher recorded; without that record there is no way
-# to name what was replaced, so the Move is kept (and no go-back is offered).
 prev_targets(){
   local ps="$1" po="$2" fs fsr
   if [[ -z $ps || ${ps,,} == *move* ]]; then
@@ -180,8 +131,6 @@ restore(){
       pw-metadata -n settings 0 -d "$k" >/dev/null 2>&1 || true
     fi
   done
-  # Keys first (min/max before rate), then the persisted file: putting the
-  # config back last means the generated one never wins.
   if [[ -f $PW_CONF_SAVE ]]; then
     mkdir -p "$(dirname "$PW_CONF")"
     mv -f "$PW_CONF_SAVE" "$PW_CONF"

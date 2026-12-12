@@ -1,66 +1,14 @@
 #!/usr/bin/env bash
-# archive-mosquitomarchy.sh — build an archive of the mosquitOmarchy repo.
-#
-# WHAT THIS PRODUCES
-#   One tar.gz in the user's home folder by default (or the chosen output
-#   folder), holding the repo under its own
-#   `mosquitomarchy/` folder. It is meant to be taken by hand:
-#
-#       tar xzf mosquitomarchy-<type>-<timestamp>.tar.gz
-#       cd mosquitomarchy
-#       ./bootstrap.sh              # or ./mosquitomarchy-setup.sh
-#
-#   With logs asked in, the name reads mosquitomarchy-complete-<timestamp>+logs:
-#   the "+logs" is an addition to the full content, not the content itself.
-#
-#   No mosquitomarchy code is involved in the extraction, and nothing in the
-#   archive is a backup: a restore is done by the user, with tar.
-#
-# TWO ARCHIVE TYPES (the menu below explains each before you pick it)
-#   complete   tracked, untracked and ignored working-tree files; logs,
-#              application installers, local backups and downloaded profile
-#              integrations are asked about after Start. Sensitive machine
-#              state, PATCH/.local, passwords and nested archives are excluded.
-#   source     the tracked code only: no logs, no install files, no backups
-#              and no profile integrations
-#
-# BUILT FROM GIT WHERE IT MATTERS
-#   The source list is `git ls-files`, not a `tar --exclude=` guess list:
-#   the same commit gives the same content, and leftovers cannot leak in.
-#   The complete list is the working tree as it stands (tracked plus
-#   untracked/ignored files), except for the safety exclusions above.
-#
-# Usage:
-#   ./archive-mosquitomarchy.sh              # menu: choose a type, then build
-#   ./archive-mosquitomarchy.sh --list       # what would go in (and the sizes)
-#   ./archive-mosquitomarchy.sh --out=DIR    # write DIR/ instead of the mosquitomarchy folder
-#   ./archive-mosquitomarchy.sh --type=TYPE  # complete | source (skip the menu)
-#   ./archive-mosquitomarchy.sh --logs / --no-logs   # complete type: log files in or out
-#   ./archive-mosquitomarchy.sh --installers / --no-installers # complete: app installers in or out
-#   ./archive-mosquitomarchy.sh --backups / --no-backups # complete: local backups in or out
-#   ./archive-mosquitomarchy.sh --integrations / --no-integrations # complete: profile integrations in or out
-#   ./archive-mosquitomarchy.sh -y           # take the defaults (source type)
-#   ./archive-mosquitomarchy.sh -h
-#
-# Env:
-#   OMARCHY_ARCHIVE_OUT   default output directory (default: $HOME)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager — the prompt needs one
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The repo ROOT is right here: this script lives next to bootstrap at the
-# repo root. Resolved
-# from the location rather than assumed, so the archive covers the repo
-# whether it is run from its own folder or by absolute path.
-# (The script sits AT the root, so its own folder IS the root.)
 ROOT="$SCRIPT_DIR"
-# The folder name inside the archive is the CANONICAL project name, not the
-# name of whoever's checkout produced it: the same commit must give the same
-# archive whatever the directory is called locally (here it is 'mosquitOmarchy').
 PROJECT_NAME="mosquitomarchy"
-# Archives can never leak into a later archive: both collectors and the final
-# verification exclude nested tarballs.
 OUT_DIR="${OMARCHY_ARCHIVE_OUT:-$HOME}"
+KEY_DIR="${MIXBAY_KEY_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/keys}"
+KDRIVE_KEY_DIR="${MOSQUITOMIXBAY_KDRIVE_DIR:-$HOME/kDrive/mosquitomixbay/keys}"
+ARCHIVE_EXTRA=""
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
 msg(){ printf "${B}==>${N} %s\n" "$*"; }
@@ -70,7 +18,6 @@ err(){ printf " ${R}✗${N} %s\n" "$*" >&2; }
 hr(){ printf '%.0s─' {1..72}; echo; }
 
 LIST_ONLY=0 YES=0
-# "" = not asked yet. The prompts are the only interactive thing this script has.
 LOGS=""
 ARCHIVE_INSTALLERS=""
 ARCHIVE_BACKUPS=""
@@ -110,8 +57,6 @@ space_available(){
   df -Pk -- "$target" | awk 'NR==2 {print $4 * 1024}'
 }
 
-# Stream the uncompressed tar through a tiny stdlib progress renderer before
-# gzip/pigz. This works without an extra `pv` dependency and reports real bytes.
 progress_stream(){
   python3 -c '
 import sys
@@ -141,8 +86,6 @@ if tty:
 ' "$1"
 }
 
-# Sensitive or recursive content is excluded in both modes and checked again
-# in the finished archive. Logs are added to this list unless explicitly kept.
 FORBIDDEN_PATTERNS=(
   '*/PATCH/*'
   '*/PATCH'
@@ -156,10 +99,7 @@ FORBIDDEN_PATTERNS=(
   '*.tar.gz.gpg'
 )
 
-# ───────────────────────── Collecting the file lists ─────────────────────────
 collect_tracked(){
-  # Prints NUL-separated repo-relative paths for the source type:
-  # every tracked file, minus the ones an archive must not ship.
   git -C "$ROOT" ls-files -z \
      | grep -zvE '(^|/)PATCH(/|$)|(^|/)\.local(/|$)|(^|/)(Passwords\.kdbx|pkglist\.txt|aurlist\.txt|apps\.selected)$|\.tar\.gz(\.gpg)?$|\.log$'
 }
@@ -168,13 +108,8 @@ collect(){
 }
 
 collect_complete(){
-  # Includes ignored files too, except sensitive machine state, PATCH/.local,
-  # passwords, generated lists, nested archives and (unless requested) logs,
-  # local backups and downloaded profile integrations.
-  local exclude='(^|/)\.git(/|$)|(^|/)PATCH(/|$)|(^|/)\.local(/|$)|(^|/)(Passwords\.kdbx|pkglist\.txt|aurlist\.txt|apps\.selected)$|\.tar\.gz(\.gpg)?$'
+  local exclude='(^|/)\.git(/|$)|(^|/)PATCH(/|$)|(^|/)\.local(/|$)|(^|/)\.archive-keys(/|$)|(^|/)(Passwords\.kdbx|pkglist\.txt|aurlist\.txt|apps\.selected)$|\.tar\.gz(\.gpg)?$'
   (( ${LOGS:-0} )) || exclude+='|\.log$'
-  # Ableton caches now live two and three levels down (wires/wires/,
-  # wires/wires-x11/, native/linux-native-ableton/), so match any depth.
   (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/.*\.(run|zip|deb|exe|msi|pkg|dmg|iso|AppImage|appimage|tar|tar\.gz|tgz|tar\.xz|tar\.zst|tar\.bz2|gz|xz|bz2|zst|7z|rar|sha256|sha512|md5|auz)$'
   (( ${ARCHIVE_INSTALLERS:-0} )) || exclude+='|^code/modules/Apps/ableton/(wires/wires|wires/wires-x11|native/linux-native-ableton)/.*'
   (( ${ARCHIVE_BACKUPS:-0} )) || exclude+='|(^|/)backups/|\.bak($|\.)|\.backup($|\.)'
@@ -203,9 +138,6 @@ installer_names(){
   local f first=1 prev_davinci=0
   (( $# )) || { printf 'none found'; return; }
   for f in "$@"; do
-    # The FFmpeg encoder plugin is downloaded and installed BY the DaVinci
-    # module (same folder, same zip glob): show it attached to the Resolve
-    # installer with a "+" instead of as an unrelated file.
     if [[ $f == code/modules/Apps/davinci/ffmpeg_encoder_plugin* && $prev_davinci == 1 ]]; then
       printf ' + %s' "${f##*/}"
       prev_davinci=0
@@ -234,7 +166,6 @@ has_passwords(){
   return 1
 }
 
-# Mention PATCH and passwords only when this checkout actually carries them.
 safety_exclusions(){
   local out=".local"
   has_patch && out+=", PATCH"
@@ -243,10 +174,7 @@ safety_exclusions(){
   printf '%s' "$out"
 }
 
-# ───────────────────────── Archive type menu ─────────────────────────
 type_menu(){
-  # Choosing a type answers the question and returns to the main menu on its
-  # own; only "back" leaves the choice untouched.
   while true; do
     printf '\n'
     msg "Archive type (current: ${ARCHIVE_TYPE:-source})"
@@ -340,9 +268,6 @@ ask_installers(){
   esac
 }
 
-# The complete type asks separately about logs, local backups and downloaded
-# profile integrations. Defaults keep all three OUT: they are machine state,
-# and an archive that holds everything already holds a lot.
 ask_logs(){
   [[ $ARCHIVE_TYPE == complete ]] || return 0
   [[ -n $LOGS ]] && return 0
@@ -399,12 +324,54 @@ ask_integrations(){
   esac
 }
 
-# Prints the repo-relative profile integration trees that exist locally.
 integration_files(){
   local d
   for d in "$ROOT"/code/modules/mosquito/audio-stack/mixbay/integrations/*/; do
     [[ -d $d ]] && printf '%s\0' "${d#"$ROOT"/}"
   done
+}
+
+# Mixbay signing key: machine-local, so it never lives in the repo. The complete
+# archive stages it under .archive-keys/ (stripped by tar's transform) and the
+# kDrive copy is a second, off-machine backup.
+signing_keys(){
+  local f
+  for f in "$KEY_DIR"/*.key; do
+    [[ -f $f ]] && printf '%s\0' "$f"
+  done
+}
+
+stage_signing_keys(){
+  local -a keys=()
+  mapfile -d '' -t keys < <(signing_keys)
+  (( ${#keys[@]} )) || return 1
+  ARCHIVE_EXTRA="$ROOT/.archive-keys"
+  rm -rf -- "$ARCHIVE_EXTRA"
+  mkdir -p "$ARCHIVE_EXTRA/.config/mosquitomixbay/keys"
+  local k
+  for k in "${keys[@]}"; do
+    cp -p -- "$k" "$ARCHIVE_EXTRA/.config/mosquitomixbay/keys/" || return 1
+  done
+  local f
+  for f in "$ARCHIVE_EXTRA/.config/mosquitomixbay/keys/"*.key; do
+    [[ -f $f ]] && printf '%s\0' "${f#"$ROOT"/}"
+  done
+}
+
+copy_signing_keys_to_kdrive(){
+  local -a keys=()
+  mapfile -d '' -t keys < <(signing_keys)
+  (( ${#keys[@]} )) || { warn "No Mixbay signing key found in $KEY_DIR."; return 0; }
+  mkdir -p "$KDRIVE_KEY_DIR"
+  local k
+  for k in "${keys[@]}"; do
+    if cp -p -- "$k" "$KDRIVE_KEY_DIR/"; then
+      chmod 600 -- "$KDRIVE_KEY_DIR/${k##*/}" 2>/dev/null || true
+    else
+      warn "Could not copy $k to $KDRIVE_KEY_DIR"
+    fi
+  done
+  ok "signing key copied to $KDRIVE_KEY_DIR"
 }
 
 preflight(){
@@ -413,7 +380,6 @@ preflight(){
     || { err "Not a git checkout: $ROOT — the source type is built from the tracked files."; exit 1; }
 }
 
-# ───────────────────────── Listing ─────────────────────────
 do_list(){
   preflight
   local type="${ARCHIVE_TYPE:-source}"
@@ -428,6 +394,11 @@ do_list(){
     if (( LOGS )); then printf '  logs                 : included\n'; else printf '  logs                 : excluded (default)\n'; fi
     if (( ${ARCHIVE_BACKUPS:-0} )); then printf '  local backups        : included\n'; else printf '  local backups        : excluded (default)\n'; fi
     if (( ${ARCHIVE_INTEGRATIONS:-0} )); then printf '  profile integrations : included\n'; else printf '  profile integrations : excluded (default)\n'; fi
+    if compgen -G "$KEY_DIR/*.key" >/dev/null; then
+      printf '  signing key          : included (%s)\n' "$KEY_DIR"
+    else
+      printf '  signing key          : not found (%s)\n' "$KEY_DIR"
+    fi
     local -a installers=()
     mapfile -d '' -t installers < <(installer_files)
     if (( ARCHIVE_INSTALLERS )); then
@@ -453,7 +424,6 @@ do_list(){
   hr
 }
 
-# ───────────────────────── Building ─────────────────────────
 verify_archive(){
   local archive="$1" allow_logs="$2" listing="$3" f bad="" pat
   local -a forbidden=("${FORBIDDEN_PATTERNS[@]}")
@@ -491,7 +461,7 @@ check_space(){
 
 create_archive(){
   local tmp="$1" input_bytes="$2" listing="$3" out="$4"; shift 4
-  local -a tf=(--transform="s|^|${PROJECT_NAME}/|") compressor=(gzip -c)
+  local -a tf=(--transform="s|^\.archive-keys/||" --transform="s|^|${PROJECT_NAME}/|") compressor=(gzip -c)
   command -v python3 >/dev/null 2>&1 || { err "python3 is required for the progress bar."; return 1; }
   if command -v pigz >/dev/null 2>&1; then
     compressor=(pigz -c)
@@ -499,7 +469,7 @@ create_archive(){
   else
     msg "  Compression: gzip"
   fi
-  trap 'rm -f -- "$tmp" "$listing"' EXIT
+  trap 'rm -f -- "$tmp" "$listing"; [[ -n ${ARCHIVE_EXTRA:-} ]] && rm -rf -- "$ARCHIVE_EXTRA"' EXIT
   hr; msg "Creating archive..."
   if ! (cd "$ROOT" && tar -c "${tf[@]}" -- "$@") \
       | progress_stream "$input_bytes" \
@@ -514,6 +484,10 @@ create_archive(){
   entries="$(wc -l < "$listing")"
   mv -- "$tmp" "$out"
   rm -f -- "$listing"
+  if [[ -n ${ARCHIVE_EXTRA:-} ]]; then
+    rm -rf -- "$ARCHIVE_EXTRA"
+    ARCHIVE_EXTRA=""
+  fi
   trap - EXIT
   ok "verified archive: $out ($(human "$bytes"), $entries entries)"
   hr
@@ -557,12 +531,16 @@ build_complete(){
   ask_backups
   ask_integrations
   mapfile -d '' -t FILES < <(collect_complete)
+  local -a key_files=()
+  mapfile -d '' -t key_files < <(stage_signing_keys || true)
+  FILES+=("${key_files[@]}")
   (( ${#FILES[@]} )) || { err "Nothing to archive."; exit 1; }
   msg "complete archive of ' $PROJECT_NAME '"
   msg "  Source : $ROOT @ $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?') plus working-tree files"
   if (( LOGS )); then msg "  Logs   : included (as requested)"; else msg "  Logs   : excluded"; fi
   if (( ${ARCHIVE_BACKUPS:-0} )); then msg "  Backups: included (as requested)"; else msg "  Backups: excluded"; fi
   if (( ${ARCHIVE_INTEGRATIONS:-0} )); then msg "  Profiles: integrations included (as requested)"; else msg "  Profiles: integrations excluded"; fi
+  if (( ${#key_files[@]} )); then msg "  Key    : Mixbay signing key included"; else warn "  Key    : no Mixbay signing key found in $KEY_DIR"; fi
   printf '  Content: %s files, ~%s uncompressed\n' "${#FILES[@]}" "$(human "$(file_bytes "${FILES[@]}")")"
   msg "  Safety exclusions: $(safety_exclusions)"
   local input_bytes out tmp listing
@@ -571,22 +549,16 @@ build_complete(){
   out="$(archive_path complete "$LOGS")"
   tmp="$out.tmp.$$"; listing="$tmp.list"
   create_archive "$tmp" "$input_bytes" "$listing" "$out" "${FILES[@]}"
+  copy_signing_keys_to_kdrive
 }
 
-# ───────────────────────── Dispatch ─────────────────────────
 do_list
 if (( LIST_ONLY )); then exit 0; fi
-# Interactive without an explicit --type (and without -y): the menu. Anything
-# scripted (-y, piped stdin, an explicit --type) builds straight away with the
-# source defaults, exactly like before.
 if [[ -z $ARCHIVE_TYPE ]] && (( ! YES )) && [[ -t 0 ]]; then
   main_menu
 fi
 ARCHIVE_TYPE="${ARCHIVE_TYPE:-source}"
 build
-# The classic finish: without it the terminal closes the instant the archive
-# is done and the result is never seen. Only when interactive — a scripted
-# run (-y, pipes) must never block on a prompt.
 if [[ -t 0 && -t 1 ]]; then
   hr
   read -rp "Done — press Enter to quit. " _ || true

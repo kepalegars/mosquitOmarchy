@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy — hide the blank Wine installer window, desktop-wide
-# =============================================================================
-# Wine/Inno Setup maps a blank "Setup" window next to the real wizard. The APM
-# already hides it for its own installs (code/lib/wine-installer-bg.sh); this
-# tweak installs the same helper as a small systemd user service so every Wine
-# installer gets that behaviour, whoever started it.
-#
-# The helper only moves a generic/empty-titled window whose class also owns a
-# titled wizard window, so a lone "Setup" window, an error dialog or an
-# unrelated app is never hidden. It scans only while an installer runs.
-#
-# Usage:
-#   ./tweak-wine-bg.sh              # install + enable (idempotent)
-#   ./tweak-wine-bg.sh --status
-#   ./tweak-wine-bg.sh --remove     # disable + remove the helper/unit
-# =============================================================================
 set -uo pipefail
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'

@@ -24,11 +24,6 @@ func suiteItems() []Item {
 	return items
 }
 
-// A suite that keeps several products in ONE vendor folder must be one folder
-// you can open, with the product lines inside it.
-//
-// It used to emit "iZotope/Neutron 5" as the folder value, so the tree showed
-// two rows both labelled iZotope and there was no iZotope to open.
 func TestSuiteIsOneFolderWithLinesInside(t *testing.T) {
 	tree := uninstallTree(suiteItems())
 
@@ -59,7 +54,6 @@ func TestSuiteIsOneFolderWithLinesInside(t *testing.T) {
 	}
 }
 
-// Opening iZotope has to REVEAL the lines; they are nested, not siblings.
 func TestSuiteLinesOnlyShowWhenTheVendorIsOpen(t *testing.T) {
 	tree := uninstallTree(suiteItems())
 	checked := map[string]bool{}
@@ -85,8 +79,6 @@ func TestSuiteLinesOnlyShowWhenTheVendorIsOpen(t *testing.T) {
 	if !sawNeutron {
 		t.Error("opening iZotope did not show its product lines")
 	}
-	// The line's own plugins stay hidden until the LINE is opened: one level
-	// of nesting, not two at once.
 	if sawNeutronPlugin {
 		t.Error("the product line's plugins were visible without opening the line")
 	}
@@ -104,8 +96,6 @@ func TestSuiteLinesOnlyShowWhenTheVendorIsOpen(t *testing.T) {
 	}
 }
 
-// A suite line's value is not a backend Item, so isFolderRow alone cannot see
-// it. Tab was toggling a phantom key instead of the whole subfolder.
 func TestSuiteLineIsASelectableFolder(t *testing.T) {
 	items := suiteItems()
 	line := "vendor:iZotope\x00RX 11"
@@ -117,11 +107,6 @@ func TestSuiteLineIsASelectableFolder(t *testing.T) {
 	}
 }
 
-// Tab on a product line must select that line's plugins.
-//
-// The line's folder value is "<vendor>\x00<line>", which no plugin's Parent
-// equals, so the Parent-only match selected nothing — while the row's count
-// said there was something to select.
 func TestTabOnASuiteLineSelectsItsPlugins(t *testing.T) {
 	items := suiteItems()
 	checked := map[string]bool{}
@@ -137,8 +122,6 @@ func TestTabOnASuiteLineSelectsItsPlugins(t *testing.T) {
 	}
 }
 
-// The vendor row's count must cover the plugins inside its lines too, or
-// iZotope would read "0/0" while holding thirty plugins.
 func TestSuiteFolderCountIncludesItsLines(t *testing.T) {
 	tree := uninstallTree(suiteItems())
 	checked := map[string]bool{"vst:vst3:/x/Neutron 5 Gate": true}
@@ -155,12 +138,6 @@ func TestSuiteFolderCountIncludesItsLines(t *testing.T) {
 	t.Fatal("the iZotope row is missing")
 }
 
-// The suite grouping has to be the SAME on all three plugin screens.
-//
-// They read one list and all three build the tree from it, but PluginItem did
-// not carry the product line, so the conversion to Item dropped it: the nesting
-// appeared on the screen that decodes Item directly (Uninstall) and not on the
-// two that decode PluginItem first (Installed plugins, Plugin fixes).
 func TestSuiteGroupingSurvivesThePluginItemConversion(t *testing.T) {
 	src := []PluginItem{
 		{Display: "Neutron 5 Sculptor", Value: "vst:vst3:/x/Neutron 5 Sculptor",

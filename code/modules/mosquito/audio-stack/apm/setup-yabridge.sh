@@ -1,31 +1,10 @@
 #!/usr/bin/env bash
-# setup-yabridge.sh — Omarchy local wine/yabridge foundation: wine-staging +
-# yabridge + the wine prefix's standard plugin folders + per-editor precautions.
-# The Audio Plugin Manager is installed separately by the audio-stack parent.
-# Bitwig and REAPER have their own installers: code/modules/Apps/{bitwig,reaper}/.
-#
-# Usage :
-#   ./setup-yabridge.sh             # interactive, each step asked
-#   ./setup-yabridge.sh -y          # everything with the default choices
-#   ./setup-yabridge.sh --tweaks    # only the VST precautions module (can be re-run freely)
-#   ./setup-yabridge.sh --dry-run   # simulation (no modification)
-#
-# VST subcommands (Windows plugins via wine, purely local) :
-#   ./setup-yabridge.sh --vst-sync        # yabridgectl sync
-#   ./setup-yabridge.sh --vst-status      # state of the local folders + plugins
-#   ./setup-yabridge.sh --wine-menu       # only drop the installer shortcuts from the VST prefixes
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/wine-menu.bash"  # wine-menu: drop the Start-Menu shortcuts Wine republishes
 set -euo pipefail
 
-# Wine's Mono/Gecko installers open a bare white window in the corner of
-# the screen when a prefix lacks .NET/HTML support (seen during every
-# wine install in setup-ableton.sh and the audio plugin manager). The
-# documented ok kill-switch: empty overrides for mscoree (Mono) and
-# mshtml (Gecko) — wine never spawns those helper dialogues, and each
-# script honors an user-exported override by keeping it.
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,10 +46,6 @@ ask(){
 
 pkg_has(){ pacman -Q "$1" &>/dev/null; }
 
-# Windows plugins live in the wine prefix's own standard install folders, the
-# same ones a Windows DAW running in that prefix scans. yabridge auto-detects
-# the prefix from the plugin path, so Windows plugins run in their real prefix
-# and find their vendor data. Nothing is linked into a shared folder.
 APM_WINE_PREFIX="${APM_WINE_PREFIX:-$HOME/.wine-vst}"
 VST_SRC_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
 VST_SRC_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
@@ -108,10 +83,6 @@ step_packages(){
     run mq_sudo pacman -S --needed --noconfirm "${missing[@]}"
   else ok "All packages already present"; fi
 
-  # The distro `yabridge` package is 5.1.1, which predates the Wine 9.22+
-  # editor-embedding fix. Its /usr/bin/yabridge-host.exe wins the chainloader's
-  # PATH lookup over ~/.local/share/yabridge, so the fixed runtime never loads.
-  # `yabridgectl` has no dependency on it and stays.
   if pkg_has yabridge; then
     warn "Removing the distro yabridge package (it shadows the fixed build; yabridgectl stays)."
     mq_sudo -v || return 1
@@ -148,11 +119,6 @@ step_vstdirs(){
     warn "'yabridgectl set --path' is broken in the Arch package (clap bug): useless, <auto> is enough."
   fi
 
-  # Expose the standard native plugin folders so any host that respects
-  # VST_PATH / VST3_PATH / CLAP_PATH / LV2_PATH picks them up without being
-  # configured one app at a time. The Windows plugin folders are deliberately
-  # absent: a native host cannot load a PE binary, and the bridged plugins are
-  # already under ~/.vst*, ~/.clap.
   local ENV_DIR="$HOME/.config/environment.d"
   mkdir -p "$ENV_DIR"
   cat > "$ENV_DIR/mosquito-vst-paths.conf" <<EOF
@@ -197,14 +163,8 @@ EOF
     fi
   fi
 
-  # Nothing to link: Windows plugins live in the prefix's own VST folders and
-  # yabridge bridges them into ~/.vst*, ~/.clap from there.
 }
 
-# ─────────── Step 5: per-editor yabridge precautions ───────────
-# Knowledge base: patterns (grep -iE on the file name) -> actions.
-# To add an editor: add an entry in each array. Nothing is
-# applied to plugins absent from the source folders.
 kb_patterns=( 'serum' 'fabfilter' 'arturia' 'kick ?2|the drop|cytomic'
               '^m[a-z]' 'ujam|gorilla|loopcloud' 'kilohearts'
               'spitfire|bbcso|labs' 'izotope' 'd16' 'waves' 'sforzando'
@@ -332,15 +292,6 @@ step_tweaks(){
         kb_match "${kb_patterns[$i]}" "$name" || continue
         hits=1
         stem="${name%.*}"
-        # TOML validity: an array-of-tables header holding a wildcard
-        # must quote the KEY — `[["*Serum*"]]`, not `[[*Serum*]]`.
-        # A bare '*' is not a bare-key character and any strict TOML
-        # parser (Bitwig's own toml++ in its plugin-metadata reader!)
-        # asserts/aborts while scanning the regenerated yabridge.toml —
-        # that was the direct cause of the PluginHost SIGABRT crashes
-        # with `toml::v3::impl parser::parse_key() Assertion failed`.
-        # yabridge's own loader tolerated the unquoted form, which is
-        # why the mistake hid for months behind "works in yabridge".
         sec='[["*'"${stem}"'*"]]'
         lines="${sec}"
         [[ -n "${kb_toml[$i]}" ]] && lines+=$'\n'"${kb_toml[$i]}"
@@ -400,14 +351,6 @@ recap(){
   hr
 }
 
-# The Windows plugin installers write "Uninstall"/"Manual" shortcuts into their
-# prefix's Start Menu, and Wine republishes every one of them into the Omarchy
-# launcher. Nothing to do there: the plugin manager uninstalls the plugins
-# itself and publishes its own vst-standalone-*.desktop entry, so the launcher
-# just shows an "Uninstall" sitting next to a working app.
-#
-# Scoped to the prefixes this stack owns (~/.wine-vst*). ~/.wine is left alone —
-# a Windows app the user runs on their own there must keep its menu entry.
 step_wine_menu(){
   msg "Step — Wine menu cleanup (VST prefixes)"
   local pfx n=0 left
@@ -430,13 +373,6 @@ step_wine_menu(){
   fi
 }
 
-# ═══════════════════════════════════════════════════════════════════════
-# Local VST module (Windows plugins via wine, without VM sharing)
-#
-# The Windows plugins installed via wine live in the wine prefix's standard
-# VST2/VST3/CLAP folders. We provide sync + status ; no junction / sharing with
-# the VM.
-# ═══════════════════════════════════════════════════════════════════════
 
 vst_sync(){
   msg "yabridge sync"

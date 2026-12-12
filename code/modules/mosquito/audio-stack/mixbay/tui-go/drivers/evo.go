@@ -1,26 +1,3 @@
-// EVO 4 / EVO 8 driver — Go port of vanzaho/audient-evo-py.
-//
-// Transport: USB control transfers on endpoint 0 via the evo_raw kernel
-// module (/dev/evo4, /dev/evo8). The module binds the unused DFU interface
-// so snd-usb-audio keeps streaming undisturbed.
-//
-// Protocol (entity IDs, ranges, quirks — all from audient-evo-py's
-// dev/DESIGN.md, public domain):
-//
-//	FU10 0x0A00 CS=2 : output volume, 2B signed UAC2 (1/256 dB), [-127,0] dB
-//	                   (EVO 8; the EVO 4 stops at -96 dB)
-//	FU11 0x0B00 CS=2 : input gain per CN, EVO4 [-8,50], EVO8 [-8,50] wire
-//	                   (the card shows the same gain on a 0..58 scale)
-//	EU56 0x3800 CS=0 : monitor blend 0..127 (EVO4 ONLY — EVO8 STALLs)
-//	EU58 0x3A00 CS=0 : phantom 48V per input, 4B LE bool
-//	EU58 0x3A00 CS=2 : input mute (+ EVO8 output mutes), 4B LE bool
-//	EU59 0x3B00 CS=1 : output mute (EVO4), 4B LE bool
-//	MU60 0x3C00 CS=1 : loopback mixer, WRITE-ONLY, 2B signed dB [-128,+6]
-//	CN = out_idx + in_idx * num_outputs (UAC2 standard)
-//
-// Quirks honoured: EU58/59 need full 4 bytes; MU60 GET_CUR always STALLs so
-// the mixer is a software shadow persisted to disk; EU56 invalid CS/CN can
-// lock the unit (only CS=0 CN=0 is ever used).
 package drivers
 
 import (
@@ -44,9 +21,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/profiles"
 )
 
-// EVO specs are embedded JSON cards (see cards.go and profiles/cards/).
-// The EVO 8 gain scale is carried by GainOffset: the card/app shows 0…58 dB
-// while FU11/ALSA use the same physical gain as -8…50 dB.
 var (
 	EVO8Spec = mustNativeSpec("evo8")
 	EVO4Spec = mustNativeSpec("evo4")
@@ -66,24 +40,16 @@ const (
 	mixDbMax = 6.0
 )
 
-// ioctl number: _IOWR('E', 0, struct evo_ctrl_xfer), 264 bytes.
-// dir=3<<30 | size<<16 | 'E'<<8 | 0 — must match evo_raw.c.
 const evoXferSize = 264
 
 func evoIoctlNr() uintptr { return uintptr((3 << 30) | (evoXferSize << 16) | (0x45 << 8) | 0) }
 
-// captureOnce keeps the EU51 fallback to one transfer per process: the udev
-// helper already enables it on connect, and polling it every 500 ms would
-// hammer a write-only control.
 var captureOnce sync.Once
-
-// --- pure protocol helpers (no USB, fully unit-testable) -------------------
 
 func dbToUSB(db float64) uint16       { return uint16(int32(math.Round(db*256)) & 0xFFFF) }
 func usbToDb(raw uint16) float64      { return float64(int16(raw)) / 256.0 }
 func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
 
-// panToLRDb: equal-power pan law, ported from EVOController._pan_to_lr_db.
 func panToLRDb(volDb, pan float64) (float64, float64) {
 	pan = clamp(pan, -100, 100)
 	p := (pan + 100.0) / 200.0
@@ -99,10 +65,6 @@ func panToLRDb(volDb, pan float64) (float64, float64) {
 	return math.Max(mixDbMin, lDb), math.Max(mixDbMin, rDb)
 }
 
-// stereoSourceGains expands one stereo loopback pair to its four MU60
-// crosspoints: (source L→bus L, source L→bus R, source R→bus L, source R→bus R).
-// PanL and PanR are separate positions, so the factory -100/+100 keeps the
-// channels apart instead of folding both sources into both bus sides.
 func stereoSourceGains(volDb, panL, panR float64) (ll, lr, rl, rr float64) {
 	ll, lr = panToLRDb(volDb, panL)
 	rl, rr = panToLRDb(volDb, panR)
@@ -119,19 +81,14 @@ func bool4(b bool) []byte {
 
 type evoDriver struct {
 	spec      Spec
-	demo      *demoState // non-nil once demo fallback is engaged
-	fd        int        // shared fd for the current transfer batch (-1 = closed)
-	depth     int        // begin/end nesting so batches can compose
-	allowDemo bool       // false = live-only writes (ErrOffline, never demo)
+	demo      *demoState
+	fd        int
+	depth     int
+	allowDemo bool
 }
 
 func newEvo(spec Spec) *evoDriver { return &evoDriver{spec: spec, fd: -1, allowDemo: true} }
 
-// begin opens the device once for a whole batch of control transfers.
-// Opening/closing /dev/evo* for every transfer in quick succession makes the
-// device STALL (design doc: "rapid transfer storms"), which surfaces as EPIPE
-// ("broken pipe") on the next transfer — e.g. when muting an output. Keeping
-// one fd for the batch mirrors what the upstream controller does.
 func (d *evoDriver) begin() error {
 	d.depth++
 	if d.depth > 1 {
@@ -157,7 +114,6 @@ func (d *evoDriver) end() {
 	}
 }
 
-// xferFD returns the fd to use for one transfer and whether it is temporary.
 func (d *evoDriver) xferFD() (int, bool, error) {
 	if d.fd >= 0 {
 		return d.fd, false, nil
@@ -169,8 +125,6 @@ func (d *evoDriver) xferFD() (int, bool, error) {
 	return fd, true, nil
 }
 
-// pace is the small gap the design doc recommends between transfers when a
-// batch holds one fd, so back-to-back SET_CURs cannot trip the STALL watchdog.
 func (d *evoDriver) pace() {
 	if d.fd >= 0 {
 		time.Sleep(time.Millisecond)
@@ -180,8 +134,6 @@ func (d *evoDriver) pace() {
 func (d *evoDriver) Spec() Spec { return d.spec }
 
 func (d *evoDriver) devPath() string {
-	// Overridable for tests: point it at an empty dir to force demo mode
-	// even on a machine with a real /dev/evo* node.
 	base := os.Getenv("MOSQUITOMIXBAY_EVO_DEVDIR")
 	if base == "" {
 		base = "/dev"
@@ -189,7 +141,6 @@ func (d *evoDriver) devPath() string {
 	return filepath.Join(base, d.spec.ID)
 }
 
-// Probe: the kmod device node exists and opens.
 func (d *evoDriver) Probe() bool {
 	fd, err := unix.Open(d.devPath(), unix.O_RDONLY, 0)
 	if err != nil {
@@ -201,9 +152,6 @@ func (d *evoDriver) Probe() bool {
 
 func (d *evoDriver) online() bool { return d.demo == nil && d.hasDevice() }
 
-// hasDevice reports whether a hardware device is usable. It short-circuits
-// when a batch fd is already open, so nested method calls in one batch do not
-// trigger extra open/close probes (which is what caused USB STALLs).
 func (d *evoDriver) hasDevice() bool {
 	if d.fd >= 0 {
 		return true
@@ -211,9 +159,6 @@ func (d *evoDriver) hasDevice() bool {
 	return d.Probe()
 }
 
-// --- raw transfers -----------------------------------------------------
-
-// xfer builds the 264-byte struct evo_ctrl_xfer (little-endian).
 func evoXfer(reqType, req byte, wValue, wIndex, wLength uint16, payload []byte) []byte {
 	buf := make([]byte, evoXferSize)
 	buf[0] = reqType
@@ -291,11 +236,6 @@ func (d *evoDriver) setFU(unit uint16, cn int, raw uint16) error {
 	return d.setCur(uint16(csVolume<<8|cn), unit, b[:])
 }
 
-// enableCapture opens the EVO 8's 6-channel USB capture selector (EU51).
-// The firmware may leave it disabled after power-on, which silences every
-// capture channel even when gain, mute and 48V are correct. Best-effort:
-// the controls still work if the device STALLs this vendor unit, and EU51's
-// Enable selector is write-only on this unit.
 func (d *evoDriver) enableCapture() {
 	if d.spec.ID != DevEVO8 {
 		return
@@ -303,7 +243,6 @@ func (d *evoDriver) enableCapture() {
 	captureOnce.Do(func() { _ = d.setCur(0x0000, eu51, []byte{1}) })
 }
 
-// muteTarget maps a UI target to (wValue, wIndex), mirroring controller.py.
 func (d *evoDriver) muteTarget(target string) (uint16, uint16, error) {
 	for i := 0; i < d.spec.NumInputs; i++ {
 		if target == fmt.Sprintf("input%d", i+1) {
@@ -324,10 +263,6 @@ func (d *evoDriver) muteTarget(target string) (uint16, uint16, error) {
 	return 0, 0, fmt.Errorf("unknown mute target %q", target)
 }
 
-// --- demo fallback ------------------------------------------------------
-// No hardware (or no kmod) → persistent simulated state so the TUI, the CLI
-// and live-mode rehearsals work without the interface plugged in.
-
 type demoState struct {
 	Volumes  []float64            `json:"volumes"`
 	Channels []float64            `json:"channels,omitempty"`
@@ -343,14 +278,12 @@ func defaultMixerCells(spec Spec) map[string]MixerCell {
 	for bus := 0; bus < MixBuses(spec); bus++ {
 		for _, src := range MixerSources(spec, bus) {
 			if strings.HasPrefix(src, "output") {
-				// Stereo loopback sources carry pan_l/pan_r, as upstream does.
 				m[src] = MixerCell{VolumeDb: -128, Pan: 0, PanL: -100, PanR: 100}
 			} else {
 				m[src] = MixerCell{VolumeDb: -128, Pan: 0}
 			}
 		}
 	}
-	// Factory route: PC 1|2 into OUT 1|2 at 0 dB, full stereo width.
 	if c, ok := m["output1_2"]; ok {
 		c.VolumeDb = 0
 		m["output1_2"] = c
@@ -383,13 +316,11 @@ func (d *evoDriver) ensureDemo() *demoState {
 		st.Channels[i] = 0
 	}
 	for i := range st.Gains {
-		// Neutral unity default (not GainMin, which confused users).
 		st.Gains[i] = 0
 	}
 	if data, err := os.ReadFile(d.demoFile()); err == nil {
 		_ = json.Unmarshal(data, st)
 	}
-	// Older demo files only carry the pair level: seed both channels from it.
 	if len(st.Channels) != d.spec.NumOutPairs*2 {
 		st.Channels = make([]float64, d.spec.NumOutPairs*2)
 		for pair := 0; pair < d.spec.NumOutPairs && pair < len(st.Volumes); pair++ {
@@ -410,10 +341,6 @@ func (d *evoDriver) saveDemo() {
 	_ = profiles.WriteFileAtomic(d.demoFile(), data)
 }
 
-// --- readable state -----------------------------------------------------
-
-// Read reads the hardware only. A missing interface is ErrOffline, never a
-// fabricated DEMO status: the live session freezes its last real values.
 func (d *evoDriver) Read() (Status, error) {
 	if !d.hasDevice() {
 		return Status{Spec: d.spec}, ErrOffline
@@ -421,8 +348,6 @@ func (d *evoDriver) Read() (Status, error) {
 	return d.readHardware()
 }
 
-// Status keeps the historical demo fallback for the CLI and deliberate demo
-// mode. The live UI uses Read() so a lost interface cannot look like data.
 func (d *evoDriver) Status() (Status, error) {
 	st, err := d.Read()
 	if errors.Is(err, ErrOffline) {
@@ -468,12 +393,10 @@ func (d *evoDriver) readHardware() (Status, error) {
 	st.Online = true
 	st.Backend = BackendEvoRaw
 	if err := d.begin(); err != nil {
-		// The node can vanish between the probe and the transfer.
 		return st, fmt.Errorf("%w: %v", ErrOffline, err)
 	}
 	defer d.end()
 	d.enableCapture()
-	// Volumes (CH1 of each pair; pairs are ganged on write).
 	var outMutes map[string]float64
 	if !d.supportsNativeOutputMute() {
 		outMutes = d.loadOutputMutes()
@@ -538,12 +461,9 @@ func (d *evoDriver) readHardware() (Status, error) {
 			st.Monitor = &v
 		}
 	}
-	// Mixer is write-only on hardware: serve the persisted shadow.
 	st.Mixer = d.loadShadow()
 	return st, nil
 }
-
-// --- writes -------------------------------------------------------------
 
 func (d *evoDriver) SetVolume(pair int, db float64) error {
 	db = clamp(db, d.spec.VolMin, d.spec.VolMax)
@@ -580,8 +500,6 @@ func (d *evoDriver) SetVolume(pair int, db float64) error {
 			pairs = append(pairs, i)
 		}
 	}
-	// A level set on an emulated-muted pair updates the remembered level but
-	// leaves the output silent, so unmuting restores the new level.
 	var mutes map[string]float64
 	if !d.supportsNativeOutputMute() {
 		mutes = d.loadOutputMutes()
@@ -608,7 +526,6 @@ func (d *evoDriver) SetVolume(pair int, db float64) error {
 			}
 		}
 	}
-	// A stereo pair has one level: drop any mono split trims for it.
 	chans := d.loadOutputChannels()
 	trims := map[int]float64{}
 	for _, p := range pairs {
@@ -663,12 +580,6 @@ func (d *evoDriver) SetMute(target string, muted bool) error {
 		d.saveDemo()
 		return nil
 	}
-	// The EVO 8 firmware STALLs the documented EU58 CS=2 output-mute selector
-	// (SET_CUR wValue=0x0204 wIndex=0x3a00 → EPIPE / "broken pipe"). Rather
-	// than leave the key dead, emulate the mute through the one output control
-	// that always answers, FU10: drop the pair to VolMin and remember the
-	// previous level so unmuting restores it. The EVO 4 has a real output mute
-	// (EU59) and keeps using it.
 	if d.isOutputTarget(target) && !d.supportsNativeOutputMute() {
 		return d.setOutputMuteEmulated(target, muted)
 	}
@@ -683,9 +594,6 @@ func (d *evoDriver) SetMute(target string, muted bool) error {
 	return d.setCur(wValue, unit, bool4(muted))
 }
 
-// supportsNativeOutputMute reports whether the device exposes a working
-// hardware output mute. Only the single-pair EVO 4 (EU59) does; the EVO 8's
-// EU58 CS=2 selector is rejected by the firmware.
 func (d *evoDriver) supportsNativeOutputMute() bool {
 	return d.spec.NumOutPairs == 1
 }
@@ -709,8 +617,6 @@ func (d *evoDriver) outputName(pair int) string {
 	return fmt.Sprintf("output%d", pair+1)
 }
 
-// outputMuteFile persists the pre-mute level of each emulated output mute so
-// the state survives a restart (the hardware mute flag cannot be read back).
 func (d *evoDriver) outputMuteFile() string {
 	return filepath.Join(d.shadowDir(), ".output-mute.json")
 }
@@ -771,16 +677,10 @@ func (d *evoDriver) setOutputMuteEmulated(target string, muted bool) error {
 
 func outputChannelKey(ch int) string { return fmt.Sprintf("ch%d", ch) }
 
-// outputChannelFile persists each mono channel's trim (dB below the pair's
-// FU10 base): the app opens a fresh driver per write, so the TUI cannot keep
-// it in memory.
 func (d *evoDriver) outputChannelFile() string {
 	return filepath.Join(d.shadowDir(), ".output-channels.json")
 }
 
-// loadOutputChannels reads the persisted mono trims as they are. Nothing here
-// clears them: a launch never rewrites the card, so trims set while Mixbay was
-// closed survive. Only an explicit reset (R) drops them.
 func (d *evoDriver) loadOutputChannels() map[string]float64 {
 	m := map[string]float64{}
 	if data, err := os.ReadFile(d.outputChannelFile()); err == nil {
@@ -795,9 +695,6 @@ func (d *evoDriver) saveOutputChannels(m map[string]float64) error {
 	return profiles.WriteFileAtomic(d.outputChannelFile(), data)
 }
 
-// pwOutputSink finds the device's Pro Audio playback sink. PipeWire applies
-// per-channel volume on it, which FU10 cannot: writing either channel of an
-// EVO output pair moves both.
 type pwOutputSink struct {
 	name     string
 	channels []string
@@ -837,8 +734,6 @@ func (d *evoDriver) pwOutputSink() (*pwOutputSink, error) {
 	return nil, fmt.Errorf("no PipeWire pro-output sink for %s", d.spec.ID)
 }
 
-// pwSetTrims sets absolute per-channel levels (dB) on that sink; channels
-// absent from trims keep their current value.
 func (d *evoDriver) pwSetTrims(trims map[int]float64) error {
 	st, err := d.pwOutputSink()
 	if err != nil {
@@ -869,8 +764,6 @@ func dbToPactl(db float64) int {
 	return v
 }
 
-// outputPairSplit turns the two absolute channel levels into the shared FU10
-// base (the louder channel) and the per-channel trims (≤ 0 dB).
 func outputPairSplit(l1, l2 float64) (float64, [2]float64) {
 	base := l1
 	if l2 > base {
@@ -879,8 +772,6 @@ func outputPairSplit(l1, l2 float64) (float64, [2]float64) {
 	return base, [2]float64{l1 - base, l2 - base}
 }
 
-// outputPairApplied is what PipeWire receives: the logical trims, except a
-// muted channel is dropped to silence without forgetting its level.
 func outputPairApplied(pair int, trims [2]float64, mutes map[string]float64) map[int]float64 {
 	applied := map[int]float64{}
 	for k := 0; k < 2; k++ {
@@ -893,9 +784,6 @@ func outputPairApplied(pair int, trims [2]float64, mutes map[string]float64) map
 	return applied
 }
 
-// applyOutputPair makes FU10 the louder of the two channel levels and pushes
-// the difference to PipeWire, so each half follows its own level even though
-// the hardware gangs the pair.
 func (d *evoDriver) applyOutputPair(pair int, base float64, trims [2]float64, mutes map[string]float64) error {
 	for _, cn := range []int{pair*2 + 1, pair*2 + 2} {
 		if err := d.setFU(fu10, cn, dbToUSB(base)); err != nil {
@@ -905,8 +793,6 @@ func (d *evoDriver) applyOutputPair(pair int, base float64, trims [2]float64, mu
 	return d.pwSetTrims(outputPairApplied(pair, trims, mutes))
 }
 
-// outputPairLevels resolves the pair's two absolute levels from the FU10
-// base, the stored trims and any muted channel's remembered level.
 func outputPairLevels(pair int, base float64, trims, mutes map[string]float64) (float64, float64) {
 	l1 := base + trims[outputChannelKey(pair*2+1)]
 	l2 := base + trims[outputChannelKey(pair*2+2)]
@@ -927,7 +813,6 @@ func (d *evoDriver) outputPairBase(pair int) (float64, error) {
 	return usbToDb(raw), nil
 }
 
-// SetOutputChannel sets one physical output channel (mono mode).
 func (d *evoDriver) SetOutputChannel(ch int, db float64) error {
 	if ch < 1 || ch > d.spec.NumOutPairs*2 {
 		return fmt.Errorf("output channel must be 1..%d", d.spec.NumOutPairs*2)
@@ -975,8 +860,6 @@ func (d *evoDriver) SetOutputChannel(ch int, db float64) error {
 	return d.applyOutputPair(pair, base, lt, mutes)
 }
 
-// SetOutputChannelMute silences one channel through its PipeWire trim: the
-// EVO has no per-channel mute, and FU10 drops both halves at once.
 func (d *evoDriver) SetOutputChannelMute(ch int, muted bool) error {
 	if ch < 1 || ch > d.spec.NumOutPairs*2 {
 		return fmt.Errorf("output channel must be 1..%d", d.spec.NumOutPairs*2)
@@ -1028,7 +911,6 @@ func (d *evoDriver) SetOutputChannelMute(ch int, muted bool) error {
 	if _, ok := mutes[key]; ok {
 		return nil
 	}
-	// Remember the absolute level before silencing only this channel.
 	if ch == pair*2+1 {
 		mutes[key] = l1
 	} else {
@@ -1082,8 +964,6 @@ func (d *evoDriver) SetMonitor(v int) error {
 	return d.setCur(0, eu56, []byte{raw})
 }
 
-// mixer CN helpers (UAC2: CN = out_idx + in_idx * num_outputs, where the
-// "outputs" here are the loopback mixer's bus channels).
 func (d *evoDriver) setCrosspoint(cn int, db float64) error {
 	max := d.spec.MixerInputs * d.spec.MixerOutputs
 	if cn < 0 || cn >= max {
@@ -1095,8 +975,6 @@ func (d *evoDriver) setCrosspoint(cn int, db float64) error {
 	return d.setCur(uint16(csMixer<<8|cn), mu60, b[:])
 }
 
-// writeMixerCell pushes one shadow cell to the hardware: the cell's volume
-// and pan expand to L/R crosspoint writes on the selected mix bus.
 func (d *evoDriver) writeMixerCell(src string, c MixerCell, bus int) error {
 	if err := d.begin(); err != nil {
 		return err
@@ -1119,8 +997,6 @@ func (d *evoDriver) writeMixerCell(src string, c MixerCell, bus int) error {
 	if _, err := fmt.Sscanf(src, "output%d_%d", &l, &r); err != nil || r != l+1 || l%2 != 1 {
 		return fmt.Errorf("unknown mixer source %q", src)
 	}
-	// L and R of the stereo source have their own pan position, so each bus
-	// side gets only its matching source channel (factory pans -100/+100).
 	inL := d.spec.NumInputs + (l-1)/2*2
 	inR := inL + 1
 	ll, lr, rl, rr := stereoSourceGains(c.VolumeDb, c.PanL, c.PanR)
@@ -1152,7 +1028,6 @@ func (d *evoDriver) SetMixerInput(input int, volDb, pan float64, mixOut int) err
 	}
 	cell := MixerCell{VolumeDb: clamp(volDb, mixDbMin, mixDbMax), Pan: clamp(pan, -100, 100)}
 	key := MixerKey(fmt.Sprintf("input%d", input), mixOut)
-	// A fader move must not unmute: the return mute outlives level edits.
 	cell.Muted = d.loadShadow()[key].Muted
 	if !d.hasDevice() {
 		if !d.allowDemo {
@@ -1161,7 +1036,6 @@ func (d *evoDriver) SetMixerInput(input int, volDb, pan float64, mixOut int) err
 		demo := d.ensureDemo()
 		demo.Mixer[key] = cell
 		d.saveDemo()
-		// The shadow is the hardware truth even in demo: Load() reads it.
 		sh := d.loadShadow()
 		sh[key] = cell
 		return d.saveShadow(sh)
@@ -1182,15 +1056,12 @@ func (d *evoDriver) SetMixerOutput(srcPair int, volDb, panL, panR float64, mixOu
 		return fmt.Errorf("mix bus must be 0..%d", MixBuses(d.spec)-1)
 	}
 	cell := MixerCell{
-		// PC 1|2, PC 3|4 and LOOP 5|6 are mixer sources: their send tops out at
-		// unity. Only input sends may use the +6 dB headroom.
 		VolumeDb: clamp(volDb, mixDbMin, 0),
 		Pan:      clamp((panL+panR)/2, -100, 100),
 		PanL:     clamp(panL, -100, 100),
 		PanR:     clamp(panR, -100, 100),
 	}
 	key := MixerKey(fmt.Sprintf("output%d_%d", srcPair*2+1, srcPair*2+2), mixOut)
-	// A fader move must not unmute: the return mute outlives level edits.
 	cell.Muted = d.loadShadow()[key].Muted
 	if !d.hasDevice() {
 		if !d.allowDemo {
@@ -1211,9 +1082,6 @@ func (d *evoDriver) SetMixerOutput(srcPair int, volDb, panL, panR float64, mixOu
 	return d.saveShadow(sh)
 }
 
-// SetMixerMute mutes one source's send on one bus only: the crosspoints go to
-// -inf while the cell keeps VolumeDb, so unmuting restores the fader. This is
-// the return mute, independent of the hardware input mute.
 func (d *evoDriver) SetMixerMute(source string, muted bool, mixOut int) error {
 	if mixOut < 0 || mixOut >= MixBuses(d.spec) {
 		return fmt.Errorf("mix bus must be 0..%d", MixBuses(d.spec)-1)
@@ -1239,10 +1107,6 @@ func (d *evoDriver) SetMixerMute(source string, muted bool, mixOut int) error {
 	return d.saveShadow(sh)
 }
 
-// --- shadow + snapshots -------------------------------------------------
-
-// Same location as upstream (~/.config/audient-evo-py/<dev>/.mixer-state.json)
-// so evoctl and this bay share one shadow.
 func (d *evoDriver) shadowDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".config", "audient-evo-py", d.spec.ID)
@@ -1258,9 +1122,6 @@ func (d *evoDriver) loadShadow() map[string]MixerCell {
 	if err != nil {
 		return m
 	}
-	// Decode per key over the factory cell so an older shadow that predates
-	// pan_l/pan_r keeps the factory stereo spread instead of collapsing the
-	// source to a centred mono image.
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return m
@@ -1286,7 +1147,6 @@ func (d *evoDriver) Save() error {
 	return d.SaveTo(filepath.Join(d.shadowDir(), "config.json"))
 }
 
-// SaveTo writes the snapshot to an arbitrary path (the evotui config picker).
 func (d *evoDriver) SaveTo(path string) error {
 	if !d.allowDemo && !d.hasDevice() {
 		return ErrOffline
@@ -1305,8 +1165,6 @@ func (d *evoDriver) SaveTo(path string) error {
 	if st.Monitor != nil {
 		cfg["monitor"] = *st.Monitor
 	}
-	// Full named snapshots include the loopback mixer (all buses), so several
-	// configs can carry distinct routings.
 	shadow := map[string]MixerCell{}
 	for k, c := range st.Mixer {
 		shadow[k] = c
@@ -1335,13 +1193,8 @@ func (d *evoDriver) SaveTo(path string) error {
 	return profiles.WriteFileAtomic(path, data)
 }
 
-// ProtectedConfigName is the built-in preset that cannot be overwritten.
 const ProtectedConfigName = "default"
 
-// ResetControls restores the neutral control defaults without touching the
-// loopback matrix: unity input gains, output volumes at the minimum (so a
-// reset never blasts the monitors), outputs back to stereo with their mono
-// trims cleared, nothing muted, phantom off, monitor centred.
 func (d *evoDriver) ResetControls() error {
 	if !d.allowDemo && !d.hasDevice() {
 		return ErrOffline
@@ -1352,8 +1205,6 @@ func (d *evoDriver) ResetControls() error {
 		}
 		defer d.end()
 	}
-	// Clear output mutes first: an emulated unmute restores the remembered
-	// level, which the volume reset below must then overwrite.
 	for i := 0; i < d.spec.NumOutPairs; i++ {
 		if err := d.SetMute(d.outputName(i), false); err != nil {
 			return err
@@ -1387,8 +1238,6 @@ func (d *evoDriver) ResetControls() error {
 	return nil
 }
 
-// ResetToDefaults restores the built-in preset: ResetControls plus the factory
-// mix (only MIX 1|2 reopens PC 1|2 → OUT 1|2 at 0 dB).
 func (d *evoDriver) ResetToDefaults() error {
 	if err := d.ResetControls(); err != nil {
 		return err
@@ -1396,14 +1245,10 @@ func (d *evoDriver) ResetToDefaults() error {
 	return d.ResetMixer()
 }
 
-// Load re-applies config.json + every mixer shadow route (inputs and
-// loopback pairs alike, on every bus).
 func (d *evoDriver) Load() error {
 	return d.LoadFrom(filepath.Join(d.shadowDir(), "config.json"))
 }
 
-// LoadFrom re-applies a snapshot from an arbitrary path (the evotui config
-// picker).
 func (d *evoDriver) LoadFrom(path string) error {
 	if !d.allowDemo && !d.hasDevice() {
 		return ErrOffline
@@ -1424,11 +1269,8 @@ func (d *evoDriver) LoadFrom(path string) error {
 		v, _ := m[k].(bool)
 		return v
 	}
-	// Build the mixer state and validate every key before touching anything:
-	// a malformed snapshot must leave the device as it was, not half-restored.
 	shadow := d.loadShadow()
 	if rawMixer, ok := cfg["mixer"]; ok && len(rawMixer) > 0 {
-		// Named snapshot carries its own mixer state.
 		shadow = map[string]MixerCell{}
 		for k, v := range rawMixer {
 			cell := MixerCell{}
@@ -1459,15 +1301,12 @@ func (d *evoDriver) LoadFrom(path string) error {
 			return fmt.Errorf("mixer %s: %w", k, err)
 		}
 	}
-	// Hold one fd for the whole restore so the burst of SET_CURs doesn't
-	// STALL the device (see begin/end).
 	if d.hasDevice() {
 		if err := d.begin(); err != nil {
 			return err
 		}
 		defer d.end()
 	}
-	// Deterministic order: outputs, inputs, monitor, mixer.
 	var outNames []string
 	for i := 0; i < d.spec.NumOutPairs; i++ {
 		if d.spec.NumOutPairs == 1 {
@@ -1504,7 +1343,6 @@ func (d *evoDriver) LoadFrom(path string) error {
 			}
 		}
 	}
-	// monitor may be stored as a bare number.
 	var monMap map[string]any
 	_ = json.Unmarshal(data, &monMap)
 	if mv, ok := monMap["monitor"].(float64); ok && d.spec.HasMonitor {
@@ -1520,7 +1358,6 @@ func (d *evoDriver) LoadFrom(path string) error {
 	return nil
 }
 
-// ResetMixer resets every bus to the factory routing.
 func (d *evoDriver) ResetMixer() error {
 	for bus := 0; bus < MixBuses(d.spec); bus++ {
 		if err := d.ResetMixerBus(bus); err != nil {
@@ -1530,8 +1367,6 @@ func (d *evoDriver) ResetMixer() error {
 	return nil
 }
 
-// ResetMixerBus clears one bus. Only bus 0 reopens the factory route
-// PC 1|2 → OUT 1|2 at 0 dB; the Artist Mix bus stays silent at -128 dB.
 func (d *evoDriver) ResetMixerBus(bus int) error {
 	if bus < 0 || bus >= MixBuses(d.spec) {
 		return fmt.Errorf("mix bus must be 0..%d", MixBuses(d.spec)-1)
@@ -1559,17 +1394,12 @@ func (d *evoDriver) ResetMixerBus(bus int) error {
 	return nil
 }
 
-// mixerTarget is a parsed shadow key: a mixer input (1-based) or the left
-// channel of an output pair (1-based), each on a bus.
 type mixerTarget struct {
 	input  int
 	output int
 	bus    int
 }
 
-// parseMixerKey is the single reader of the "inputN[@bus]" /
-// "outputX_Y[@bus]" key format. Loading a preset validates with it before
-// writing anything, so it must stay pure.
 func parseMixerKey(key string) (mixerTarget, error) {
 	base, bus := splitMixerKey(key)
 	var n int
@@ -1583,8 +1413,6 @@ func parseMixerKey(key string) (mixerTarget, error) {
 	return mixerTarget{}, fmt.Errorf("unknown mixer source %q", key)
 }
 
-// SetMixerKey restores one shadow cell by key ("inputN[@bus]",
-// "outputX_Y[@bus]"), preserving a stereo source's separate pan_l/pan_r.
 func (d *evoDriver) SetMixerKey(key string, cell MixerCell) error {
 	t, err := parseMixerKey(key)
 	if err != nil {

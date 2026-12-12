@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Install both Omarchy credential dialogs from source without `just`:
-# omaskpass speaks SSH_ASKPASS; omapin speaks GnuPG's pinentry Assuan protocol.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"
 set -euo pipefail
 
@@ -25,11 +23,6 @@ agent_conf="$gnupg_dir/gpg-agent.conf"
 install_plugin() {
   local id="$1" url="$2"
   if omarchy plugin list --json 2>/dev/null | jq -e --arg id "$id" '.[] | select(.id == $id)' >/dev/null; then
-    # An existing clone is a git checkout, and the dialog itself (QML) lives
-    # there, not in the binary. Upstream hardened the password fields in
-    # 0.4.4/0.4.3 (read-only fields + FieldEditor.js), so a stale clone keeps
-    # the old, vulnerable QML while the binary is rebuilt from the same stale
-    # sources. Pull before building.
     if omarchy plugin update "$id" --yes >/dev/null 2>&1; then
       echo "  ✓ $id updated from upstream"
     else
@@ -60,9 +53,6 @@ printf 'SSH_ASKPASS=%s\nSSH_ASKPASS_REQUIRE=prefer\nSUDO_ASKPASS=%s\n' "$bin_dir
 chmod 0644 "$tmp"
 mv "$tmp" "$env_file"
 
-# Make the native Omaskpass overlay the sudo prompt immediately, without a
-# re-login. mq_sudo_askpass reads this marker and prefers omaskpass; only when
-# the binary is absent does it fall back to the themed zenity prompt.
 state_dir="$HOME/.local/state/mosquitomarchy"
 mkdir -p "$state_dir"
 printf '%s\n' "$bin_dir/omaskpass" > "$state_dir/sudo-askpass"

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Two launch/install paths that used to be dead ends:
-#  - a Makeself .run is a shell header + tar payload: the plugin inside must be
-#    installed without EXECUTING the vendor's install.sh;
-#  - a WebView2 manager must find a runtime in its own wine prefix before its
-#    window can open, and must be watched to close so its installs are adopted.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -19,8 +14,6 @@ source "$ROOT/code/modules/mosquito/audio-stack/apm/lib-audio-plugin-manager-cor
 state_init
 load_prefs
 
-# A Makeself-shaped file: five header lines, then a gzipped tar payload that
-# carries one VST3 bundle and the install.sh we must NOT run.
 payload="$TMP/payload"; mkdir -p "$payload/payload/vst3/PitchNet.vst3/Contents/x86_64-linux"
 : > "$payload/payload/vst3/PitchNet.vst3/Contents/x86_64-linux/PitchNet.so"
 printf '#!/bin/sh\ntouch /tmp/makeself-MUST-NOT-RUN\n# fixture\nskip="5"\neval $finish\n' > "$TMP/p.run"
@@ -45,8 +38,6 @@ apm_ensure_webview2 "$HOME/.wine-vst" "$exe"
 [[ -f "$HOME/.wine-vst/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application/99.0.1/msedgewebview2.exe" ]] || {
   echo "fail: runtime not linked into the launch prefix" >&2; exit 1; }
 
-# The MSI's own "Launch the hub" checkbox spawns the app as a CHILD of the
-# installer, so install_plugin must set the override before starting wine.
 called="$TMP/install-env-called"
 apm_ensure_webview2(){ printf '%s|%s' "$1" "$2" > "$called"; return 1; }
 install_plugin "$HOME/Downloads/Mercurial-Tones-Hub-Windows.msi" "$HOME/.wine-vst" >/dev/null 2>&1 || true

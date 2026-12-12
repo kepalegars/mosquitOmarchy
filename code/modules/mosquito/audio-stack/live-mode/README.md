@@ -33,7 +33,9 @@ which keeps its default.
 | `RELAUNCH_APPS` | **opt-in** — start the apps the session closed again on deactivation (default `no`) |
 | `DISABLE_PASSWORDLESS_SUDO` | **on by default** — at activation, install the scoped `live-mode-root` grant and delete every broad `NOPASSWD: ALL` drop-in. One way: nothing restores them. |
 | `PIPEWIRE_AUTOLOCK` | **on by default** — start the PipeWire Settings widget locked during live mode. `no` leaves the values editable; `L` locks/unlocks either way. |
-| `LOCK_OUTPUT_VOLUME` | **on by default** — flip Mixbay to *hardware & UI exclusive* for the session, then put the previous value back on deactivation. It overrides Mixbay's own choice; needs Levels Guard. |
+| `LOCK_OUTPUT_VOLUME` | **on by default** — flip Mixbay to *hardware & UI exclusive* for the session, then put the previous value back on deactivation. It overrides Mixbay's own choice, and blocks the bar icon's right-click mute for the session; needs Levels Guard. |
+| `PIN_AUDIO_DEFAULTS` | **on by default** — keep the default input and output put for the session, so a device plugged mid-take cannot steal either. The output is already pinned between sessions by the Levels Guard pin service; this adds the input for the session only. Needs Levels Guard; the row is greyed without it. |
+| `MUTE_SYSTEM_SOUNDS` | **opt-in** — silence the desktop's own event sounds (notification chimes, alerts, GTK feedback) through the same switch as the desktop's sound settings. DAW and application audio never pass through it, so nothing in the graph changes. |
 | `AGGREGATE_LOCK` | **on by default** — freeze Mixbay's aggregate devices for the session: no create, activate, deactivate or delete. The active recipe is never auto-restored on exit; a deliberate unlock followed by a change survives. Needs Mixbay; the row is greyed without it. |
 | `ROUTING_TOOL` | park the audio mixer/patchbay in the scratchpad for the session |
 | `PATCHBAY_APP` | which scratchpad audio app(s): `mixbay+qpwgraph` (both, the default, opened tiled side by side), `mixbay`, `qpwgraph` or `mosquito-patchbay` |
@@ -115,7 +117,7 @@ deactivation: if DND was off, it is turned back off. The state is read from
 `omarchy-shell notifications isDnd`, and set with `setDnd` (idempotent — no
 more blinking icon from a toggle loop).
 
-## PipeWire settings
+## PipeWire Settings
 
 If the `pipewire-settings` module is installed, live mode puts its widget in
 live mode: the current rate/quantum are forced, remember-on-restart is set

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The yabridge first-setup path must (a) point yabridgectl at the folders the
-# manager scans instead of a config carried from another machine, and (b) drop
-# the Explorer metadata an installer leaves in a vendor folder.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -39,8 +36,6 @@ if command -v yabridgectl >/dev/null 2>&1; then
   fi
 fi
 
-# A config holding nothing but a foreign yabridge_home must still be rewritten:
-# grep -v exits 1 when the remainder is empty, which used to abort the write.
 export XDG_CONFIG_HOME="$TMP/cfg2"
 export YABRIDGE_CFG="$TMP/cfg2/yabridgectl/config.toml"
 mkdir -p "$(dirname "$YABRIDGE_CFG")"
@@ -49,15 +44,11 @@ yabridge_pin_yabridgectl
 grep -qF "$YABRIDGE_DST" "$YABRIDGE_CFG" || {
   echo "fail: lone foreign yabridge_home not replaced" >&2; exit 1; }
 
-# Windows Explorer metadata is not plugin data and is dropped on install.
 mkdir -p "$VST_VST3/Arturia"
 printf 'explorer metadata\n' > "$VST_VST3/Arturia/desktop.ini"
 apm_clean_shared_leftovers
 [[ ! -e "$VST_VST3/Arturia/desktop.ini" ]] || { echo "fail: desktop.ini kept" >&2; exit 1; }
 
-# ISSKIN: the installer carries the string; the missing piece is the MFC42
-# runtime, not a copy of ISSKINU.DLL. sonible installers are recognised by name
-# too (their build compresses the string).
 printf 'MZ....ISSKINU.DLL....' > "$TMP/isskin.exe"
 installer_uses_isskin "$TMP/isskin.exe" || { echo "fail: ISSKIN installer not detected" >&2; exit 1; }
 needs_isskin_runtime "$TMP/isskin.exe" || { echo "fail: ISSKIN runtime not required" >&2; exit 1; }
@@ -66,8 +57,6 @@ installer_uses_isskin "$TMP/plain.exe" && { echo "fail: false ISSKIN match" >&2;
 needs_isskin_runtime "$TMP/plain.exe" && { echo "fail: plain installer flagged" >&2; exit 1; }
 needs_isskin_runtime "$TMP/Setup smartEQ4 v1.0.1.exe" || { echo "fail: sonible installer not detected" >&2; exit 1; }
 
-# With no override the Windows plugin folders are the wine prefix's standard
-# install dirs; there is no custom store.
 (
   export HOME="$TMP/home-default"
   mkdir -p "$HOME"
@@ -80,10 +69,6 @@ needs_isskin_runtime "$TMP/Setup smartEQ4 v1.0.1.exe" || { echo "fail: sonible i
     echo "fail: native VST3 dir is not ~/.vst3" >&2; exit 1; }
 )
 
-# XLN's installer records the VST3 folder as a Windows path; under yabridge the
-# plugin is handed the canonical Z: path and aborts ("Wrong binary location").
-# The install repair must rewrite only that line, keep a backup, and be a no-op
-# on the next run.
 xln_vendor="$VST_VST3/XLN Audio"
 mkdir -p "$xln_vendor"
 xln_cfg="$HOME/.wine-vst/drive_c/ProgramData/XLN Audio/XLN Online Installer/App/config.txt"
@@ -107,7 +92,6 @@ xln_before="$(cat "$xln_cfg")"
 apm_fix_xln_vst3_path
 [[ "$(cat "$xln_cfg")" == "$xln_before" ]] || {
   echo "fail: XLN config rewrite is not idempotent" >&2; exit 1; }
-# No XLN vendor folder in the shared VST3 root -> leave any config alone.
 rm -rf "$xln_vendor"
 xln_other="$HOME/.wine-noxln/drive_c/ProgramData/XLN Audio/XLN Online Installer/App/config.txt"
 mkdir -p "$(dirname "$xln_other")"
@@ -116,10 +100,6 @@ apm_fix_xln_vst3_path
 grep -qxF 'vst3,"C:\Program Files\Common Files\VST3\XLN Audio\"' "$xln_other" || {
   echo "fail: XLN config rewritten without an installed vendor folder" >&2; exit 1; }
 
-# Wine's builtin msvcp140_atomic_wait.dll exports the __std_atomic_* names and
-# then aborts when one is called. Checking only the exports called it a real
-# runtime, so the fix reported "already present" and installed nothing -- and
-# the first smart:comp3 call took the DAW down. The builtin marker must reject.
 stub_pfx="$TMP/stub-pfx"
 mkdir -p "$stub_pfx/drive_c/windows/system32"
 printf 'MZ....Wine builtin DLL....__std_atomic_wait_get_deadline\n' \
@@ -127,9 +107,6 @@ printf 'MZ....Wine builtin DLL....__std_atomic_wait_get_deadline\n' \
 apm_has_real_msvc_atomic_wait "$stub_pfx" && {
   echo "fail: Wine builtin msvcp140_atomic_wait treated as the real runtime" >&2; exit 1; }
 
-# A wrapper generated before the plugin prefix existed pins an EMPTY prefix. The
-# DAW then falls back to ~/.wine, and grepping only for "WINEPREFIX=" called the
-# wrapper pinned, so it was never rewritten.
 # shellcheck source=/dev/null
 source "$ROOT/code/lib/wine-runtime-daw.bash"
 printf 'VST_PREFIX=""\n' > "$TMP/w-empty"

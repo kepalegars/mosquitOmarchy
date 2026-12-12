@@ -1,27 +1,10 @@
 #!/usr/bin/env bash
-# =============================================================================
-# Betterbird — install + configure (system tray, close/minimise to tray, start
-# in the tray) + login autostart + a Hyprland float rule (the window opens
-# floating; no tiling).
-#
-# Betterbird is a Thunderbird fork. Its tray is NOT a separate add-on: it is
-# built in and driven by preferences (see the Expert Tips page). We set them
-# through user.js so they survive profile rewrites and apply on every start.
-#
-# Usage:
-#   ./setup-betterbird.sh            # install + configure + autostart + float rule
-#   ./setup-betterbird.sh -y         # same (accepted for the orchestrator)
-#   ./setup-betterbird.sh --status   # report state, change nothing
-#   ./setup-betterbird.sh uninstall  # remove autostart + float rule (keep your mails)
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: GUI password prompt, never a blind sudo hang
 set -uo pipefail
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly PKG="betterbird-fr-bin"
-# Betterbird's application.ini pins Profile=thunderbird, so the profile root is
-# ~/.thunderbird (same as Thunderbird) — not a ~/.betterbird dir.
 readonly PROFILE_ROOT="$HOME/.thunderbird"
 readonly AUTOSTART_DIR="$HOME/.config/autostart"
 readonly AUTOSTART_FILE="$AUTOSTART_DIR/betterbird.desktop"
@@ -33,7 +16,6 @@ ok(){ printf " ${G}✓${N} %s\n" "$*"; }
 warn(){ printf " ${Y}!${N} %s\n" "$*" >&2; }
 err(){ printf " ${R}✗${N} %s\n" "$*" >&2; }
 
-# ── install the package (AUR: betterbird-fr-bin) ──────────────────────────────
 install_betterbird(){
   if pacman -Q "$PKG" &>/dev/null; then ok "$PKG already installed"; return 0; fi
   msg "Installing $PKG (AUR) via yay"
@@ -41,11 +23,6 @@ install_betterbird(){
   ok "$PKG installed"
 }
 
-# ── profile discovery ─────────────────────────────────────────────────────────
-# Profiles live under PROFILE_ROOT, named in profiles.ini (Path=, relative to
-# the root). We write user.js into every profile so whichever the user opens
-# gets the tray behaviour. If Betterbird has never run there is no profile yet:
-# create a stock one so the prefs are in place before the very first launch.
 profile_dirs(){
   local ini="$PROFILE_ROOT/profiles.ini" p
   if [[ -f $ini ]]; then
@@ -79,7 +56,6 @@ EOF
   ok "created Betterbird profile $name"
 }
 
-# ── preferences (the actual tray behaviour) ───────────────────────────────────
 configure_betterbird(){
   msg "Writing tray preferences (tray icon, close/minimise to tray, start in tray)"
   ensure_profile
@@ -87,8 +63,6 @@ configure_betterbird(){
   local d
   for d in "${dirs[@]}"; do
     [[ -d $d ]] || continue
-    # user.js is read at every start and re-applied over prefs.js: the robust
-    # way to force a preference without racing the running app.
     cat > "$d/user.js" <<'EOF'
 // mosquitOmarchy — Betterbird system-tray configuration (managed; edits are
 // overwritten on every setup run). See Betterbird "Expert Tips" for the keys.
@@ -105,12 +79,9 @@ EOF
   done
 }
 
-# ── login autostart (starts in the tray thanks to mail.startupMinimized) ───────
 setup_autostart(){
   msg "Setting up Betterbird autostart (in tray)"
   mkdir -p "$AUTOSTART_DIR"
-  # No --start-in-tray flag exists: the start-in-tray decision is made by the
-  # preferences above, so a plain launch is enough.
   cat > "$AUTOSTART_FILE" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -123,10 +94,6 @@ StartupNotify=false
 StartupWMClass=eu.betterbird.Betterbird
 X-GNOME-Autostart-enabled=true
 EOF
-  # XDG autostart is consumed by systemd-xdg-autostart-generator, which runs
-  # at login. A file created after login therefore sits there until the next
-  # one — exactly the "autostart does nothing" report. Regenerate the units now
-  # and start the generated one so the setup is effective immediately.
   if command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     if ! pgrep -x betterbird >/dev/null 2>&1; then
@@ -136,12 +103,8 @@ EOF
   ok "autostart entry created at $AUTOSTART_FILE"
 }
 
-# ── Hyprland: Betterbird opens as a centered floating window ──────────────────
 setup_hypr(){
   [[ -f $HYPR_DIALOGS ]] || { warn "hypr-dialogs.sh missing — window rule skipped"; return 0; }
-  # StartupWMClass=eu.betterbird.Betterbird (native Wayland) or the X11 class
-  # betterbird. Floats centered at ~80% of the screen — same shape as KeePassXC,
-  # but the size follows the monitor's resolution and ratio.
   if bash "$HYPR_DIALOGS" float betterbird '^(?i)eu\.betterbird\.Betterbird$|^(?i)betterbird$'; then
     ok "Hyprland float rule applied (~80% of the screen, centered)"
   else
@@ -172,7 +135,6 @@ uninstall_betterbird(){
   msg "Removing Betterbird autostart and float rule (mail data is kept)"
   rm -f "$AUTOSTART_FILE"
   [[ -f $HYPR_DIALOGS ]] && bash "$HYPR_DIALOGS" remove betterbird >/dev/null 2>&1 || true
-  # The package itself is removed by the orchestrator's uninstall (pacman -R).
   ok "autostart + Hyprland rules removed (profiles and mail untouched)"
 }
 

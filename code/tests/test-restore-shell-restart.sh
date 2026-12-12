@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The shell restart must happen after restored shell config and theme files are
-# in place, not during an earlier module setup.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,7 +22,6 @@ systemctl(){ :; }
 omarchy(){
   case "${1:-} ${2:-}" in
     "shell shell")
-      # The liveness probe the restore uses to prove the shell came back.
       [[ -f "$TMP/restarts" ]] && { printf 'ok\n'; return 0; }
       return 1
       ;;

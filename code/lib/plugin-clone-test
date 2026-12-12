@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for plugin-clone.bash: upstream vs locally-modified detection,
-# stamp updates, and the split-manifest (Indicators-style) source hash.
 set -euo pipefail
 
 # shellcheck source=plugin-clone.bash
@@ -18,7 +16,6 @@ check(){ # description expected actual
   fi
 }
 
-# Whole-directory clone (omarchy.power / omarchy.audio shape).
 src="$tmp/source"
 clone="$tmp/clone"
 mkdir -p "$src"
@@ -48,8 +45,6 @@ check "upstream change is reported" upstream-changed "$(plugin_clone_state "$clo
 rm -f "$(plugin_clone_stamp_file "$clone")"
 check "missing baseline is reported" unstamped "$(plugin_clone_state "$clone" "$up2")"
 
-# Split clone with clonePaths (omarchy.indicators shape): unrelated sibling
-# files must not count as upstream changes.
 split="$tmp/split"
 mkdir -p "$split/widgets" "$split/indicators"
 printf '{"entryPoints":{"barWidget":"Indicators.qml"},"omarchy":{"clonePaths":[{"source":"../indicators","target":"indicators"}]}}\n' \

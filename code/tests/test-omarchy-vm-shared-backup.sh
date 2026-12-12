@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Deleting a VM must preserve its configured shared files, including conflicts.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,7 +35,6 @@ if backup_vm_shared_folder "$vm" "$TMP/not-a-directory" 2>/dev/null; then
 fi
 [[ -f "$vm/shared folder/keep.txt" ]]
 
-# Batch purge: every VM's shared files are saved before any VM dir is deleted.
 batch="$TMP/batch"
 mkdir -p "$batch/vm-a/shared folder" "$batch/vm-b/shared folder" "$batch/not-a-vm"
 printf 'a' > "$batch/vm-a/shared folder/a.txt"
@@ -47,7 +45,6 @@ backup_all_vm_shared_folders "$batch" "$TMP/batch-backup"
 [[ -f "$TMP/batch-backup/a.txt" && -f "$TMP/batch-backup/b.txt" ]]
 [[ -d "$batch/not-a-vm" ]]
 
-# A failed batch backup must report failure so the purge can abort.
 batch2="$TMP/batch2"
 mkdir -p "$batch2/vm-c/shared folder"
 printf 'c' > "$batch2/vm-c/shared folder/c.txt"

@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// The audio-cut guard is ON by default: a live session must not be able to turn
-// its own protection off by accident (or by an old settings file that has no
-// GUARD_AUDIO key).
 func TestGuardAudioOnByDefaultAndPersists(t *testing.T) {
 	isolateSettings(t)
 	if !defaultSettings().GuardAudio {
@@ -56,7 +53,6 @@ func TestGuardAudioRowOnMainPageAndArrowsWork(t *testing.T) {
 		t.Fatal("right arrow on the guard row produced no pending value")
 	}
 
-	// Enter must apply the pending value, not leave it on screen.
 	m2 := initialModel()
 	m2.settings.GuardAudio = true
 	m2.pending = map[string]string{"guard_audio": "off"}
@@ -66,8 +62,6 @@ func TestGuardAudioRowOnMainPageAndArrowsWork(t *testing.T) {
 	}
 }
 
-// The settings file can be emptied by a restore or edited by hand: absence
-// must mean ON, only an explicit "no" means OFF.
 func TestGuardAudioUnknownValueStaysOn(t *testing.T) {
 	path := isolateSettings(t)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -89,8 +83,6 @@ func TestGuardAudioUnknownValueStaysOn(t *testing.T) {
 	}
 }
 
-// Enter on the row toggles it; keep this separate from the arrow test because
-// the toggle handler is a different switch.
 func TestGuardAudioEnterToggles(t *testing.T) {
 	isolateSettings(t)
 	m := initialModel()

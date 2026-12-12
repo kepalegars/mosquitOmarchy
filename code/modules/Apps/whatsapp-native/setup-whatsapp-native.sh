@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - WhatsApp (Chrome web app + tray supervisor)
-# =============================================================================
-# The visible app is the desktop's default browser in web-app mode
-# (`--app=https://web.whatsapp.com`) when that browser is Chromium-based, else
-# Chromium, the same mechanism Omarchy uses for its web apps. There is no
-# Electron window, so the old wrapper's blank first paint cannot happen.
-#
-# A tiny Electron process owns ONLY the tray icon and the lifecycle:
-#   * starts Chromium on the hidden special:whatsapp workspace at login;
-#   * tray click / menu launch shows and focuses it;
-#   * closing the Chromium window relaunches it hidden (close-to-tray);
-#   * WhatsApp's audio stream is muted while hidden, so notification chimes are
-#     silent; a content-script forces `silent: true` on the notifications too.
-#
-# The menu entry is created with Omarchy's own `omarchy-webapp-install`, with a
-# custom Exec that starts the tray supervisor. No keybinding/shortcut is added.
-#
-# Usage:
-#   ./setup-whatsapp-native.sh          # install
-#   ./setup-whatsapp-native.sh -y       # non-interactive install
-#   ./setup-whatsapp-native.sh --status # report installed state, change nothing
-#   ./setup-whatsapp-native.sh --remove # uninstall (keeps the WhatsApp login)
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native polkit prompt when not root
 set -euo pipefail
@@ -47,9 +23,6 @@ OLD_APP_DIR="$REAL_HOME/.local/share/whatsapp-native"
 OLD_DESKTOP="$APPS_DIR/whatsapp.desktop"
 NEW_DESKTOP="$APPS_DIR/WhatsApp.desktop"
 AUTOSTART="$REAL_HOME/.config/hypr/autostart.lua"
-# A few seconds after hyprland.start, so the Omarchy shell's StatusNotifier
-# host exists (Electron's tray needs it) and the session environment is ready.
-# The marker makes the line easy to update/remove.
 AUTOSTART_MARK='mosquitOmarchy whatsapp autostart'
 AUTOSTART_LINE="o.launch_on_start(\"sh -c 'sleep 5; exec $REAL_HOME/.local/bin/whatsapp --start-in-tray'\") -- $AUTOSTART_MARK"
 SRC_ICON="$SCRIPT_DIR/whatsapp-icon.png"
@@ -74,10 +47,6 @@ find_electron() {
   return 1
 }
 
-# Any Chromium-based browser works: the shared resolver decides which one
-# (Extras → Web app browser, else Omarchy's rule: Chromium-based default, else
-# Chrome), exactly like the other mosquito web apps. The profile stays a plain
-# Chromium profile, so switching browsers reuses it in place.
 find_chrome() {
   local b
   b="$(mosquitomarchy-webapp-browser 2>/dev/null || true)"
@@ -105,8 +74,6 @@ stop_running() {
   fi
   pkill -f -- '--app=https://web.whatsapp.com/' 2>/dev/null || true
   pkill -f "$OLD_APP_DIR" 2>/dev/null || true
-  # Wait for Chromium to flush the profile before a new instance can open it;
-  # killing and relaunching immediately can truncate WhatsApp's session.
   for ((i = 0; i < 30; i++)); do
     pgrep -f -- '--app=https://web.whatsapp.com/' >/dev/null 2>&1 || break
     sleep 0.2
@@ -157,7 +124,6 @@ if [[ -z $ELECTRON_BIN ]]; then
 fi
 ok "electron: $ELECTRON_BIN"
 
-# The old wrapper must not keep a second WhatsApp alive.
 stop_running
 rm -rf "$OLD_APP_DIR"
 rm -f "$OLD_DESKTOP"

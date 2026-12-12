@@ -14,8 +14,6 @@ func bitwigTestModel() model {
 	return m
 }
 
-// The routes menu always offers both routes; the two route menus grey their
-// uninstall row exactly when that route is not installed.
 func TestBitwigRouteMenusDisableMissingUninstalls(t *testing.T) {
 	m := bitwigTestModel()
 
@@ -57,7 +55,6 @@ func TestBitwigRouteMenusDisableMissingUninstalls(t *testing.T) {
 	}
 }
 
-// Each install gate asks its question before any work starts.
 func TestBitwigInstallGates(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -113,8 +110,6 @@ func TestBitwigInstallGates(t *testing.T) {
 	}
 }
 
-// The routes menu marks the installed route in place instead of printing a
-// separate status line; both route menus offer the Guide row.
 func TestBitwigRouteMenusMarkInstalledAndOfferGuide(t *testing.T) {
 	m := bitwigTestModel()
 	m.bitwigControllers = true

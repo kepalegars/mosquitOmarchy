@@ -6,8 +6,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestWantsSelfRebuild: only a modules update that included the manager
-// leads to the quit-to-new-version confirm.
 func TestWantsSelfRebuild(t *testing.T) {
 	if !wantsSelfRebuild("update-modules", []string{"reaper", "mosquitomarchy"}) {
 		t.Fatalf("modules update with the manager should offer reboot")
@@ -20,9 +18,6 @@ func TestWantsSelfRebuild(t *testing.T) {
 	}
 }
 
-// TestUpdateRebootConfirm: answering the post-update confirm restarts
-// through the dispatcher on Restart, shows the log on See log, and goes
-// back on Esc. There is no plain quit: Restart quits AND relaunches.
 func TestUpdateRebootConfirm(t *testing.T) {
 	newConfirm := func() model {
 		m := initialModel()
@@ -53,8 +48,6 @@ func TestUpdateRebootConfirm(t *testing.T) {
 	}
 }
 
-// TestUpdateModuleLabel: the Update screen rows are bare "id - vX.Y.Z",
-// never the catalog descriptions.
 func TestUpdateModuleLabel(t *testing.T) {
 	m := initialModel()
 	m.updateRec.RepoVersion = "1.0.0"

@@ -147,7 +147,6 @@ class ReplayWindowTests(unittest.TestCase):
             mr.Transfer(3, "control", "out", 1, 1, 0, [0x40, 2, 0, 0, 1], b"d", 0),
             mr.Transfer(4, "control", "in", 1, 1, 0, [0xA1, 1, 0, 0, 1], b"e", 0),
         ]
-        # Candidates loaded from disk are distinct objects: match by signature.
         candidates = [rows[2], rows[3]]
         window = mr.replay_window(rows, candidates)
         self.assertEqual(window, rows[2:4])

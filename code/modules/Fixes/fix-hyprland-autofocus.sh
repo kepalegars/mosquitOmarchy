@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# fix-hyprland-autofocus.sh — native Hyprland focus, without pointer warps.
-#
-# Hyprland already focuses the window you open, the window you hover and a
-# client's activation request. This writes one marked Lua block that keeps
-# that behaviour intact and only stops the pointer from jumping to the middle
-# of a window when focus changes:
-#
-#   cursor:no_warps = true
-#
-# There is no heuristic about user intent and no per-app list: every window
-# behaves the same way, opened from a keybind, the apps menu or by an app
-# itself. The block is idempotent and reversible; other options and window
-# rules are untouched.
-#
-# Usage:
-#   ./fix-hyprland-autofocus.sh            # apply
-#   ./fix-hyprland-autofocus.sh --status   # report
-#   ./fix-hyprland-autofocus.sh --remove   # restore the previous behaviour
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/marker-strip.bash"
 set -euo pipefail

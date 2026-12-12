@@ -6,10 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// The vim-style key policy is shared by every interactive widget: h is back,
-// l is confirm, j/k move. These tests drive each widget with the real keys, so
-// a host cannot drift away from the policy by wiring its own meaning.
-
 func TestPickerVimBackAndConfirm(t *testing.T) {
 	p := newTestPicker(t, PickerItem{Display: "a", Value: "a"})
 
@@ -30,8 +26,6 @@ func TestPickerVimBackAndConfirm(t *testing.T) {
 	}
 }
 
-// `q` is the unadvertised twin of `h`: same back/cancel everywhere a picker
-// is shown, including the home screen where it raises the close prompt.
 func TestPickerQCancelsLikeH(t *testing.T) {
 	p := newTestPicker(t, PickerItem{Display: "a", Value: "a"})
 	_, cmd := p.Update(kmsg("q"))
@@ -82,15 +76,12 @@ func TestPickerVimJKMoveTheCursor(t *testing.T) {
 	}
 }
 
-// On a tree, l folds instead of confirming: the same key must never install a
-// whole selection by accident.
 func TestPickerTreeLIsFoldNotConfirm(t *testing.T) {
 	items := []PickerItem{
 		{Display: "Folder", Value: "cat:f", Folder: true, Fold: FoldExpanded},
 		{Display: "child", Value: "item:c"},
 	}
 
-	// WithFoldState: the host folds through PickerSortMsg.
 	p := NewPicker("", items).SetSize(60, 20).WithFoldState().SelectValue("cat:f")
 	_, cmd := p.Update(kmsg("l"))
 	if cmd == nil {
@@ -101,7 +92,6 @@ func TestPickerTreeLIsFoldNotConfirm(t *testing.T) {
 		t.Fatalf("l on an expanded folder = %#v, want PickerSortMsg{Dir: -1}", cmd())
 	}
 
-	// A collapsed folder toggles the other way.
 	items[0].Fold = FoldCollapsed
 	p = NewPicker("", items).SetSize(60, 20).WithFoldState().SelectValue("cat:f")
 	_, cmd = p.Update(kmsg("l"))
@@ -109,7 +99,6 @@ func TestPickerTreeLIsFoldNotConfirm(t *testing.T) {
 		t.Fatalf("l on a collapsed folder = %#v, want PickerSortMsg{Dir: 1}", cmd())
 	}
 
-	// WithTree: the kit owns the flip and reports it as TreeFoldMsg.
 	open := map[string]bool{"cat:f": true}
 	p = NewPicker("", items).SetSize(60, 20).WithTree(open).SelectValue("cat:f")
 	p, cmd = p.Update(kmsg("l"))
@@ -124,7 +113,6 @@ func TestPickerTreeLIsFoldNotConfirm(t *testing.T) {
 		t.Fatal("the shared open map was not flipped")
 	}
 
-	// Enter still validates on a tree.
 	p = p.SelectValue("cat:f")
 	_, cmd = p.Update(kmsg("enter"))
 	if msg, ok := cmd().(PickerResultMsg); !ok || msg.Value != "cat:f" {
@@ -138,7 +126,6 @@ func TestConfirmVimKeys(t *testing.T) {
 		t.Fatalf("h = %#v, want canceled", cmd())
 	}
 
-	// l submits the focused answer, exactly like Enter.
 	c := NewConfirm("Continue?", "No", "Yes")
 	c, _ = c.Update(kmsg("right"))
 	_, cmd = c.Update(kmsg("l"))
@@ -147,7 +134,6 @@ func TestConfirmVimKeys(t *testing.T) {
 	}
 }
 
-// j/k scroll the evidence list and never move the focused answer.
 func TestConfirmJKScrollTheListNotTheButtons(t *testing.T) {
 	c := NewConfirm("Continue?", "No", "Yes").SetList("Rows", []string{"1", "2", "3", "4"}, 2)
 	from, _ := c.ListBoundsForTest()
@@ -156,7 +142,6 @@ func TestConfirmJKScrollTheListNotTheButtons(t *testing.T) {
 	if after != from+1 {
 		t.Fatalf("j moved the list window from %d to %d, want %d", from, after, from+1)
 	}
-	// Focus is still No (the first button): Enter answers No.
 	_, cmd := c.Update(kmsg("enter"))
 	if msg, ok := cmd().(ConfirmResultMsg); !ok || msg.Yes {
 		t.Fatalf("enter after j = %#v, want No", cmd())
@@ -189,7 +174,6 @@ func TestInfoVimKeysDismiss(t *testing.T) {
 	}
 }
 
-// A text input types h/j/k/l literally; only Enter submits and Esc cancels.
 func TestTextInputKeepsVimKeysLiteral(t *testing.T) {
 	ti := NewTextInput("name", "")
 	for _, k := range []string{"h", "j", "k", "l"} {

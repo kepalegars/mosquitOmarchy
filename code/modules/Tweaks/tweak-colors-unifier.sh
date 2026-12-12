@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# tweak-colors-unifier.sh — make GTK4/GTK3 (and via qgtk3, Qt) apps follow the
-# active Omarchy theme, with contrast-safe text, and refresh Nautilus fully.
-#
-# This is a hardened fork of Accord (https://github.com/vonsensey/accord, MIT).
-# It writes the same kind of marked block into ~/.config/gtk-{4,3}.0/gtk.css,
-# sets the same two gsettings keys, installs a theme-set hook, and disables the
-# Accord plugin so two palettes cannot fight. Unlike Accord it never closes a
-# visible Nautilus window on its own: it shows a centred prompt that explains
-# that closing cancels in-progress copies/moves. Esc/No leaves Nautilus alone;
-# the new palette then applies the next time it starts.
-#
-# Usage:
-#   ./tweak-colors-unifier.sh            # apply (idempotent)
-#   ./tweak-colors-unifier.sh --status   # read-only report
-#   ./tweak-colors-unifier.sh --remove   # remove the hook + CSS, restore settings
-#   ./tweak-colors-unifier.sh --quiet    # for the theme-set hook
-#   ./tweak-colors-unifier.sh --no-prompt
-#
-# Environment: COLORS_UNIFIER_NO_PROMPT=1 skips the Nautilus dialog.
 set -euo pipefail
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
@@ -72,9 +53,6 @@ disable_accord(){
   local state
   state="$(accord_info || true)"
   mkdir -p "$STATE_DIR"
-  # Record what it was BEFORE we disabled it. On a re-apply the plugin now
-  # reads "disabled", and overwriting the file with that would make --remove
-  # unable to restore the user's original enabled state.
   if [[ $state == enabled || ! -f $ACCORD_STATE ]]; then
     echo "${state:-absent}" > "$ACCORD_STATE"
   fi

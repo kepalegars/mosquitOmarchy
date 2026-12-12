@@ -7,13 +7,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// pressArrow sends a REAL arrow key and runs the message it produces.
-//
-// The tests used to hand the model a tuikit.PickerSortMsg directly, which
-// skipped the picker entirely — so they kept passing while the key did nothing.
-// ← is a two-step gesture: the picker turns the keystroke into a fold, and the
-// host answers it with a repaint. Driving it the way a terminal does is the only
-// way to be sure the two halves still meet.
 func pressArrow(t *testing.T, m model, k tea.KeyType) model {
 	t.Helper()
 	next, cmd := m.Update(tea.KeyMsg{Type: k})
@@ -21,7 +14,6 @@ func pressArrow(t *testing.T, m model, k tea.KeyType) model {
 	if cmd == nil {
 		return got
 	}
-	// Drain the batch: the fold message is one of the commands it produced.
 	msg := cmd()
 	for {
 		again, more := got.Update(msg)
@@ -34,12 +26,6 @@ func pressArrow(t *testing.T, m model, k tea.KeyType) model {
 	}
 }
 
-// The screen where the gesture was actually broken.
-//
-// Uninstall looked the folder up with selectedFolderValue(), which matched only
-// a row that WAS a folder row, so ← on a sub-plugin found nothing and did
-// nothing. Closing a folder meant first putting the cursor back on its title —
-// the exact thing ← is supposed to save.
 func TestLeftOnASubPluginClosesItsFolderOnTheUninstallScreen(t *testing.T) {
 	m := &model{
 		nav: []screen{scrUninstallPick}, w: 100, h: 40,
@@ -68,7 +54,6 @@ func TestLeftOnASubPluginClosesItsFolderOnTheUninstallScreen(t *testing.T) {
 	if v := got.picker.SelectedValue(); v != "vendor:FabFilter" {
 		t.Fatalf("cursor is on %q, want the folder name", v)
 	}
-	// A second ←, now on the folder, closes only that folder.
 	got = pressArrow(t, got, tea.KeyLeft)
 	if got.folderExpanded["vendor:FabFilter"] {
 		t.Fatal("← on the folder did not close it")
@@ -83,8 +68,6 @@ func TestLeftOnASubPluginClosesItsFolderOnTheUninstallScreen(t *testing.T) {
 	}
 }
 
-// A folder that is already closed has nothing left to fold: ← walks up to the
-// containing vendor, exactly like mosquitomarchy's nested folders.
 func TestLeftOnClosedSubgroupGoesToVendor(t *testing.T) {
 	m := &model{
 		nav: []screen{scrUninstallPick}, w: 100, h: 40,
@@ -127,9 +110,6 @@ func indexOfItem(items []tuikit.PickerItem, value string) int {
 	return -1
 }
 
-// And the same gesture must work on every folder screen, including the two the
-// plugin manager groups differently (the fixes chooser keys its categories by a
-// value prefix rather than sharing the vendor tree).
 func TestLeftOnAChildFoldsOnEveryFolderScreen(t *testing.T) {
 	children := []PluginItem{
 		{Kind: "plugin", Value: "vst:2:/x/One.vst3", Display: "One", Vendor: "FabFilter", Parent: "vendor:FabFilter"},

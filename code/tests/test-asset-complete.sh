@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# An archive only counts as ready when it stopped being written and its zip
-# central directory reads back, so a partial download never un-greys a row.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -10,7 +8,6 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export XDG_CACHE_HOME="$TMP/cache"
 
-# Pull the function out of the backend instead of copying its logic here.
 eval "$(sed -n '/^_asset_complete(){/,/^}$/p' "$ACTIONS")"
 
 old="$TMP/old.zip"

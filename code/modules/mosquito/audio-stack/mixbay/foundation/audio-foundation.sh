@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mixbay-audio-foundation — default PipeWire/udev/rate foundation for Mixbay
-# =============================================================================
-# One conservative pack applied to every interface Mixbay supports, starting
-# with the EVO 8. It does NOT replace the mixer: it makes the audio graph
-# predictable underneath it.
-#
-#   • udev: seat access to /dev/evo4 + /dev/evo8 (TAG+="uaccess", so no
-#     dialout group / re-login), plus the EVO 8 capture helper.
-#   • WirePlumber: no idle suspend + no upmix for Audient / RME / ESI /
-#     PreSonus USB nodes. Passive loopbacks otherwise go idle and resync.
-#   • EVO 8: split the raw 6-channel USB node into stereo nodes
-#     (main, output 3+4, loopback out, mic 1+2, mic 3+4, loopback capture).
-#     The split is a watchdog service: the nodes exist only while the card is
-#     connected, so an unplugged EVO 8 never shows up as a selectable output.
-#     EVO 4 is left to ALSA UCM >= 1.2.16, which already exposes the right
-#     stereo output / split captures.
-#   • Defaults: each card names its own default sink/source (EVO 8 main out +
-#     mic 1+2, UCX II line 5 + Fireface, ...), through a small user service.
-#   • Applied only after a card has been connected once: a downloaded profile
-#     has no node to match before that.
-#   • Rate: 48 kHz / 1024 frames with 44.1–192 kHz allowed, written only when
-#     the mosquitOmarchy pipewire-settings module is not already managing the
-#     clock (90-mosquitomarchy-pipewire.conf). Health checks always report the
-#     graph rate, the device rate and a mismatch.
-#
-# Usage:
-#   mixbay-audio-foundation --status [--json]
-#   mixbay-audio-foundation --needs evo8
-#   mixbay-audio-foundation --apply [--restart] [--force-evo4-split]
-#   mixbay-audio-foundation --setup --device ID
-#   mixbay-audio-foundation --split on|off --device evo8 [--restart]
-#   mixbay-audio-foundation --remove [--restart]
-# =============================================================================
 set -euo pipefail
 
 MIXBAY_ROOT="${MIXBAY_ROOT:-@MIXBAY_ROOT@}"
@@ -57,13 +23,8 @@ BIN_DIR="$HOME_DIR/.local/bin"
 STATE="$CONF/mosquitomixbay/foundation.json"
 CONNLOG="$CONF/mosquitomixbay/connected-interfaces.json"
 
-# Local profile cards, the same store the Go binary uses. Every installed card
-# (the embedded snapshots included: Mixbay seeds them on first read) lives
-# here; a card counts as installed when its upstream/card.json exists.
 profile_card_dir(){ printf '%s/mosquitomixbay/cards/%s' "$CONF" "$1"; }
 profile_installed(){ [[ -f "$(profile_card_dir "$1")/upstream/card.json" ]]; }
-# The LONGEST installed display contained in the card description: the RME
-# names nest, so "Fireface UFX" must not win over "Fireface UFX III".
 profile_id_for_name(){
   local n=$1 f
   for f in "$CONF"/mosquitomixbay/cards/*/upstream/card.json; do
@@ -75,8 +36,6 @@ profile_id_for_name(){
   done | sort -rn | head -1 | cut -f2
 }
 
-# Profile-owned tooling (oscmix, evo-raw) is downloaded by the profile that
-# needs it, outside this checkout. These helpers fetch it on demand.
 DATA_DIR="${XDG_DATA_HOME:-$HOME_DIR/.local/share}"
 integration_dir(){ printf '%s/mosquitomixbay/integrations/%s' "$DATA_DIR" "$1"; }
 ensure_integration(){
@@ -94,9 +53,6 @@ ensure_integration(){
   printf '%s\n' "$dir"
 }
 
-# card_setup <id>: the named integration a card needs. Native cards keep the
-# mapping that predates the schema; a downloaded card declares it in
-# spec.setup. Empty means the card needs no extra step.
 card_setup(){
   local id="$1" f
   case $id in
@@ -107,9 +63,6 @@ card_setup(){
   [[ -f $f ]] && jq -r '.spec.setup // ""' "$f" 2>/dev/null
 }
 
-# run_card_setup <name>: the closed set of integrations a card may name. A
-# card is data, so it can only select one of these; it can never supply a
-# command. The card's own setup never applies the audio foundation floor.
 run_card_setup(){
   case "$1" in
     oscmix)
@@ -123,8 +76,6 @@ run_card_setup(){
       [[ -f $s ]] || { warn "douze module not found ($s)"; return 1; }
       bash "$s" -y --update --no-restart ;;
     move)
-      # The Move profile is the compat helper (44.1 kHz offer, confirmation,
-      # go-back) plus the card page the library already installed.
       local c="$MIXBAY_ROOT/compat/interface-onboarding.sh"
       [[ -f $c ]] || { warn "Move profile helper not found ($c)"; return 1; }
       bash "$c" --apply move ;;
@@ -133,15 +84,13 @@ run_card_setup(){
   esac
 }
 
-# remove_card_setup <name>: the matching uninstaller for a card integration.
-# Used when a profile is uninstalled so douze/oscmix do not outlive their card.
 remove_card_setup(){
   case "$1" in
     oscmix)
       local s; s="$(integration_dir oscmix)/setup-oscmix.sh"
       [[ -f $s ]] || { info "oscmix integration is not downloaded — nothing to remove"; return 0; }
       bash "$s" --uninstall ;;
-    evo-raw) : ;; # the kmod stays: unloading it mid-session would cut the card
+    evo-raw) : ;;
     douze)
       local s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
       [[ -f $s ]] || { warn "douze module not found ($s)"; return 1; }
@@ -157,11 +106,7 @@ WP_CONF="$WP_DIR/50-mixbay-interfaces.conf"
 UDEV_RULE="/etc/udev/rules.d/70-mixbay-evo.rules"
 CAPTURE_RULE="/etc/udev/rules.d/99-evo8-capture.rules"
 CAPTURE_HELPER="/usr/local/lib/mosquitomixbay/evo8-capture-enable.py"
-# Omarchy's bar/audio panel (AudioNodes.platformHides) reads this file to leave
-# Mixbay's internal split nodes out of every output/input list.
 PLATFORM_AUDIO="/usr/share/omarchy-platform/audio.json"
-# The panel file may pre-exist (written by the platform or an older Mixbay).
-# Keep one copy before the foundation replaces it, so --remove can put it back.
 PLATFORM_AUDIO_BAK="/usr/local/lib/mosquitomixbay/audio.json.orig"
 DEFAULT_SCRIPT="$BIN_DIR/mixbay-audio-defaults"
 DEFAULT_UNIT="$SYS_USER/mixbay-audio-defaults.service"
@@ -172,17 +117,12 @@ info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf ' \033[1;32m✓\033[0m %s\n' "$*"; }
 warn() { printf ' \033[1;33m!\033[0m %s\n' "$*" >&2; }
 
-# Keep the first version of a file the foundation is about to replace. The
-# backup is created once, so a later idempotent apply cannot overwrite it with
-# the foundation's own previous output.
 backup_file(){
   local f="$1"
   [[ -f $f && ! -f "$f.bak.mixbay-foundation" ]] \
     && cp -a "$f" "$f.bak.mixbay-foundation" 2>/dev/null || true
 }
 
-# Same idea for the root-owned platform panel file: the copy lives in Mixbay's
-# own directory, so nothing new appears next to the platform's file.
 backup_platform_audio(){
   [[ -f $PLATFORM_AUDIO ]] || return 0
   mq_sudo test -f "$PLATFORM_AUDIO_BAK" && return 0
@@ -190,20 +130,12 @@ backup_platform_audio(){
     || warn "could not back up $PLATFORM_AUDIO"
 }
 
-# ── per-card state / default card ──────────────────────────────────────────
-# foundation.json is the single source of truth for "which cards did the user
-# set up" and "which one is the default/priority card". Setting a card up does
-# NOT make it the default: only an explicit --set-default (Settings or a
-# "Use it" action) may take the lead away from the current default.
 state_init(){
   mkdir -p "$(dirname "$STATE")"
   if [[ ! -f $STATE ]]; then
     printf '{"default":"","devices":{}}\n' > "$STATE"
     return 0
   fi
-  # Migrate the old one-field {"applied":...} file from the first foundation
-  # version: it has no .devices, and every jq query below would fail. Keep the
-  # unreadable file instead of deleting the user's state outright.
   if ! jq -e 'type == "object" and has("devices") and (.devices | type == "object")' "$STATE" >/dev/null 2>&1; then
     mv "$STATE" "$STATE.corrupt" 2>/dev/null || rm -f "$STATE"
     printf '{"default":"","devices":{}}\n' > "$STATE"
@@ -213,8 +145,6 @@ state_installed(){
   state_init
   jq -e --arg id "$1" '.devices[$id].installed == true' "$STATE" >/dev/null 2>&1
 }
-# Replace a JSON state file in one step: jq writes a sibling temp file, then
-# the rename swaps it in. A crash never leaves a half-written state file.
 state_write(){
   local tmp; tmp="$(mktemp "$STATE.XXXXXX")" || return 1
   if jq "$@" "$STATE" > "$tmp"; then
@@ -235,8 +165,6 @@ state_set_default(){
   state_init
   state_write --arg id "$1" '.default = $id'
 }
-# split is "on"/"off"/"" (never chosen). "off" is a user choice, not a gap the
-# onboarding prompt may keep asking about.
 state_split(){
   state_init
   jq -r --arg id "$1" '.devices[$id].split // ""' "$STATE" 2>/dev/null || true
@@ -270,10 +198,6 @@ while (($#)); do
   esac
 done
 
-# ── connected-interface history ────────────────────────────────────────────
-# The log is independent of the native registry: any USB audio card that was
-# ever seen is kept here, so the default picker can target a card even after it
-# is unplugged. Cards never connected never appear.
 slug(){
   local s
   s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\+/-/g; s/^-//; s/-$//')"
@@ -286,15 +210,11 @@ native_id_for_name(){
     *evo8*|*"evo 8"*) echo evo8 ;;
     *evo4*|*"evo 4"*) echo evo4 ;;
     *"ssl 12"*|*ssl12*|*"solid state logic"*) echo ssl12 ;;
-    # Only the UCX II ships embedded. The other RME cards are repo profiles,
-    # so profile_id_for_name (or the TUI's name match) resolves them.
     *"fireface ucx ii"*) echo fireface-ucx2 ;;
     *ugm192*|*"ugm 192"*) echo ugm192 ;;
   esac
 }
 version_for_id(){
-  # Prefer the installed profile's own version: the RME cards move together,
-  # and a hardcoded copy here is what made the foundation list lag behind.
   local v
   v="$(jq -r '.spec.version // empty' "$(profile_card_dir "$1")/upstream/card.json" 2>/dev/null || true)"
   [[ -n $v ]] && { printf '%s\n' "$v"; return; }
@@ -326,8 +246,6 @@ connlog_write(){
   fi
 }
 seed_log_once(){
-  # --s/-s, not --f/-f: an interrupted write can leave a zero-byte file, and
-  # jq then fails every connlog_write silently. Empty is the same as absent.
   [[ -s $CONNLOG ]] && return 0
   mkdir -p "$(dirname "$CONNLOG")"
   printf '[]\n' > "$CONNLOG"
@@ -384,13 +302,9 @@ log_has_id(){
   [[ -f $CONNLOG ]] && jq -e --arg id "$1" '.[]|select(.id==$id)' "$CONNLOG" >/dev/null 2>&1
 }
 
-# ── discovery ───────────────────────────────────────────────────────────────
 pw_dump(){ pw-metadata -n settings 0 2>/dev/null || true; }
 pw_get(){ sed -n "s/.*key:'$1' value:'\([^']*\)'.*/\1/p" <<< "$PW" | head -1; }
 
-# discover_node <dev> <output|input> -> "node channels", widest matching node.
-# The node name carries the model (EVO8/EVO4) and may be pro-output-0 or
-# analog-surround-51 depending on kernel/UCM; never hardcode one machine.
 evo_present(){
   local dev="$1" f pid want
   want="0007"; [[ $dev == evo4 ]] && want="0006"
@@ -421,10 +335,6 @@ discover_node(){
   printf '%s %s\n' "$node" "${ch:-0}"
 }
 
-# set_pro_audio <dev>: the EVO exposes its six USB channels only on PipeWire's
-# "pro-audio" profile. PipeWire never picks it alone (priority 1), so without
-# this the split is skipped on every fresh connection and onboarding keeps
-# asking for a 6-channel node. Switch, then wait for the wide node to appear.
 set_pro_audio(){
   local dev="$1" model card cur i node ch
   model="EVO${dev#evo}"
@@ -444,7 +354,6 @@ set_pro_audio(){
 }
 
 card_rate(){
-  # Real ALSA stream rate, when a stream is open. "closed" -> empty.
   local model="$1" num f rate
   num="$(awk -v m="$model" 'tolower($0) ~ tolower(m) {print $1; exit}' /proc/asound/cards 2>/dev/null || true)"
   [[ -n $num ]] || return 0
@@ -455,7 +364,6 @@ card_rate(){
   done
 }
 
-# ── status ──────────────────────────────────────────────────────────────────
 douze_online(){
   command -v curl >/dev/null 2>&1 || return 1
   curl -s --max-time 1 http://127.0.0.1:1212/state 2>/dev/null \
@@ -487,9 +395,6 @@ native_rate(){
   esac
 }
 
-# oscmix is the RME cards' control surface: per-user engine + GTK mixer, built
-# from the huddx01 fork. The Qt UI is an optional AppImage. Nothing runs as a
-# service and the foundation itself writes nothing to the interface.
 oscmix_installed(){
   [[ -x $BIN_DIR/oscmix && -x $BIN_DIR/alsaseqio && -x $BIN_DIR/oscmix-gtk \
      && -f "$HOME_DIR/.local/lib/oscmix/gtk/gschemas.compiled" ]]
@@ -505,15 +410,10 @@ native_installed(){
   esac
 }
 
-# split_supported <id>: interfaces whose split file Mixbay owns and can toggle.
 split_supported(){
   case "$1" in evo8|evo4) return 0 ;; *) return 1 ;; esac
 }
 
-# split_state <id> -> on|off|"". The split nodes exist while the card is
-# connected: the toggle only decides how many of them the Omarchy audio panel
-# lists (one stereo entry when off, every pair when on). Empty means "no split
-# concept" (ALSA level 1).
 split_state(){
   split_supported "$1" || { echo ""; return; }
   [[ "$(state_split "$1")" == on ]] && echo on || echo off
@@ -535,7 +435,6 @@ status_json(){
   local cards='[]' conns='[]'
   while IFS=$'\t' read -r id name version native match; do
     [[ -n $id ]] || continue
-    # Native ids track the installed profile too; the log can predate a bump.
     if [[ $native == true ]]; then version="$(version_for_id "$id")"; fi
     beta=false; [[ $native == false ]] && beta=true
     installed=false; native_installed "$id" && installed=true
@@ -560,8 +459,6 @@ status_json(){
       --argjson beta "$beta" --arg rate "${drate:-}" --arg split "$sstate" \
       '{id:$id,name:$name,version:$version,installed:$installed,online:$online,beta:$beta,rate:(if $rate=="" then null else ($rate|tonumber) end),split:$split}')"
     conns="$(jq -c --argjson d "$conns" --argjson r "$row" '. + [$r]' <<< "$conns")"
-    # CARDS only carries native or explicitly added beta interfaces; the
-    # DEFAULT picker uses the full connection log below.
     if [[ $beta == false ]] || profile_installed "$id"; then
       cards="$(jq -c --argjson d "$cards" --argjson r "$row" '. + [$r]' <<< "$cards")"
     fi
@@ -628,10 +525,8 @@ status_human(){
   fi
 }
 
-# ── apply ───────────────────────────────────────────────────────────────────
 write_base_clock(){
   [[ -f $PW_SETTINGS_CONF ]] && { ok "clock left to pipewire-settings"; return 0; }
-  # Never fight a user config that already pins the graph clock.
   if grep -rl 'default.clock.rate' "$PW_DIR"/*.conf 2>/dev/null \
      | grep -vFx "$BASE_CONF" | grep -q .; then
     ok "another PipeWire config already sets default.clock.rate — left alone"
@@ -693,13 +588,6 @@ EOF
   ok "WirePlumber rules written ($WP_CONF)"
 }
 
-# Hide Mixbay's internal nodes from the Omarchy bar and audio panel. The split
-# exists while the card is connected; the per-interface toggle only decides how
-# many entries the panel lists:
-#   off (default) -> evo8_main_output / evo8_mic_1_2 only, one EVO 8 per side;
-#   on            -> every stereo pair (main, 3+4, loopback, mics).
-# Internal .out/.in streams and monitors stay hidden either way, and the raw
-# Pro Audio node is hidden while the split pair exists.
 install_platform_hints(){
   local tmp; tmp="$(mktemp)"
   jq -n --arg s8 "$(split_state evo8)" --arg s4 "$(split_state evo4)" '
@@ -725,10 +613,6 @@ install_platform_hints(){
   rm -f "$tmp"
 }
 
-# init_defaults <dev>: first setup only. Apply the interface's built-in default
-# preset and make the system endpoints usable; a later apply never overwrites
-# the levels the user set. Cards without a preset (ALSA level 1) only get the
-# default sink/source and are left unmuted.
 init_defaults(){
   local dev="$1" actions="$BIN_DIR/mosquito-mixbay-actions"
   command -v "$actions" >/dev/null 2>&1 || actions="$(command -v mosquito-mixbay-actions 2>/dev/null || true)"
@@ -756,9 +640,6 @@ EOF
     || warn "could not install $UDEV_RULE (needs root)"
   rm -f "$tmp"
 
-  # EVO 8 capture helper: EU51 may stay disabled after power-on, leaving the
-  # six capture channels silent even when gains/mutes/48V are correct. The
-  # files belong to the evo-raw integration, so it is fetched on demand.
   local kmod
   kmod="$(ensure_integration evo-raw 2>/dev/null || true)"
   if [[ -n $kmod && -f "$kmod/evo8-capture-enable.py" && -f "$kmod/99-evo8-capture.rules" ]]; then
@@ -770,11 +651,6 @@ EOF
   fi
 }
 
-# install_evo_split: the old static 50-mixbay-evo.conf created the six
-# loopback nodes at every PipeWire start, even with the card unplugged — the
-# phantom "EVO 8" sink Omarchy then offered as an output. The split is now a
-# watchdog service: it creates the same nodes with pw-loopback only while the
-# EVO 8 is present and tears them down when it disappears.
 install_evo_split(){
   local legacy=0 runner
   if [[ -f $EVO_CONF ]]; then rm -f "$EVO_CONF"; legacy=1; fi
@@ -804,8 +680,6 @@ EOF
   ok "EVO 8 split watchdog installed ($EVO_SPLIT_UNIT)"
 }
 
-# evo_split_run: systemd user service body. Polls for the card, keeps the six
-# stereo loopbacks alive while it is there, removes them when it is gone.
 evo_split_run(){
   command -v pw-loopback >/dev/null 2>&1 \
     || { warn "pw-loopback not found — EVO 8 split disabled"; exit 0; }
@@ -823,7 +697,6 @@ evo_split_run(){
   }
   trap 'stop_children; exit 0' TERM INT
 
-  # start_one <index> <sink|source> <name> <nick> <capture-pos> <playback-pos> <target>
   start_one(){
     local idx="$1" kind="$2" name="$3" nick="$4" cpos="$5" ppos="$6" target="$7" carr parr
     if [[ -n ${pids[$idx]} ]] && kill -0 "${pids[$idx]}" 2>/dev/null; then return 0; fi
@@ -853,7 +726,6 @@ evo_split_run(){
       fi
       read -r in_node in_ch < <(discover_node evo8 input)
       if [[ -n $node && -n $in_node && ${ch:-0} -ge 6 && ${in_ch:-0} -ge 6 ]]; then
-        # A profile/name change means the old targets are gone: rebuild once.
         if [[ $node != "$last_node" || $in_node != "$last_in" ]]; then
           stop_children
           last_node="$node"; last_in="$in_node"
@@ -960,8 +832,6 @@ restart_audio(){
   info "Restarting PipeWire + WirePlumber"
   omarchy restart audio 2>/dev/null \
     && ok "audio graph restarted" || warn "audio graph restart failed"
-  # The split sink only exists once the watchdog has re-created it, so give it
-  # a moment before pointing the default sink at evo8_main_output.
   systemctl --user restart mixbay-evo8-split.service 2>/dev/null || true
   if evo_present evo8; then
     local i
@@ -975,8 +845,6 @@ restart_audio(){
 
 apply(){
   info "Applying the Mixbay audio foundation${DEV:+ for $DEV}"
-  # The foundation is only ever applied to a card that has been plugged in
-  # once: a downloaded card has no node to match until then.
   track_connections
   if [[ -n $DEV ]] && ! log_has_id "$DEV" && ! state_installed "$DEV"; then
     warn "$DEV has never been connected — plug it in once, then apply the foundation."
@@ -984,8 +852,6 @@ apply(){
   fi
   write_base_clock
   write_wp_rules
-  # The EVO udev seat rule and audio-panel hints are EVO-specific: a
-  # UCX II or downloaded card stays on the shared floor plus its own setup.
   if [[ -z $DEV || $DEV == evo8 || $DEV == evo4 ]]; then
     install_udev
     install_platform_hints
@@ -997,8 +863,6 @@ apply(){
     evo_present evo8 && targets+=(evo8)
     evo_present evo4 && targets+=(evo4)
   fi
-  # Migrate the old static split even with the card unplugged: its loopback
-  # nodes are the phantom EVO 8 output this foundation must remove.
   if [[ -f $EVO_CONF && ! " ${targets[*]:-} " =~ " evo8 " ]]; then
     targets+=(evo8)
   fi
@@ -1016,9 +880,6 @@ apply(){
       evo4)
         if (( FORCE_EVO4 )); then
           read -r node ch < <(discover_node evo4 output)
-          # EVO 4 has 4 USB channels; the generic split uses the same layout
-          # with only one output pair + loopback. UCM already does this on
-          # modern ALSA, so it is opt-in.
           if [[ -n $node && $ch -ge 4 ]]; then
             write_evo4_split "$node" "$ch"
             [[ -n "$(state_split evo4)" ]] || state_set_split evo4 off
@@ -1029,9 +890,6 @@ apply(){
         state_set_installed evo4 true
         ;;
       ssl12|fireface-ucx2)
-        # douze for the SSL 12, oscmix for the RME cards. The named
-        # integration is the whole card-specific step; the shared floor
-        # above is system config only.
         if run_card_setup "$(card_setup "$dev")"; then
           state_set_installed "$dev" true
         else
@@ -1039,13 +897,10 @@ apply(){
         fi
         ;;
       ugm192)
-        # Native ALSA level 1: the shared floor is the setup.
         state_set_installed ugm192 true
         ;;
       *)
         if profile_installed "$dev"; then
-          # A downloaded card may name its own integration (spec.setup);
-          # without one the shared floor is all it needs.
           local kind; kind="$(card_setup "$dev")"
           if [[ -n $kind ]] && ! run_card_setup "$kind"; then
             warn "$dev setup failed — not marked as set up"
@@ -1061,9 +916,6 @@ apply(){
   done
   install_defaults
   state_init
-  # oscmix owns the RME cards; the foundation must not write ALSA volume/mute
-  # to them on first setup (system-level config only). Other cards keep the
-  # one-time preset application.
   for dev in "${firsts[@]}"; do
     [[ $(card_setup "$dev") == oscmix ]] || init_defaults "$dev"
   done
@@ -1077,8 +929,6 @@ write_evo4_split(){
   [[ $ch -ge 4 && -n $in_node ]] || return 0
   mkdir -p "$PW_DIR"
   backup_file "$EVO4_CONF"
-  # One stereo main output (PC 1/2), one loopback output (LP 3/4), one mic
-  # source (IN 1/2), one loopback capture (LP 3/4).
   cat > "$EVO4_CONF" <<EOF
 # Mixbay audio foundation — EVO 4 opt-in split (--force-evo4-split).
 # Modern ALSA UCM (>= 1.2.16) already exposes this graph; only use this file
@@ -1117,10 +967,6 @@ EOF
   ok "EVO 4 split written ($EVO4_CONF)"
 }
 
-# toggle_split: --split on|off for one interface. This is a PANEL choice only:
-# the split nodes exist while the card is connected, on lists every pair, off
-# lists just the main stereo pair. No PipeWire restart, so volumes and routing
-# never drop.
 toggle_split(){
   local dev="$DEV" on="$SPLIT"
   [[ -n $dev ]] || { warn "--split needs --device"; return 2; }
@@ -1139,10 +985,6 @@ toggle_split(){
   return 0
 }
 
-# setup_card: the card's own integration only, without the shared floor.
-# Used right after a download and by the device screen's "Set up / repair".
-# The audio foundation waits for a first connection, so this does not mark
-# the card as installed.
 setup_card(){
   local dev="$DEV" kind
   [[ -n $dev ]] || { warn "--setup needs --device"; return 2; }
@@ -1152,9 +994,6 @@ setup_card(){
   run_card_setup "$kind" && ok "$dev setup finished"
 }
 
-# setup_users <setup> <exclude-id>: installed cards that still declare that
-# integration, excluding the card being removed. It keeps a shared tool alive
-# (oscmix for RME cards) while another compatible card is installed.
 setup_users(){
   local setup="$1" skip="$2" f id
   for f in "$CONF"/mosquitomixbay/cards/*/upstream/card.json; do
@@ -1166,8 +1005,6 @@ setup_users(){
   done
 }
 
-# remove_setup_if_unused <integration> <card-id>: uninstall the integration
-# only when no other installed card needs it.
 remove_setup_if_unused(){
   local kind="$1" dev="$2" left
   left="$(setup_users "$kind" "$dev")"
@@ -1214,18 +1051,12 @@ remove_device(){
   esac
   state_set_installed "$dev" false
   if [[ "$(state_default)" == "$dev" ]]; then
-    # No silent promotion: the user chooses the next default. Leaving the
-    # removed id behind would be worse, so the slot is cleared.
     state_set_default ""
   fi
-  # Keep the shared floor while another card still uses it; drop the EVO
-  # seat rule only when neither EVO remains.
   if [[ $dev == evo8 || $dev == evo4 ]]; then
     if ! state_installed evo8 && ! state_installed evo4; then
       mq_sudo rm -f "$UDEV_RULE" 2>/dev/null && mq_sudo udevadm control --reload-rules 2>/dev/null || true
     fi
-    # The panel hints name the EVO nodes: recompute them, or a removed card
-    # stays hidden/replaced in the Omarchy audio panel.
     [[ -f $PLATFORM_AUDIO ]] && install_platform_hints >/dev/null 2>&1 || true
   fi
   install_defaults
@@ -1267,7 +1098,6 @@ remove_all(){
 needs(){
   local dev="${DEV:-evo8}" miss=0 kind
   kind="$(card_setup "$dev")"
-  # EVO-specific system files: not part of an RME card's setup.
   if [[ $kind != oscmix && ! -f $UDEV_RULE ]]; then
     echo "udev seat rule for /dev/evo4 + /dev/evo8"; miss=1
   fi
@@ -1302,10 +1132,6 @@ needs(){
   return $(( miss != 0 ))
 }
 
-# Live mode owns the running graph: applying/removing the foundation, changing
-# a card split or its default sink would cut the session. Read-only modes and
-# the EVO split service (--evo-split-run, launched for a newly connected card)
-# stay allowed.
 case $MODE in
   apply|setup|split|remove|set-default)
     if ! lm_guard_check "the audio foundation ($MODE)"; then exit 1; fi

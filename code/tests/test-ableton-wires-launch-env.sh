@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Wires 11.16 has no WINED3D_DCOMP_FORCE_FULL_REDRAW, and forcing Live's class
-# onto the offscreen path leaves black client areas because this runtime lacks
-# the expose-restore patch. Its own dirty-rect overflow warning names the fix.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 S="$ROOT/code/modules/Apps/ableton/wires/setup-ableton-wires.sh"

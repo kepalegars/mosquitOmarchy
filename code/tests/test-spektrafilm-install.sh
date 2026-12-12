@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The SpektraFilm module must use any spektrafilm*.zip, run the install.sh the
-# archive contains, delete the extracted copy, keep the zip, and remove only
-# its own OFX bundles.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -19,8 +16,6 @@ export PKG_MARK="$TMP/pkg-installed"
 export AUR_STUB_LOG="$TMP/aur.log"
 mkdir -p "$MQ_OFX_DIR" "$MQ_SPEKTRAFILM_ZIP_DIR" "$TMPDIR" "$TMP/bin"
 
-# The module installs the AUR package alongside the OFX. Keep the test off the
-# real package manager: these stubs answer the same questions for a fake name.
 cat > "$TMP/bin/pacman" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
@@ -74,13 +69,11 @@ EOF
   (cd "$pkg" && zip -qr "$MQ_SPEKTRAFILM_ZIP_DIR/$name" .)
 }
 
-# ── a generic zip is ignored; the expected name is reported ─────────────────
 printf 'x' > "$MQ_SPEKTRAFILM_ZIP_DIR/other.zip"
 if bash "$SCRIPT" >"$TMP/none.log" 2>&1; then fail "install ran without a SpektraFilm zip"; fi
 grep -q 'No SpektraFilm zip' "$TMP/none.log" || fail "missing no-zip message"
 rm -f "$MQ_SPEKTRAFILM_ZIP_DIR/other.zip"
 
-# ── a zip without install.sh is refused, and nothing is written ─────────────
 make_archive "spektrafilm-bad.zip" 0
 if bash "$SCRIPT" >"$TMP/bad.log" 2>&1; then fail "bad archive accepted"; fi
 grep -q 'No install.sh' "$TMP/bad.log" || fail "missing bad-archive message"
@@ -88,7 +81,6 @@ grep -q 'No install.sh' "$TMP/bad.log" || fail "missing bad-archive message"
 [[ ! -f "$PKG_MARK" ]] || fail "bad archive installed the AUR package"
 rm -f "$MQ_SPEKTRAFILM_ZIP_DIR/spektrafilm-bad.zip"
 
-# ── install: runs the payload, keeps the zip, deletes the extraction ───────
 make_archive "spektrafilm-9.9.9.zip" 1
 bash "$SCRIPT" >"$TMP/apply.log" 2>&1 || fail "install exited non-zero"
 [[ -f "$MQ_OFX_DIR/spektrafilm.ofx.bundle/Contents/Resources/update_config.json" ]] \
@@ -100,11 +92,9 @@ grep -q 'yay -S --needed --noconfirm spektrafilm-test-pkg' "$AUR_STUB_LOG" \
 [[ -f "$MQ_SPEKTRAFILM_ZIP_DIR/spektrafilm-9.9.9.zip" ]] || fail "zip was deleted"
 compgen -G "$TMPDIR/spektrafilm.*" >/dev/null && fail "extracted archive was left behind"
 
-# ── status sees it ──────────────────────────────────────────────────────────
 bash "$SCRIPT" --status >"$TMP/status.log" 2>&1 || fail "status exited non-zero"
 grep -q '^ok: SpektraFilm 9.9.9' "$TMP/status.log" || fail "status did not report the installed version"
 
-# ── remove: only the bundles go, the zip stays ──────────────────────────────
 bash "$SCRIPT" --remove -y >"$TMP/remove.log" 2>&1 || fail "remove exited non-zero"
 [[ ! -e "$MQ_OFX_DIR/spektrafilm.ofx.bundle" ]] || fail "bundle still present after remove"
 [[ ! -f "$PKG_MARK" ]] || fail "AUR package still present after remove"

@@ -10,8 +10,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// lipglossJoin puts `right` on the right edge of a `w`-wide line, eliding
-// left when there is no room.
 func lipglossJoin(left, right string, w int) string {
 	right = lipgloss.NewStyle().Width(lipgloss.Width(right)).Render(right)
 	avail := w - lipgloss.Width(right) - 1
@@ -22,7 +20,6 @@ func lipglossJoin(left, right string, w int) string {
 	return left + " " + right
 }
 
-// Neck styles: white string lines, grey fret lines, same-colour ruler digits.
 var (
 	styleString  = lipgloss.NewStyle().Foreground(tuikit.ColorHeader).Bold(true)
 	styleFret    = lipgloss.NewStyle().Foreground(tuikit.ColorMuted)
@@ -37,9 +34,6 @@ func (m model) centerText(s string) string {
 
 func (m model) body() string {
 	lines := []string{}
-	// The splash wordmark floats in the body (so it sits below the header bar
-	// and is vertically centred with the rest), horizontally centred between
-	// the top of the screen and the fretboard.
 	if mark := m.logoWordmark(); mark != "" {
 		lines = append(lines, mark)
 	}
@@ -49,14 +43,10 @@ func (m model) body() string {
 	} else {
 		lines = append(lines, m.centerText(tuikit.StyleMuted.Render("no scale yet — play some music while listening")))
 	}
-	// Detected progression (or the live analysis progress) below the neck.
 	lines = append(lines, m.chordView())
 	return strings.Join(lines, "\n")
 }
 
-// centerBlockText centres a multi-line block (a figlet wordmark, a boxed
-// wordmark) as a whole by adding one uniform left margin, so the art keeps its
-// own internal alignment instead of each line being centred independently.
 func (m model) centerBlockText(s string) string {
 	if s == "" || m.w <= 0 {
 		return s
@@ -82,19 +72,15 @@ func (m model) centerBlockText(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// centerLine shows the detected scale and the chord heard right now, centred.
 func (m model) centerLine() string {
 	label := m.state.Guitar.Label
 	if label == "" {
 		label = "—"
 	}
 	out := tuikit.StyleAccent.Render(label)
-	// The live chord estimate has its own line below the neck (where the
-	// progression used to be), so this line stays scale-only.
 	return m.centerText(out)
 }
 
-// analyzeLabel is the plain text of the bottom-right analysis button.
 func (m model) analyzeLabel() string {
 	if m.hold {
 		return "analyzing…"
@@ -102,8 +88,6 @@ func (m model) analyzeLabel() string {
 	return "hold Right Ctrl to analyze"
 }
 
-// analyzeButton renders the right-aligned analysis hint on the bottom row. It
-// is display-only: analysis is started exclusively with the global RIGHT CTRL.
 func (m model) analyzeButton() string {
 	if m.hold {
 		return tuikit.StyleOK.Render("⏺ " + m.analyzeLabel())
@@ -111,9 +95,6 @@ func (m model) analyzeButton() string {
 	return tuikit.StyleHelp.Render(m.analyzeLabel())
 }
 
-// chordView renders the real-time chord estimate below the fretboard. Chord
-// progression accumulation is set aside for now, so this is a live read-out of
-// the chord heard right now (name + notes), refreshed every analysis pass.
 func (m model) chordView() string {
 	if m.hold {
 		elapsed := time.Since(m.analyzeStart)
@@ -143,9 +124,6 @@ func (m model) chordView() string {
 	return m.centerText(line)
 }
 
-// tunerGauge draws a ±50¢ needle meter used by the header tuner: a track
-// with a center marker and a needle, flanked by ♭/♯ labels. When `active` is
-// false the track is drawn with no needle (the tuner idles without a reading).
 func (m model) tunerGauge(cents int, active bool) string {
 	cells := 17
 	half := cells / 2
@@ -164,9 +142,6 @@ func (m model) tunerGauge(cents int, active bool) string {
 	return "♭" + string(b) + "♯"
 }
 
-// rulerRow is the fret-number ruler shown below the neck. The vertical fret
-// lines stop at the strings, so the ruler keeps the same alignment with a
-// space where each `│` sat — the lines never run into the numbers.
 func (m model) rulerRow() string {
 	builder := strings.Builder{}
 	builder.WriteString("   ")
@@ -177,10 +152,6 @@ func (m model) rulerRow() string {
 	return builder.String()
 }
 
-// neckView renders the guitar neck with the high strings on top and the low
-// strings at the bottom (tab orientation, as on the instrument when looking
-// down): white horizontal string lines, grey vertical fret lines, degrees
-// sitting on the strings (R = root). A fret-number ruler frames it top/bottom.
 func (m model) neckView() string {
 	g := m.state.Guitar
 	if len(g.Strings) != 6 {
@@ -214,10 +185,8 @@ func (m model) neckView() string {
 		}
 		rows = append(rows, m.centerText(builder.String()))
 	}
-	// Fret numbers only below the neck (the lines stop at the strings).
 	rows = append(rows, ruler)
 	return strings.Join(rows, "\n")
 }
 
-// itoa avoids repeated fmt.Sprint in tight loops.
 func itoa(n int) string { return strconv.Itoa(n) }

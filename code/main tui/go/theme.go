@@ -1,16 +1,3 @@
-// theme.go — the "Theming" row on the main menu.
-//
-// This used to be a single row inside the Setup TUI's Themes category, which
-// ran the interactive create-theme.sh in a child process. Two problems with
-// that: it was filed as "install a module" when it is really a create-this-
-// thing action, and gum picking a wallpaper in a popup behind a full-screen TUI
-// is how you silently generate a theme from the wrong file.
-//
-// So it moved here, after Keybindings, and it is now a 4-step flow the TUI
-// owns end to end: folder -> image -> name -> create. The generator is only
-// ever called with all three already chosen, via mosquitomarchy-actions
-// theme-create. Nothing is applied: applying a theme runs every Omarchy theme
-// hook, so it is the last row of the success prompt, never a side effect.
 package main
 
 import (
@@ -29,8 +16,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// ThemeImageRec is one image the backend found in the chosen folder.
-// ThemeRec is one installed theme, for the uninstall screen.
 type ThemeRec struct {
 	Name    string `json:"name"`
 	Current bool   `json:"current"`
@@ -43,14 +28,12 @@ type ThemeImageRec struct {
 	Proposed string `json:"proposed"` // "Rarity"  (default theme name offered)
 }
 
-// themeImagesMsg carries a folder listing back from the backend.
 type themeImagesMsg struct {
 	dir  string
 	rows []ThemeImageRec
 	err  error
 }
 
-// themeCreateMsg reports the outcome of the generator run.
 type themeCreateMsg struct {
 	name string
 	log  string
@@ -78,9 +61,6 @@ func fetchThemeImagesCmd(dir string) tea.Cmd {
 	}
 }
 
-// themeCreateCmd runs the generator. The log is written by create-theme.sh
-// itself (--log), so "See log" always shows the real run including the pkexec
-// prompt at the end, which is the part that actually fails sometimes.
 func themeCreateCmd(dir, image, name string, apply bool) tea.Cmd {
 	return func() tea.Msg {
 		args := []string{"theme-create", dir, image, name}
@@ -94,10 +74,6 @@ func themeCreateCmd(dir, image, name string, apply bool) tea.Cmd {
 	}
 }
 
-// themeImagesArrived rebuilds the image list once the backend answered. It also
-// refuses to leave the screen in the "reading…" state: if the folder turned out
-// to be empty (or unreadable), the list becomes two rows that say so and offer a
-// way out, because a permanent "reading…" spinner looks like a hang.
 func (m model) themeImagesArrived(msg themeImagesMsg) model {
 	m.themeImagesFetched = true
 	if msg.err != nil {
@@ -123,16 +99,6 @@ func defaultThemeLog() string {
 	return filepath.Join(os.Getenv("HOME"), ".local/state/mosquitomarchy/theme-create.log")
 }
 
-// defaultThemeDir is where Theming looks first: whatever the user last chose
-// with "Make this the default folder", and ~/Pictures/Wallpapers until they do.
-//
-// It leads the list because it is the answer for the actual task — a theme is
-// built from a wallpaper — and the bundled Omarchy images are a fallback for a
-// machine that has none of its own yet.
-//
-// The stored preference wins, so the row survives a restart instead of asking
-// again every time. A preference pointing at a folder that is gone falls back to
-// the wallpaper folder rather than being offered as a dead row.
 func defaultThemeDir() string {
 	if p := storedThemeDefaultDir(); p != "" {
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
@@ -143,7 +109,6 @@ func defaultThemeDir() string {
 	return filepath.Join(home, "Pictures/Wallpapers")
 }
 
-// storedThemeDefaultDir reads the saved preference, or "" when there is none.
 func storedThemeDefaultDir() string {
 	out, err := runQuick("theme-default-dir", "get")
 	if err != nil {
@@ -152,14 +117,6 @@ func storedThemeDefaultDir() string {
 	return strings.TrimSpace(string(out))
 }
 
-// ensureDefaultThemeDir creates the default folder if it is missing.
-//
-// The list of candidate folders is gone (the screen is actions only now), but
-// creating the default still matters: a wallpaper folder that does not exist is
-// the one thing the chooser would open on and find empty. ~/Pictures/Wallpapers
-// is the default, and it is created rather than complained about.
-//
-// Returns the default path either way, so the caller has something to show.
 func ensureDefaultThemeDir() string {
 	def := defaultThemeDir()
 	if _, err := os.Stat(def); err != nil {
@@ -168,12 +125,6 @@ func ensureDefaultThemeDir() string {
 	return def
 }
 
-// ellipsizeMiddle fits s into w columns, cutting the MIDDLE and not the end, so
-// both ends of a path stay readable: "/home/mos…" says the start, "…/Wallpapers"
-// says where it ends. A tail-only cut gives "…/mosquitomarchy/code/modules/Themes/Wal…",
-// which is the one part nobody needs — the leaf is already in the row label.
-//
-// Returns s untouched when it already fits, so short paths are never touched up.
 func ellipsizeMiddle(s string, w int) string {
 	if w <= 0 {
 		return ""
@@ -182,10 +133,6 @@ func ellipsizeMiddle(s string, w int) string {
 		return s
 	}
 	keep := w - 1 // the ellipsis itself
-	// Below 4 columns there is no room for a head AND a tail: the ellipsis plus
-	// one column on each side is the smallest cut that still says "middle". A
-	// narrower budget gets the bare marker rather than a string that is longer
-	// than the line it is meant to fit on.
 	if keep < 3 {
 		return "…"
 	}
@@ -211,8 +158,6 @@ func ellipsizeMiddle(s string, w int) string {
 		tailPart.WriteRune(r[i])
 		used += cw
 	}
-	// tailPart was filled right-to-left, so reverse it; the head is already in
-	// order. Only paths too long to show whole reach this.
 	tailRunes := []rune(tailPart.String())
 	for i, j := 0, len(tailRunes)-1; i < j; i, j = i+1, j-1 {
 		tailRunes[i], tailRunes[j] = tailRunes[j], tailRunes[i]
@@ -220,24 +165,9 @@ func ellipsizeMiddle(s string, w int) string {
 	return headPart.String() + "…" + string(tailRunes)
 }
 
-// rebuildThemeFolderPicker is the first screen of Theming.
-//
-// It used to list candidate folders — Wallpapers, Omarchy wallpapers,
-// Pictures, Downloads, Images, Screenshots — above the actions. That list was
-// gone the moment the folder row is chosen: every entry is a directory, and
-// the row above it already says which one it is. Five rows of paths to reach
-// an action, when the action opens a picker anyway.
-//
-// So the screen is actions only, and the folder is whatever the image chooser
-// comes back with. "Make this the default folder" appears ONLY once a folder
-// has actually been chosen in this visit: it sets a preference about a folder,
-// and offering it before one exists would be offering to save nothing.
 func (m model) rebuildThemeFolderPicker() navPicker {
 	def := defaultThemeDir()
 	items := []tuikit.PickerItem{
-		// The whole flow in one row: an image chooser opens, and the flow
-		// continues at the name step — the folder is settled by having picked a
-		// file inside it.
 		{Display: "Select image", Value: "__pick__"},
 	}
 	if m.themeDir != "" {
@@ -259,8 +189,6 @@ func (m model) rebuildThemeFolderPicker() navPicker {
 	return newNavPicker(h, items).SetSize(m.contentSize())
 }
 
-// baseName2 is the leaf of a path, for showing "Wallpapers" rather than
-// "/home/someone/Pictures/Wallpapers" in a place with no room for the rest.
 func baseName2(p string) string {
 	if i := strings.LastIndexByte(p, '/'); i >= 0 && i+1 < len(p) {
 		return p[i+1:]
@@ -268,7 +196,6 @@ func baseName2(p string) string {
 	return p
 }
 
-// rebuildThemeImagePicker is the second step: which image in that folder.
 func (m model) rebuildThemeImagePicker() navPicker {
 	if len(m.themeImages) == 0 && m.themeImagesFetched {
 		return newNavPicker(
@@ -288,15 +215,6 @@ func (m model) rebuildThemeImagePicker() navPicker {
 		items).SetSize(m.contentSize())
 }
 
-// rebuildThemeDone is the success prompt. It matches the shape every other
-// finished action uses in this TUI — "Back" / "See log", same words, same
-// order — because a screen that reads "OK — back to the menu" instead is the
-// same idea wearing different clothes, and the reader has to learn it twice.
-//
-// "Apply theme" is the third row rather than the second: it is the only choice
-// that touches the desktop, and it is deliberately not the one Enter lands on
-// by default. The whole point of not applying automatically is that the user
-// sees what they made first.
 func (m model) rebuildThemeDone() navPicker {
 	title := fmt.Sprintf("Theme '%s' created — not applied", m.themeCreated)
 	if !m.workStart.IsZero() {
@@ -311,14 +229,6 @@ func (m model) rebuildThemeDone() navPicker {
 		}).SetSize(m.contentSize())
 }
 
-// themeAskName opens the name step, pre-filled with the image's own name so
-// Enter twice is a complete theme for anyone who does not care what it is
-// called. Shared by the folder→image→name path and the one-row "Select image"
-// path, so both ask the same question in the same words.
-//
-// Pointer receiver on purpose: it pushes a screen and writes two fields. With a
-// value receiver that all happened on a copy, the caller kept its own model and
-// the name screen never opened — which is the whole step.
 func (m *model) themeAskName(proposed, fallback string) tea.Cmd {
 	if proposed == "" {
 		proposed = fallback
@@ -332,9 +242,6 @@ func (m *model) themeAskName(proposed, fallback string) tea.Cmd {
 	return m.themeInput.Init()
 }
 
-// themePicked routes every Enter on the theme flow's pickers. from is the
-// screen the Enter happened on, because "Rarity.jpg" means "use this image" on
-// the image list and nothing at all on the other two.
 func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.Cmd) {
 	switch res.Value {
 	case "back":
@@ -353,14 +260,8 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		m.themeFolderPicker = m.rebuildThemeFolderPicker()
 		return m, nil
 	case "__pick__":
-		// The one-row version of the whole flow: choose an image in the file
-		// chooser, and go straight to naming it. The folder list is bypassed,
-		// which is the point — picking an image already answers where it is.
 		return m, pickThemeImageCmd()
 	case "__setdefault__":
-		// Remember this folder so the next visit opens here. Refuses a row that
-		// is not a real folder (Back, Type a folder path…, Select Image…), since
-		// those are values, not paths.
 		if m.themeDir != "" {
 			if st, err := os.Stat(m.themeDir); err == nil && st.IsDir() {
 				return m, setThemeDefaultDirCmd(m.themeDir)
@@ -370,10 +271,6 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		return m, nil
 	case "create":
 		m.pendingAction = "theme-create"
-		// No "the theme is NOT applied — you get that choice afterwards". It
-		// was on this page AND on the success page, saying the same thing
-		// twice, and on this page it reads as a caveat about a state the user
-		// cannot see yet. The success screen's own rows say what they do.
 		m.pendingMsg = fmt.Sprintf(
 			"Create the theme '%s' from %s?\n\nFolder: %s",
 			m.themePendingName, m.themeImage, m.themeDir)
@@ -392,13 +289,6 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 			body = []byte("(the log is empty)")
 		}
 		m.info = tuikit.NewLogInfo(string(body)).SetSize(m.contentSize()).ScrollToRecap()
-		// Esc off the log has to land on the main menu, and so does "Back" off
-		// the success screen. The log was pushed over the success screen, so Esc
-		// from it returned to the success screen and Esc again to the menu: two
-		// presses to leave a page you only opened to read something. The log is
-		// the last thing in this flow — nothing is decided on it — so it is
-		// opened as a page of its own with the menu underneath it, and one Esc
-		// leaves.
 		m.nav = []screen{scrMain, scrInfo}
 		return m, nil
 	case "ok":
@@ -406,27 +296,14 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 		m.pop()
 		return m, nil
 	case "apply":
-		// Through startWorking, NOT a bare push(scrWorking). The bare push put
-		// the working screen up with no runner behind it, so its Esc handler --
-		// which only pops once m.runner.Done() -- could never fire: the screen
-		// rendered the raw log with no frame and there was no way off it. That
-		// is the "stuck in the log" this row used to lead to. startWorking
-		// attaches a real runner, so the screen is a runner screen like every
-		// other one and Esc behaves the same way everywhere.
 		name := m.themeCreated
 		m.resetThemeFlow()
-		// Straight back to the menu, then run the apply on its own screen: the
-		// success screen was [done] over [main], so the pop here lands on the
-		// main menu and the runner replaces THAT. Leaving the done screen under
-		// the runner meant the run finished on top of it again — the same trap,
-		// one row later.
 		m.nav = []screen{scrMain}
 		m.themeApplyName = name
 		return m.startWorking("Applying the theme",
 			workingArgs("theme-apply", []string{name})...)
 	}
 
-	// Not one of the control rows: on the image list this is a real file name.
 	if from == scrThemeImage && res.Value != "" {
 		for _, r := range m.themeImages {
 			if r.File == res.Value {
@@ -439,7 +316,6 @@ func (m model) themePicked(from screen, res tuikit.PickerResultMsg) (model, tea.
 	return m, nil
 }
 
-// themeInputDone handles Enter on the folder-path field.
 func (m model) themeInputDone(v string) (model, tea.Cmd) {
 	raw := strings.TrimSpace(v)
 	m.pop()
@@ -463,7 +339,6 @@ func (m model) themeInputDone(v string) (model, tea.Cmd) {
 	return m.startThemeImages(abs)
 }
 
-// startThemeImages is step 2: list what is actually in that folder.
 func (m model) startThemeImages(dir string) (model, tea.Cmd) {
 	m.themeDir = dir
 	m.themeImages = nil
@@ -486,13 +361,6 @@ func (m *model) resetThemeFlow() {
 
 var errNoImage = errors.New("no image selected")
 
-// pickThemeImageCmd opens the image chooser and, on a real choice, fills in the
-// folder and the image so the flow continues at the NAME step — which is where
-// the user actually has something to decide.
-//
-// An empty answer is a cancel, not a failure: it must leave the screen exactly
-// as it was, because the chooser is a separate window and closing it without
-// choosing is a normal thing to do.
 func pickThemeImageCmd() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("theme-pick", "file")
@@ -511,8 +379,6 @@ func pickThemeImageCmd() tea.Cmd {
 	}
 }
 
-// pickThemeFolderCmd is the folder half of the same chooser, for "set a new
-// default folder" from the Theming menu itself.
 func pickThemeFolderCmd() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("theme-pick", "folder")
@@ -531,16 +397,13 @@ func pickThemeFolderCmd() tea.Cmd {
 	}
 }
 
-// themeImagePickedMsg carries an image chosen outside the TUI.
 type themeImagePickedMsg struct {
 	path string
 	dir  string
 }
 
-// themeFolderPickedMsg carries a folder chosen outside the TUI.
 type themeFolderPickedMsg struct{ path string }
 
-// setThemeDefaultDirCmd persists the folder preference and reports it.
 func setThemeDefaultDirCmd(dir string) tea.Cmd {
 	return func() tea.Msg {
 		if _, err := runQuick("theme-default-dir", "set", dir); err != nil {
@@ -550,16 +413,10 @@ func setThemeDefaultDirCmd(dir string) tea.Cmd {
 	}
 }
 
-// themePickErrMsg is a failed chooser, kept separate from the generic error so
-// the flow stays where it is instead of dropping to the main menu.
 type themePickErrMsg struct{ err error }
 
-// toastThemeMsg reports a theme-flow side effect (the default folder being set)
-// as a toast, so it does not need its own screen.
 type toastThemeMsg struct{ text string }
 
-// stripImageExt drops the extension so a picked "nebula-4k.png" proposes the
-// theme name "nebula-4k" rather than "nebula-4k.png".
 func stripImageExt(s string) string {
 	if i := strings.LastIndexByte(s, '.'); i > 0 {
 		return s[:i]
@@ -567,19 +424,16 @@ func stripImageExt(s string) string {
 	return s
 }
 
-// themeListMsg carries the installed themes back from the backend.
 type themeListMsg struct {
 	themes []ThemeRec
 	err    error
 }
 
-// themeStockMsg carries the stock-theme availability map from the restore verb.
 type themeStockMsg struct {
 	present map[string]bool
 	err     error
 }
 
-// fetchThemeList loads the user's installed themes.
 func fetchThemeList() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("theme-list")
@@ -591,7 +445,6 @@ func fetchThemeList() tea.Cmd {
 	}
 }
 
-// fetchThemeListAny loads ALL themes (user + stock symlinks) for "Remove Themes (any)".
 func fetchThemeListAny() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("theme-list-any")
@@ -603,10 +456,6 @@ func fetchThemeListAny() tea.Cmd {
 	}
 }
 
-// rebuildThemeUninstall lists the user's themes with a circle per row, Tab to
-// tick several and Enter to remove them all at once — the same multi-select
-// shape the plugin and fix screens use, because removing five themes one at a
-// time through five confirmations is the thing multi-select exists to avoid.
 func (m model) rebuildThemeUninstall() navPicker {
 	items := make([]tuikit.PickerItem, 0, len(m.themeList)+1)
 	for _, t := range m.themeList {
@@ -617,10 +466,6 @@ func (m model) rebuildThemeUninstall() navPicker {
 		if t.Stock {
 			mark = "⧉" // distinct marker for stock symlinks
 		}
-		// No sub-line. The rows are a list of names to tick; the sentence under
-		// each said the same thing the row already said, and the applied-theme
-		// caveat is enforced on the tick itself (it refuses, with a toast), so
-		// spelling it out per row was noise.
 		items = append(items, tuikit.PickerItem{Display: mark + " " + t.Name, Value: t.Name})
 	}
 	items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
@@ -643,9 +488,6 @@ func (m model) rebuildThemeUninstall() navPicker {
 		)
 }
 
-// rebuildThemeRestore lists the stock themes with a circle on the ones already
-// present, so the row answers "what would this give me back" instead of "press
-// a button and hope".
 func (m model) rebuildThemeRestore() navPicker {
 	names := make([]string, 0, len(m.themeStock))
 	for n := range m.themeStock {
@@ -667,13 +509,8 @@ func (m model) rebuildThemeRestore() navPicker {
 	return newNavPicker(h, items).SetSize(m.contentSize())
 }
 
-// themeRemoveDoneMsg reports the outcome of a removal batch, so the screen can
-// say how many went rather than just "finished".
 type themeRemoveDoneMsg struct{ n int }
 
-// toggleThemeTick flips one theme's selection, refusing the theme that is
-// currently applied: removing it would leave the desktop pointing at a theme
-// that is no longer there.
 func (m *model) toggleThemeTick(name string) {
 	if m.themeChecked == nil {
 		m.themeChecked = map[string]bool{}

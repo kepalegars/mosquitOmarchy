@@ -1,19 +1,10 @@
 #!/bin/bash
 set -Euo pipefail
 
-# Crash reporting (mosquitOmarchy): a failure stores a dated log and offers a
-# clickable AI diagnosis. Install scripts are deliberately exempt.
 _mq_crash_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/lib/crash.bash"
 [[ -f $_mq_crash_lib ]] && { source "$_mq_crash_lib"; mq_crash_guard "omarchy-vm-tui"; }
 
-# =============================================================================
-# Omarchy VM Manager TUI (QEMU/KVM)
-# =============================================================================
 
-# Flat layout: VMs live directly in $MOSQUITO_VM_ROOT (<name>/), each with its
-# own `shared folder` inside. An explicit OMARCHY_VM_ROOT still wins outright. (The old
-# nested omarchy/vms/<name> tree is moved up by setup-omarchy-vm.sh, which
-# owns the migration; the TUI only ever reads the flat result.)
 VMS_DIR="${OMARCHY_VM_ROOT:-${MOSQUITO_VM_ROOT:-$HOME/VMs}}"
 SETUP_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/setup-omarchy-vm.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/backup-vm-shared.bash"
@@ -97,8 +88,6 @@ create_vm() {
     clear
     echo "Creating VM '$name (Omarchy VM)' (downloads the latest ISO on first run)…"
     echo
-    # Run as a CHILD (not exec): the manager must come back here to show
-    # success and return to the menu, instead of the terminal closing.
     if "$SETUP_SCRIPT" --vm "$name" --create-vm; then
         echo
         gum style --foreground "$SUCCESS_COLOR" --align center --width 60 \
@@ -228,10 +217,6 @@ edit_ram() {
 edit_cpu() {
     local name; name=$(select_vm "Edit CPU for which VM?") || return
     local cfg="$VMS_DIR/$name/.vm-config"
-    # PHYSICAL cores, not nproc. nproc counts hyperthreads, and a guest vCPU
-    # pinned to a sibling hyperthread shares execution units with the host's
-    # other vCPU on that same core — so offering 1..16 here invited a value that
-    # looks like a whole machine and is not. The cap shown is also physical.
     local max; max=$(awk '/^physical id/{p=$4} /^core id/{print p":"$4}' /proc/cpuinfo 2>/dev/null | sort -u | grep -c .)
     if [[ -z $max || $max == 0 ]]; then
         max=$(lscpu 2>/dev/null | awk -F: '/^Core\(s\) per socket/{gsub(/ /,"",$2); c=$2} /^Socket\(s\)/{gsub(/ /,"",$2); s=$2} END{print c*s}')

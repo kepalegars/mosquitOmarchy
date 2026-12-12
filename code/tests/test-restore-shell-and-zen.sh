@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The restore must not leave a dead shell: the archived shell.json names the
-# plugins of the source machine, and the Zen Mods live in the profile the
-# source machine used, not in the one this machine opened.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -12,7 +9,6 @@ mkdir -p "$HOME"
 
 source "$ROOT/mosquitomarchy-setup.sh"
 
-# --- shell.json: the plugins this machine does not have are dropped ---------
 cat > "$TMP/source-shell.json" <<'EOF'
 {
   "version": 1,
@@ -32,7 +28,6 @@ mkdir -p "$TMP/src/.config/omarchy"
 cp "$TMP/source-shell.json" "$TMP/src/.config/omarchy/shell.json"
 tar czf "$TMP/config.tar.gz" -C "$TMP/src" .config/omarchy/shell.json
 
-# A machine with only Omarchy's own plugins.
 mkdir -p "$TMP/fake-omarchy/shell/plugins/panels/clock"
 cat > "$TMP/fake-omarchy/shell/plugins/panels/clock/manifest.json" <<'EOF'
 {"schemaVersion": 1, "id": "omarchy.clock", "name": "Clock", "version": "1", "kinds": ["panel"], "entryPoints": {}}
@@ -46,7 +41,6 @@ cat > "$TMP/fake-omarchy/shell/plugins/agents/manifest.json" <<'EOF'
 {"schemaVersion": 1, "id": "omarchy.agents", "name": "Agents", "version": "1", "kinds": ["panel"], "entryPoints": {}}
 EOF
 
-# Point the plugin scan at the fake Omarchy tree.
 shell_json_known_plugins(){
   local -a ids=()
   local f id
@@ -69,8 +63,6 @@ jq -e '.bar | has("id") | not' "$shell_json" >/dev/null
 jq -e '.disabledPlugins == ["omarchy.clock"]' "$shell_json" >/dev/null
 jq -e '.cloneSourceRestores == ["omarchy.menu"]' "$shell_json" >/dev/null
 
-# Safe mode keeps the target's unrelated settings and replaces only the bar
-# slice, so restoring onto a live machine does not reset its idle/dock settings.
 cat > "$shell_json" <<'EOF'
 {
   "version": 1,
@@ -91,7 +83,6 @@ jq -e '.cloneSourceRestores == ["omarchy.menu"]' "$shell_json" >/dev/null
 jq -e '.idle.lock == 999' "$shell_json" >/dev/null
 jq -e '.dock.pinned == ["foot"]' "$shell_json" >/dev/null
 
-# --- Zen: the Mods land in the profile this machine uses --------------------
 mkdir -p "$TMP/zen-src/.config/zen/source-profile/chrome/zen-themes/my-mod" \
   "$TMP/zen-src/.config/zen/source-profile/extensions"
 printf 'mod css\n' > "$TMP/zen-src/.config/zen/source-profile/chrome/zen-themes/my-mod/chrome.css"

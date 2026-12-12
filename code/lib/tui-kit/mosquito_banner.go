@@ -6,12 +6,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// mosquitoBoxArt is the shared "mosquito" wordmark rendered in the ANSI
-// Shadow figlet font (patorjk.com's TAAG, f=ANSI Shadow) — the title font of
-// every mosquito manager (move/audio/live/jamjamjam). It is a reference value
-// other scripts and the banner depend on: do NOT change it. To regenerate:
-//
-//	python3 -c "import pyfiglet; print(pyfiglet.figlet_format('mosquito', font='ansi_shadow'))"
 var mosquitoBoxArt = strings.Join([]string{
 	"███╗   ███╗ ██████╗ ███████╗ ██████╗ ██╗   ██╗██╗████████╗ ██████╗ ",
 	"████╗ ████║██╔═══██╗██╔════╝██╔═══██╗██║   ██║██║╚══██╔══╝██╔═══██╗",
@@ -21,11 +15,6 @@ var mosquitoBoxArt = strings.Join([]string{
 	"╚═╝     ╚═╝ ╚═════╝ ╚══════╝ ╚══▀▀═╝  ╚═════╝ ╚═╝   ╚═╝    ╚═════╝ ",
 }, "\n")
 
-// mosquitOmarchyBoxArt is the full "mosquitomarchy" wordmark (the whole word
-// on ONE line) used ONLY by the mosquitOmarchy setup TUI's banner. Generated
-// with width=300 so figlet does not wrap it at its default 80 columns:
-//
-//	python3 -c "import pyfiglet; print(pyfiglet.figlet_format('mosquitomarchy', font='ansi_shadow', width=300))"
 var mosquitOmarchyBoxArt = strings.Join([]string{
 	`███╗   ███╗ ██████╗ ███████╗ ██████╗ ██╗   ██╗██╗████████╗ ██████╗ ███╗   ███╗ █████╗ ██████╗  ██████╗██╗  ██╗██╗   ██╗`,
 	`████╗ ████║██╔═══██╗██╔════╝██╔═══██╗██║   ██║██║╚══██╔══╝██╔═══██╗████╗ ████║██╔══██╗██╔══██╗██╔════╝██║  ██║╚██╗ ██╔╝`,
@@ -35,14 +24,6 @@ var mosquitOmarchyBoxArt = strings.Join([]string{
 	`╚═╝     ╚═╝ ╚═════╝ ╚══════╝ ╚══▀▀═╝  ╚═════╝ ╚═╝   ╚═╝    ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝   ╚═╝   `,
 }, "\n")
 
-// subtitleArt maps the three module subtitles (e.g. "vst manager") to
-// their Small-font figlet render — the SAME shadow-family as the boxed
-// "mosquito" label above (so the whole title reads as one cohesive block)
-// in the patorjk "Small" font (TAAG: f=Small, the compact outlined style
-// the user picked). Subtitles that wouldn't fit the available panel width
-// fall back to subtitleArtTiny (a one-line smaller variant), then to a
-// plain accent one-liner so the subtitle is always legible and never
-// clipped.
 var subtitleArt = map[string]string{
 	"audio plugin manager": strings.Join([]string{
 		"              _ _            _           _                                          ",

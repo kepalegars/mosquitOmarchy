@@ -1,21 +1,8 @@
 #!/usr/bin/env bash
-# setup-bitwig.sh — Installs Bitwig Studio 6.1 via AUR on Omarchy.
-#
-# Clones the AUR PKGBUILD bitwig-studio, pins it to version 6.1,
-# uses the local .deb provided in the scripts folder as source,
-# builds and installs the package, then ASKS whether to apply the custom
-# bitwig.jar (PATCH/patch-bitwig.sh, license) to /opt/bitwig-studio/bin.
-#
-# Usage:
-#   ./setup-bitwig.sh            # interactive
-#   ./setup-bitwig.sh -y         # everything with the default choices
-#   ./setup-bitwig.sh --dry-run  # simulation (no modification)
-#
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 set -euo pipefail
 
-# ─── Constants ───────────────────────────────────────────────────────────────
 BW_VERSION="6.1"
 BW_DEB_SLUG="6.1"
 BW_APP_ID="com.bitwig.BitwigStudio"
@@ -24,7 +11,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# ─── CLI parsing ──────────────────────────────────────────────────────────────
 YES=0 DRY=0
 for a in "$@"; do case "$a" in
   -y|--yes)        YES=1 ;;
@@ -33,7 +19,6 @@ for a in "$@"; do case "$a" in
   *)               echo "Unknown option: $a (supported: -y --dry-run)" >&2; exit 1 ;;
 esac; done
 
-# ─── Helpers ──────────────────────────────────────────────────────────────────
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
 msg(){ printf "${B}==>${N} %s\n" "$*"; }
 ok(){ printf " ${G}✓${N} %s\n" "$*"; }
@@ -52,7 +37,6 @@ ask(){
 }
 pkg_has(){ pacman -Q "$1" &>/dev/null; }
 
-# ─── Detection of the existing installation ──────────────────────────────────
 detect_installed(){
   INSTALLED_AUR=()
   INSTALLED_FLATPAK=0
@@ -70,7 +54,6 @@ detect_installed(){
   ((${#INSTALLED_AUR[@]} > 0)) || ((INSTALLED_FLATPAK)) || ((INSTALLED_DEB))
 }
 
-# ─── Cleanup of the old installations ────────────────────────────────────────
 ORPHAN_FILES=(
   /usr/share/metainfo/com.bitwig.BitwigStudio.appdata.xml
   /usr/share/mime/packages/com.bitwig.BitwigStudio.xml
@@ -86,9 +69,7 @@ detect_orphans(){
   ORPHANS=()
   local f
   for pat in "${ORPHAN_FILES[@]}"; do
-    # expand the glob (the icons have wildcards)
     for f in $pat; do
-      # -e: exists ; -L: link (even broken)
       [[ -e "$f" || -L "$f" ]] && ORPHANS+=("$f")
     done
   done
@@ -96,9 +77,7 @@ detect_orphans(){
 }
 
 cleanup_old(){
-  # Check whether a real installation is present
   detect_installed || true
-  # Check whether orphan files remain (even without an installed package)
   detect_orphans || true
 
   if (( ${#INSTALLED_AUR[@]} == 0 )) && (( ! INSTALLED_FLATPAK )) \
@@ -129,7 +108,6 @@ cleanup_old(){
     run mq_sudo dpkg -r bitwig-studio
   fi
 
-  # Clean up the orphan files (leftovers from previous installations)
   if ((${#ORPHANS[@]})); then
     msg "Removing orphan files..."
     local f
@@ -139,12 +117,9 @@ cleanup_old(){
   fi
 }
 
-# ─── Installation via AUR ─────────────────────────────────────────────────────
 install_aur(){
   command -v makepkg >/dev/null || { err "makepkg not found (base-devel required)."; return 1; }
 
-  # Only accept a 6.1 .deb: the broad bitwig*.deb fallback would silently
-  # install the old 6.0 Beta 6 installer under the 6.1 package version.
   local deb_file=""
   local f
   while IFS= read -r -d '' f; do
@@ -158,22 +133,18 @@ install_aur(){
 
   ok "Using the .deb: $(basename "$deb_file") ($(du -h "$deb_file" | cut -f1))"
 
-  # Build (in a stable folder, not the cleaned temp)
   local build_dir="$SCRIPT_DIR/.bitwig-build"
   rm -rf "$build_dir"
   git clone -q https://aur.archlinux.org/bitwig-studio.git "$build_dir" \
     || { err "AUR clone failed"; return 1; }
 
-  # Pin to the requested version
   sed -i "s/^pkgver=.*/pkgver='$BW_VERSION'/" "$build_dir/PKGBUILD"
   sed -i "s/^_pkgver=.*/_pkgver='$BW_DEB_SLUG'/" "$build_dir/PKGBUILD"
   sed -i 's#^source=.*#source=("bitwig-studio-${_pkgver}.deb")#' "$build_dir/PKGBUILD"
 
-  # Copy the .deb into the build folder
   local dest_deb="$build_dir/bitwig-studio-${BW_DEB_SLUG}.deb"
   cp -f "$deb_file" "$dest_deb"
 
-  # Recompute the sha256sums
   if command -v updpkgsums &>/dev/null; then
     msg "Recomputing the sha256sums..."
     ( cd "$build_dir" && updpkgsums )
@@ -181,7 +152,6 @@ install_aur(){
     warn "updpkgsums missing — checksum left as is."
   fi
 
-  # Build and install
   msg "Building and installing (let it run)..."
   local pkg_file
   ( cd "$build_dir" && makepkg --noconfirm --skipchecksums --skippgpcheck 2>&1 ) \
@@ -194,23 +164,15 @@ install_aur(){
   fi
   ok "Package built: $(basename "$pkg_file")"
 
-  # Install the built package via sudo pacman -U (more reliable than yay/paru
-  # for a local package; asks for the sudo password)
   msg "Installing via pacman -U..."
   mq_sudo pacman -U "$pkg_file" --noconfirm 2>&1 || { err "Installation failed (sudo password required ?)"; return 1; }
 
-  # Clean up the build folder once installed
   rm -rf "$build_dir"
 
   pkg_has bitwig-studio || { err "bitwig-studio absent from pacman after the build."; return 1; }
   ok "Bitwig $(pacman -Q bitwig-studio | awk '{print $2}') installed via AUR"
 }
 
-# ─── Custom bitwig.jar (PATCH/patch-bitwig.sh) ───────────────────────
-# The custom jar ships in PATCH/. The standalone patch-bitwig.sh merges its
-# license classes into /opt/bitwig-studio/bin/bitwig.jar (the Windows jar is
-# not copied whole: it has no X11 backend), keeping the original as .stock.
-# Asked at the END of the installation.
 apply_custom_jar(){
   local patch_script="$SCRIPT_DIR/PATCH/patch-bitwig.sh"
   if [[ ! -x "$patch_script" ]]; then
@@ -221,14 +183,10 @@ apply_custom_jar(){
     msg "[dry-run] would run: sudo bash \"$patch_script\""
     return 0
   fi
-  # Driven by the mosquitOmarchy TUI: never auto-apply and never ask. The `p`
-  # shortcut on the Setup tree applies (or removes) the patch on demand.
   if [[ -n ${MOSQUITOMARCHY_TUI:-} ]]; then
     ok "Custom jar available — press p in the TUI to apply it."
     return 0
   fi
-  # Already applied? Propose to revert to the stock jar instead of silently
-  # re-applying it.
   if bash "$patch_script" --check 2>/dev/null | grep -q 'license classes patched'; then
     ok "The custom bitwig.jar is already applied."
     if ((YES == 0)) && ask "Remove the custom jar (restore the stock bitwig.jar) ?" n; then
@@ -245,10 +203,6 @@ apply_custom_jar(){
   fi
 }
 
-# ─── Manual installer check (at opening) ─────────────────────────────────────
-# Bitwig Studio is not public: download the .deb from your Bitwig account and
-# drop it here (any version: the script finds bitwig*.deb). Warn up front and
-# name the expected file when it is missing.
 check_manual_installer(){
   local found="" f
   while IFS= read -r -d '' f; do found="$f"; break; done \
@@ -267,14 +221,11 @@ check_manual_installer(){
   return 1
 }
 
-# ─── Main ─────────────────────────────────────────────────────────────────────
 main(){
   hr
   msg "Installing Bitwig Studio $BW_VERSION (AUR)"
   hr
 
-  # Up-front: name the manually-downloaded .deb if it is missing. In
-  # non-interactive runs (the TUI passes -y) abort before touching anything.
   if ! check_manual_installer; then
     if (( YES )) || [[ ! -t 0 ]]; then
       err "Aborting: place the Bitwig .deb in $SCRIPT_DIR/ (see above) and relaunch."

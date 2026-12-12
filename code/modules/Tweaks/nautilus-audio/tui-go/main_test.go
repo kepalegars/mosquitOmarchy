@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// The overwrite question must only appear when a real output exists: the path
-// the picker predicts has to be the one pacpl writes (same directory, final
-// extension replaced by the lowercase format).
 func TestOutputPathMatchesPacplNaming(t *testing.T) {
 	cases := []struct{ file, format, want string }{
 		{"/music/song.mp4", "mp3", "/music/song.mp3"},

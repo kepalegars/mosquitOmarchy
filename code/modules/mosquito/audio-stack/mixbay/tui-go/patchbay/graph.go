@@ -1,6 +1,3 @@
-// Package patchbay reads the PipeWire graph and applies explicit link
-// presets. It is control-plane only: no audio ever passes through it, and it
-// never polls in the background.
 package patchbay
 
 import (
@@ -12,36 +9,29 @@ import (
 	"strings"
 )
 
-// Node is one PipeWire node relevant to a patchbay preset.
 type Node struct {
-	ID          int
-	Name        string
-	Description string
-	Class       string
-	Channels    int
-	// Position is the node's channel map ("FL", "FR", "FC", …). Split loops
-	// expose it without audio.channels, so the picker can still list channels.
-	Position []string
-	Hardware bool
-	// The selector fields let an aggregate re-find a card after a node rename.
-	ClockName string
-	Profile   string
-	Card      string
-	Device    string
-	CardName  string
-	// Nick mirrors the audio panel's nickname source; Description its fallback.
+	ID                 int
+	Name               string
+	Description        string
+	Class              string
+	Channels           int
+	Position           []string
+	Hardware           bool
+	ClockName          string
+	Profile            string
+	Card               string
+	Device             string
+	CardName           string
 	Nick               string
 	ProfileDescription string
 }
 
-// Port is one node port. Direction is PipeWire's "in" or "out".
 type Port struct {
 	Node      string
 	Name      string
 	Direction string
 }
 
-// Link connects an output port to an input port, by stable node/port names.
 type Link struct {
 	OutNode string `json:"out_node"`
 	OutPort string `json:"out_port"`
@@ -53,14 +43,12 @@ func (l Link) key() string {
 	return l.OutNode + "\x00" + l.OutPort + "\x00" + l.InNode + "\x00" + l.InPort
 }
 
-// Graph is the subset of pw-dump the patchbay needs.
 type Graph struct {
 	Nodes []Node
 	Ports []Port
 	Links []Link
 }
 
-// Hardware returns the hardware audio nodes, in stable fingerprint order.
 func (g Graph) Hardware() []Node {
 	var out []Node
 	for _, n := range g.Nodes {
@@ -72,14 +60,9 @@ func (g Graph) Hardware() []Node {
 	return out
 }
 
-// Fingerprint identifies the connected hardware set. Presets only apply when
-// the current interfaces match exactly; no fuzzy "close enough" matching.
 func (g Graph) fingerprintFor(links []Link) []string {
 	used := map[string]bool{}
 	for _, l := range links {
-		// Links owned by an aggregate are not patchbay wiring: including them
-		// would make an unrelated preset stop applying when an aggregate is
-		// activated, and --replace would try to remove them.
 		if isAggregateEndpoint(l.OutNode) || isAggregateEndpoint(l.InNode) {
 			continue
 		}
@@ -117,21 +100,16 @@ func (g Graph) hardwareNode(name string) bool {
 	return false
 }
 
-// runCommand is a variable so tests can exercise the graph without touching
-// the live PipeWire daemon.
 var runCommand = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).Output()
 }
 
-// Available reports whether the PipeWire CLI tools are installed.
 func Available() bool {
 	_, dump := exec.LookPath("pw-dump")
 	_, link := exec.LookPath("pw-link")
 	return dump == nil && link == nil
 }
 
-// Snapshot reads the live graph with one pw-dump call. Callers decide when:
-// there is no watcher and no polling in this package.
 func Snapshot() (Graph, error) {
 	data, err := runCommand("pw-dump")
 	if err != nil {
@@ -183,8 +161,6 @@ func rawInt(m map[string]any, key string) int {
 	return 0
 }
 
-// rawStrings reads an array property such as audio.position. PipeWire's dump
-// can hand it to us as a JSON array or as a JSON-encoded string of that array.
 func rawStrings(m map[string]any, key string) []string {
 	v, ok := m[key]
 	if !ok {
@@ -214,8 +190,6 @@ func rawStrings(m map[string]any, key string) []string {
 	return nil
 }
 
-// Parse decodes pw-dump's JSON. Exported for tests and for callers that already
-// have a snapshot.
 func Parse(data []byte) (Graph, error) {
 	var objs []rawObject
 	if err := json.Unmarshal(data, &objs); err != nil {
@@ -308,7 +282,6 @@ func (g Graph) hardwareLinks() []Link {
 	return sortedLinks(out)
 }
 
-// HasLink reports whether one exact link exists in the graph.
 func (g Graph) HasLink(l Link) bool {
 	key := l.key()
 	for _, have := range g.Links {
@@ -319,8 +292,6 @@ func (g Graph) HasLink(l Link) bool {
 	return false
 }
 
-// AddLink adds one PipeWire link. It is used by aggregate repair, which only
-// ever restores links that were present when the aggregate was activated.
 func AddLink(l Link) error {
 	_, err := runCommand("pw-link", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort))
 	return err
@@ -335,5 +306,4 @@ func (g Graph) hasPort(node, port, dir string) bool {
 	return false
 }
 
-// endpoint is the pw-link spelling of one port.
 func endpoint(node, port string) string { return strings.TrimSpace(node + ":" + port) }

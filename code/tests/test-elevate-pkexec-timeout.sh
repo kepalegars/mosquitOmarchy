@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# pkexec must always be bounded, and a pending prompt must be cancelled on
-# failure or when the action ends — otherwise polkit keeps a dead request.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,19 +22,16 @@ chmod +x "$TMP/bin/timeout" "$TMP/bin/pkexec"
 export PATH="$TMP/bin:$PATH"
 source "$ROOT/code/lib/elevate.bash"
 
-# 1. Every pkexec goes through timeout with the configured deadline.
 MQ_PKEC_TIMEOUT=7 mq_pkexec true
 line="$(cat "$MQ_TEST_LOG")"
 [[ $line == *'-k 5s 7 pkexec true'* ]] || { echo "fail: no timeout on pkexec ($line)" >&2; exit 1; }
 
-# 2. A failed prime cancels the still-pending helper instead of orphaning it.
 sleep 30 & pid=$!
 _MQ_PENDING_PKEC_PID=$pid
 _mq_cancel_pending_pkexec
 sleep 0.2
 ! kill -0 "$pid" 2>/dev/null || { echo 'fail: pending pkexec survived cancel' >&2; exit 1; }
 
-# 3. Ending the action cancels it too ("even when closed").
 (
   trap - EXIT   # do not inherit the test's own tmp cleanup
   sleep 30 & echo $! > "$TMP/pid"
@@ -47,7 +42,6 @@ sleep 0.2
 pid="$(cat "$TMP/pid")"
 ! kill -0 "$pid" 2>/dev/null || { echo 'fail: pending pkexec survived action exit' >&2; exit 1; }
 
-# 4. A dead polkit socket must be reported, not turned into a bogus "Wrong".
 cat > "$TMP/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
 case "$*" in

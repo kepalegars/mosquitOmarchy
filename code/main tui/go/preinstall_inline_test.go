@@ -8,8 +8,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// mixedSetup builds a Setup model with one module and one missing stock app
-// ticked.
 func mixedSetup(t *testing.T) model {
 	t.Helper()
 	m := flatSetup()
@@ -23,9 +21,6 @@ func mixedSetup(t *testing.T) model {
 	return m
 }
 
-// TestMixedSelectionGetsOneConfirm: modules + stock apps share a single
-// question whose recap lists both halves, instead of a preinstall-only prompt
-// followed by a second install prompt.
 func TestMixedSelectionGetsOneConfirm(t *testing.T) {
 	m := mixedSetup(t)
 	m, _ = m.confirmInstallSelection()
@@ -46,9 +41,6 @@ func TestMixedSelectionGetsOneConfirm(t *testing.T) {
 	}
 }
 
-// TestMixedUninstallGetsOneConfirm: a mixed Uninstall selection asks once,
-// listing modules and stock apps together, and runs the module half as soon as
-// the removal is done.
 func TestMixedUninstallGetsOneConfirm(t *testing.T) {
 	m := mixedSetup(t)
 	m.treeMode = "uninstall"
@@ -74,8 +66,6 @@ func TestMixedUninstallGetsOneConfirm(t *testing.T) {
 	}
 }
 
-// half AND the stashed module plan, so a later removal result cannot replay a
-// selection the user declined.
 func TestDecliningMixedSelectionKeepsEverything(t *testing.T) {
 	m := mixedSetup(t)
 	m, _ = m.confirmInstallSelection()
@@ -88,8 +78,6 @@ func TestDecliningMixedSelectionKeepsEverything(t *testing.T) {
 	}
 }
 
-// TestLargeSelectionRecapScrolls: a recap taller than the window scrolls with
-// the kit's list instead of pushing the modal off the screen.
 func TestLargeSelectionRecapScrolls(t *testing.T) {
 	m := flatSetup()
 	m.w, m.h = 100, 30
@@ -104,9 +92,6 @@ func TestLargeSelectionRecapScrolls(t *testing.T) {
 	}
 }
 
-// TestSetupPreinstallSelectionAsksInstall: Enter with ticked preinstall rows
-// in Setup asks to install the missing stock apps (nothing happens silently,
-// and nothing reaches the module install plan).
 func TestSetupPreinstallSelectionAsksInstall(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -132,9 +117,6 @@ func TestSetupPreinstallSelectionAsksInstall(t *testing.T) {
 	}
 }
 
-// TestResumeInstallPlanStartsWithoutSecondPrompt: the module plan was already
-// covered by the mixed selection's single confirmation, so it starts straight
-// away instead of asking again.
 func TestResumeInstallPlanStartsWithoutSecondPrompt(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

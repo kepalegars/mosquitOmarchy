@@ -1,47 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Wine: remove the installer shortcuts Wine republishes into
-# the Omarchy launcher.
-# =============================================================================
-# THE PROBLEM
-#   A Windows installer writes its shortcuts into the prefix's Start Menu
-#   (ProgramData/Microsoft/Windows/Start Menu/Programs), and Wine then copies
-#   every one of them into
-#   ~/.local/share/applications/wine/Programs/<vendor>/<app>/*.desktop, which is
-#   a launcher in its own right. For an app mosquitOmarchy installs AND
-#   uninstalls, that produces exactly the wrong entries:
-#
-#     * "Uninstall" — launches unins000.exe from the app menu, while the whole
-#       point of the module is that uninstalling happens from mosquitOmarchy;
-#     * "Manual" — a PDF in a wine window;
-#     * a duplicate of the app entry the module already published;
-#     * and the empty "Wine / Programs / <vendor>" publisher folders they leave
-#       behind once the entries inside are gone.
-#
-#   Observed on this machine: "Uninstall" (smartEQ4), "Uninstall" (FabFilter),
-#   "Un-install CrispyTuner", plus a dangling "Arobas Music" folder.
-#
-# WHAT THIS DOES
-#   Deletes those launcher entries and the publishers they leave empty, then
-#   refreshes the desktop database. Scoped to the wine prefixes mosquitOmarchy
-#   owns, so a Windows app the user runs on their own keeps its entry.
-#
-#   It is already applied automatically at the end of the relevant setups
-#   (audio plugin manager, audio stack, Guitar Pro). This script is the manual
-#   "clean it now" action, and the --status report.
-#
-# WHAT THIS DOES NOT TOUCH
-#   The file-association entries (wine-extension-* / wine-protocol-*,
-#   NoDisplay=true): those are what makes "open a .gp5 with Guitar Pro" work.
-#
-# Usage:
-#   ./tweak-wine-menu.sh                  # clean the mosquitOmarchy prefixes
-#   ./tweak-wine-menu.sh --status         # read-only report, changes nothing
-#   ./tweak-wine-menu.sh --prefix DIR     # also clean one specific prefix
-#   ./tweak-wine-menu.sh --all-prefixes   # clean EVERY wine prefix found
-#   ./tweak-wine-menu.sh -y               # non-interactive (nothing is prompted)
-#   ./tweak-wine-menu.sh -h
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -uo pipefail
 
@@ -72,10 +29,6 @@ while (( $# )); do case "$1" in
   *) err "Unknown option: $1 (supported: -y --status --prefix DIR --all-prefixes)"; exit 1 ;;
 esac; shift || true; done
 
-# The prefixes mosquitOmarchy owns. ~/.wine is deliberately absent: it is the
-# generic prefix where a user runs their own Windows apps, and those must keep
-# their launcher entries. The plugin manager still cleans it per-install, when
-# it is the one that just ran an installer there.
 owned_prefixes() {
   local p
   for p in "$HOME"/.wine-vst*; do
@@ -91,7 +44,6 @@ all_prefixes() {
   done
 }
 
-# ── Status ───────────────────────────────────────────────────────────────────
 if $STATUS_ONLY; then
   msg "Wine-published launcher entries"
   left="$(mosquitomarchy_wine_menu_report)"
@@ -105,7 +57,6 @@ if $STATUS_ONLY; then
   exit 0
 fi
 
-# ── Clean ────────────────────────────────────────────────────────────────────
 declare -a targets=()
 if $ALL_PREFIXES; then
   while IFS= read -r p; do targets+=("$p"); done < <(all_prefixes)
@@ -124,8 +75,6 @@ for p in "${targets[@]}"; do
   done < <(mosquitomarchy_wine_menu_sweep "$p")
 done
 
-# Sweep with no argument too: prunes the publishers left orphaned by an earlier
-# version of this script or by a manual rm.
 mosquitomarchy_wine_menu_sweep >/dev/null
 
 if (( removed == 0 )); then

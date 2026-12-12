@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# External GUI placement: the mixer must land on the focused monitor's own
-# workspace block (31-40 here), not on the lowest empty global id (1), which
-# belongs to the laptop. Same setup as the login test: a fake hyprctl.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

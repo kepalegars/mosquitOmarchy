@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Every setup ends on the same prompt, success or failure, and its "See log"
-// button must open the transcript instead of running the confirm action.
 func TestSetupResultOffersTheLogEitherWay(t *testing.T) {
 	for _, runErr := range []error{nil, errors.New("exit status 1")} {
 		m := model{nav: []screen{scrDevices}}
@@ -41,8 +39,6 @@ func TestReadSetupLogStripsANSI(t *testing.T) {
 	}
 }
 
-// The Qt UI is a preview upstream ships only sometimes: a successful oscmix
-// setup must say so instead of leaving the Qt action to fail later.
 func TestSetupResultMentionsTheMissingQtUI(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := model{nav: []screen{scrDevices}}

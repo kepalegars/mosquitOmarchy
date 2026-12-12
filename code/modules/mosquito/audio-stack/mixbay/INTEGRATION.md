@@ -1,25 +1,25 @@
-# Intégration mosquitOmarchy — mosquitomixbay
+# mosquitOmarchy integration — mosquitomixbay
 
-Patron suivi : même montage que `audio-plugin-manager` (dispatcher stable +
-binaire Go sur tui-kit + bloc Hyprland marqué). Le module est **enregistré**
-(`mixbay` : Setup › mosquito + entrée menu + slot patchbay de live mode,
-défaut `PATCHBAY_APP=mixbay`). Sans hardware EVO le bay tourne en DEMO
-persistant — le contrôle réel reste à valider sur EVO 8 quand le hardware
-est là, mais l'intégration n'en dépend plus.
+Pattern followed: same setup as `audio-plugin-manager` (stable dispatcher +
+Go binary on tui-kit + tagged Hyprland block). The module is **registered**
+(`mixbay`: Setup › mosquito + menu entry + live mode patchbay slot,
+default `PATCHBAY_APP=mixbay`). Without EVO hardware the bay runs in persistent
+DEMO — real control still has to be validated on EVO 8 when the hardware is
+there, but the integration no longer depends on it.
 
-## 1. `mosquitomarchy-setup.sh` — MODULES + états
+## 1. `mosquitomarchy-setup.sh` — MODULES + states
 
 ```bash
 # MODULES+=( … )
 "mixbay:mosquitomixbay — USB audio bay (EVO 8/4 full control, SSL 12 via douze, RME CC-mode cards via oscmix GTK/Qt, UGM192 ALSA level 1, beta interfaces + demo)"
 
-# module_state(): ajouter au case
+# module_state(): add to the case
 mixbay) st_mixbay ;;
 
-# st_mixbay — binaire + règle Hyprland. Le kmod et la fondation audio sont
-# par interface : une installation propre (aucune carte configurée) est "ok".
-# C'est le contrat de setup-mosquitomixbay.sh --status, dupliqué ici parce que
-# l'orchestrateur ne connaît pas le chemin du checkout.
+# st_mixbay — binary + Hyprland rule. The kmod and the audio foundation are
+# per interface: a clean install (no card configured) is "ok".
+# This is the contract of setup-mosquitomixbay.sh --status, duplicated here because
+# the orchestrator does not know the checkout path.
 st_mixbay(){
   [[ -x "$BIN_DIR/mosquito-mixbay-tui" && -x "$BIN_DIR/mosquito-mixbay" ]] || { echo missing; return; }
   grep -qF "mosquito-mixbay-tui-setup" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null \
@@ -32,59 +32,59 @@ st_mixbay(){
   echo ok
 }
 
-# run_* : déléguer à code/modules/mosquito/audio-stack/mixbay/setup-mosquitomixbay.sh -y
+# run_*: delegate to code/modules/mosquito/audio-stack/mixbay/setup-mosquitomixbay.sh -y
 # module_of_path(): code/modules/mosquito/audio-stack/mixbay/*) echo mixbay ;;
 ```
 
-Catégorie suggérée : audio (à côté de `audio` et `ableton-move-manager`).
+Suggested category: audio (next to `audio` and `ableton-move-manager`).
 
-## 2. mosquito live mode — garde + snapshot scène
+## 2. mosquito live mode — guard + scene snapshot
 
-Live-mode ne pilote pas le mixeur (le TUI scratchpad reste l'outil scène),
-il **protège** la prise :
+Live-mode does not drive the mixer (the TUI scratchpad remains the stage tool),
+it **protects** the take:
 
 ```bash
-# dans le hook pre-show (exemple) : échec doux si l'EVO décroche
+# in the pre-show hook (example): soft failure if the EVO drops out
 if ! "$HOME/.local/bin/mosquito-mixbay-actions" status-json --device evo8 \
     | jq -e '.online' >/dev/null; then
   echo "live-mode: EVO 8 offline — check USB (writes are blocked)" >&2
 fi
 
-# snapshot scène (recallable) :
+# scene snapshot (recallable):
 mosquitomixbay_device=evo8 "$HOME/.local/bin/mosquito-mixbay-actions" save
-# … après le show, retour au snapshot :
+# … after the show, back to the snapshot:
 mosquitomixbay_device=evo8 "$HOME/.local/bin/mosquito-mixbay-actions" load
 ```
 
-`save`/`load` sont stricts depuis v1.1 : interface absente, ils échouent au
-lieu d'écrire le shadow DEMO. Ajouter `--demo` seulement pour une répète
-volontairement débranchée.
+`save`/`load` are strict since v1.1: if the interface is absent, they fail
+instead of writing the DEMO shadow. Add `--demo` only for a rehearsal that is
+deliberately unplugged.
 
-Depuis v1.3, la garde des volumes natifs est un module séparé
-(`audio-stack/levels-guard` : panneau audio Omarchy cloné + bloc
-`levels-guard` dans `bindings.lua`). Mixbay seul ne pose que son propre
-raccourci. `ui.json` porte `allow_native_volume` (défaut true, c'est-à-dire
-*free* ; *hardware & UI exclusive* est opt-in), mais le réglage n'est
-réellement bloquant que si `mosquito.levels-guard` est installé et activé. Une
-session Live Mode avec `LOCK_OUTPUT_VOLUME` (défaut) reprend la main et force
-l'exclusivité pour la durée de la session. La
-capture des mètres USB tourne sur un EVO 8 live dès qu'un onglet EVO est visible
-(CONTROLS, MIXER ou LEVELS), même si la fenêtre perd le focus.
+Since v1.3, native volume guarding is a separate module
+(`audio-stack/levels-guard`: cloned Omarchy audio panel + `levels-guard` block
+in `bindings.lua`). Mixbay alone only installs its own
+shortcut. `ui.json` carries `allow_native_volume` (default true, that is
+*free*; *hardware & UI exclusive* is opt-in), but the setting is only
+actually blocking if `mosquito.levels-guard` is installed and enabled. A
+Live Mode session with `LOCK_OUTPUT_VOLUME` (default) takes over and forces
+exclusivity for the duration of the session. The
+USB meter capture runs on a live EVO 8 as soon as an EVO tab is visible
+(CONTROLS, MIXER or LEVELS), even if the window loses focus.
 
-Le watchdog `live-mode-watch` peut poller `status-json | jq .online` et
-lever un toast via le plugin `mosquito.livemode` si l'interface décroche
-en plein set (même pattern que la garde thermale existante).
+The `live-mode-watch` watchdog can poll `status-json | jq .online` and
+raise a toast via the `mosquito.livemode` plugin if the interface drops out
+mid-set (same pattern as the existing thermal guard).
 
-## 3. Portée volontairement hors v1
+## 3. Deliberately out of scope for v1
 
-- Matrice TotalMix des RME : portée par `oscmix` (installé et lancé depuis
-  le menu de la carte), pas par le driver ALSA de Mixbay.
-- Profils PipeWire EVO 8 (6 canaux, `analog-surround-51`) : livrés par
-  `50-mixbay-evo.conf` et le watchdog de split (`--split on`).
-- Patchbay automatique au branchement : volontairement absent. Les presets se
-  sauvent/appliquent à la main (`patchbay-save` / `patchbay-apply`).
-- Agrégats : activation explicite (`aggregate-activate`) uniquement. Le guard
-  `pw-mon` ne fait que rejouer les liens d'un agrégat **déjà actif**, il n'en
-  crée aucun au branchement.
-- `save`/`load` scène nommés (`--scene NAME`) : le format JSON le permet,
-  le CLI ne l'expose pas encore.
+- RME TotalMix matrix: handled by `oscmix` (installed and launched from
+  the card menu), not by Mixbay's ALSA driver.
+- EVO 8 PipeWire profiles (6 channels, `analog-surround-51`): shipped by
+  `50-mixbay-evo.conf` and the split watchdog (`--split on`).
+- Automatic patchbay on plug-in: deliberately absent. Presets are
+  saved/applied by hand (`patchbay-save` / `patchbay-apply`).
+- Aggregates: explicit activation (`aggregate-activate`) only. The `pw-mon`
+  guard only replays the links of an **already active** aggregate; it creates
+  none on plug-in.
+- Named scene `save`/`load` (`--scene NAME`): the JSON format allows it,
+  the CLI does not expose it yet.

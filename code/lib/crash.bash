@@ -1,24 +1,3 @@
-# lib/crash.bash — mosquitOmarchy crash reporting (Omarchy-compatible).
-#
-# When a NON-install mosquitOmarchy script fails, it stores ONE dated log for
-# that run in the repo-local log folder (never committed, never archived) and
-# raises a clickable Omarchy notification. Clicking the toast opens the default
-# coding agent on the mosquitomarchy-crash skill, pointed at that exact log: the
-# agent diagnoses the failure and PROPOSES fixes without applying anything, then
-# waits for the user to confirm.
-#
-# Install scripts (setup-*.sh) are deliberately EXEMPT: they run inside the
-# installer's own presentation and have a human watching the output.
-#
-# Usage:
-#   source "$(dirname "$0")/../lib/crash.bash"
-#   mq_crash_guard "<tool>"          # install an ERR trap that reports on failure
-#   mq_crash "<tool>" <file|->       # report explicitly (log body on stdin if "-")
-#
-# Env:
-#   MOSQUITOMARCHY_LOG_DIR   override the log folder (default below)
-#   MOSQUITOMARCHY_NO_CRASH=1  disable reporting entirely
-#   MOSQUITOMARCHY_CRASH_ACTIVE  internal re-entrancy guard
 
 [[ -n ${MOSQUITOMARCHY_CRASH_LIB_SOURCED:-} ]] && return 0
 MOSQUITOMARCHY_CRASH_LIB_SOURCED=1
@@ -28,16 +7,13 @@ _MQ_REPO_DIR="$(cd "$_MQ_CRASH_LIB_DIR/../.." && pwd)"
 MQ_LOG_DIR="${MOSQUITOMARCHY_LOG_DIR:-$_MQ_REPO_DIR/.local/crash-logs}"
 MQ_AGENT_CRASH="$_MQ_REPO_DIR/code/main tui/mosquitomarchy-agent-crash"
 
-# nf-md-robot_dead, escaped so this file reads without a Nerd Font.
 MQ_CRASH_GLYPH=$'\U000f16a1'
 
-# mq_crash_dir — print (and create) the dedicated log folder.
 mq_crash_dir(){
   mkdir -p "$MQ_LOG_DIR" 2>/dev/null || true
   printf '%s\n' "$MQ_LOG_DIR"
 }
 
-# mq_crash_log <tool> [file|-] — write one dated log, print its path.
 mq_crash_log(){
   local tool="${1:-mosquitomarchy}" src="${2:--}" stamp path
   stamp="$(date +%Y-%m-%d-%H%M%S)"
@@ -55,17 +31,10 @@ mq_crash_log(){
   printf '%s\n' "$path"
 }
 
-# mq_crash_notify <tool> <logfile> — clickable Omarchy toast → the AI.
-# TOGGLEABLE: the notification (and only it — the dated log on the disk stays)
-# can be disabled globally with MOSQUITOMARCHY_CRASH_NOTIFY=0, and the
-# mosquitomarchy module owns that switch: default OFF, reversible from the
-# TUI's Setup screen (state file: MOSQUITOMARCHY/notifications-off).
 mq_crash_notify(){
   local tool="$1" log="$2"
   command -v omarchy-notification-send >/dev/null 2>&1 || return 0
   local flag="$HOME/.local/state/mosquitomarchy/crash-notify"
-  # OFF by default: only an explicit "on" enables the toast. The dated crash
-  # log is always written regardless of this switch.
   if [[ -n ${SUDO_USER:-} ]]; then
     local uhome; uhome="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)"
     [[ -n $uhome ]] && flag="$uhome/.local/state/mosquitomarchy/crash-notify"
@@ -77,7 +46,6 @@ mq_crash_notify(){
     --exec "$MQ_AGENT_CRASH" "$log" "$tool" >/dev/null 2>&1 || true
 }
 
-# mq_crash <tool> [file|-] — log a failure and offer the AI diagnosis.
 mq_crash(){
   [[ -n ${MOSQUITOMARCHY_NO_CRASH:-} || -n ${MOSQUITOMARCHY_CRASH_ACTIVE:-} ]] && return 0
   MOSQUITOMARCHY_CRASH_ACTIVE=1
@@ -88,7 +56,6 @@ mq_crash(){
   printf 'mosquitOmarchy: crash log → %s\n' "$log" >&2
 }
 
-# mq_crash_guard [tool] — report any failing command (set -e or explicit ERR).
 mq_crash_guard(){
   MQ_CRASH_TOOL="${1:-$(basename "${0:-mosquitomarchy}")}"
   trap 'mq_crash_trap "$?" "$BASH_COMMAND" "${BASH_LINENO[0]:-?}"' ERR

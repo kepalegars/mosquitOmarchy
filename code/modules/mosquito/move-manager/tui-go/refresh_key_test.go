@@ -6,8 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Refresh is a reserved home-page key now, not a menu row: the menu stays
-// short, and r still triggers the same status fetch.
 func TestRefreshIsAHomeShortcut(t *testing.T) {
 	for _, it := range mainMenuItems(MoveStatus{}, false) {
 		if it.Value == "refresh" {

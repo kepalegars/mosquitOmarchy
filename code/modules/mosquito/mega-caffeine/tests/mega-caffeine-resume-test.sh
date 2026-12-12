@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for the post-resume liveness logic in mega-caffeine: a session
-# whose inhibitor is gone but whose --monitor loop still runs must stay on;
-# a real reboot (neither process alive) must still be cleaned up.
 set -euo pipefail
 
 module="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,13 +33,11 @@ seed() {
   touch "$tmp/stay-awake"
 }
 
-# 1. Resume + monitor hotplug: inhibitor gone, monitor loop alive.
 seed
 STUB_INHIBIT=1 STUB_MONITOR=0 bash "$script" --active || fail "live session reported off"
 [[ $(cat "$tmp/state/state") == on ]] || fail "live session was written off"
 [[ -e $tmp/state/tint_prev ]] || fail "live session's tint state was cleaned"
 
-# 2. Real reboot: neither process alive — stale state must still be cleared.
 seed
 STUB_INHIBIT=1 STUB_MONITOR=1 bash "$script" --active && fail "dead session reported on"
 [[ $(cat "$tmp/state/state") == off ]] || fail "stale session was not cleared"

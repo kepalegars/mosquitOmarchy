@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# reaper-apply-block — inject the Hyprland block from setup-reaper.sh into the
-# live config, SAFELY.
-#
-# This exists because the naive way is wrong and was wrong here before.
-#
-# setup-reaper.sh builds its block inside a heredoc:
-#
 #     cat >> "$CONF" <<'EOF'
 #     -- >>> reaper-setup >>> ...
 #     -- <<< reaper-setup <<<

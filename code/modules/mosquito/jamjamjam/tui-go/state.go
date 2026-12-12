@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// State mirrors the JSON snapshot the backend writes atomically to
-// ~/.local/state/jamjamjam/state.json. Unknown snapshot fields are ignored.
 type State struct {
 	Recording     bool      `json:"recording"`
 	RecorderError string    `json:"recorderError"`
@@ -107,7 +105,6 @@ type Guitar struct {
 	DegreeOf  map[string]int `json:"degreeOf"`
 }
 
-// statePath is shared with the backend's own default.
 func statePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -116,8 +113,6 @@ func statePath() string {
 	return filepath.Join(home, ".local/state/jamjamjam/state.json")
 }
 
-// commandPath is the file the TUI writes reset commands into; the running
-// backend polls it and reacts (like the QML panel's IPC writer).
 func commandPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -126,9 +121,6 @@ func commandPath() string {
 	return filepath.Join(home, ".local/state/jamjamjam/commands.json")
 }
 
-// loadState reads the latest snapshot. The backend replaces the file
-// atomically, so a partial read can't happen; a missing/stale file simply
-// reports err and the view shows the "waiting for backend" panel.
 func loadState() (State, error) {
 	var s State
 	data, err := os.ReadFile(statePath())
@@ -147,7 +139,6 @@ func loadState() (State, error) {
 	return s, nil
 }
 
-// stateAge reports how stale the snapshot is (Unix seconds), -1 when unreadable.
 func stateAge() float64 {
 	st, err := os.Stat(statePath())
 	if err != nil {
@@ -156,8 +147,6 @@ func stateAge() float64 {
 	return float64(time.Since(st.ModTime()).Seconds())
 }
 
-// writeCommand writes a JSON command to the command file; the running backend
-// keys off mtime so every write is picked up, even with identical content.
 func writeCommand(payload string) error {
 	path := commandPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -166,13 +155,10 @@ func writeCommand(payload string) error {
 	return os.WriteFile(path, []byte(payload), 0o644)
 }
 
-// writeReset writes a reset command to the command file.
 func writeReset() error {
 	return writeCommand(`{"op":"resetAnalysis"}`)
 }
 
-// writeHold tells the backend whether the chord-progression scout is being
-// held (it records the progression only while the button is held).
 func writeHold(active bool) error {
 	if active {
 		return writeCommand(`{"op":"setHold","active":true}`)
@@ -180,7 +166,6 @@ func writeHold(active bool) error {
 	return writeCommand(`{"op":"setHold","active":false}`)
 }
 
-// writeMetronome toggles the click track derived from the held analysis BPM.
 func writeMetronome(enabled bool) error {
 	if enabled {
 		return writeCommand(`{"op":"setMetronome","enabled":true}`)
@@ -188,8 +173,6 @@ func writeMetronome(enabled bool) error {
 	return writeCommand(`{"op":"setMetronome","enabled":false}`)
 }
 
-// writeConfig persists the TUI-owned settings (note naming) through the
-// backend, which also writes ~/.config/jamjamjam/config.json.
 func writeConfig(naming string) error {
 	payload, err := json.Marshal(map[string]string{
 		"op":         "setConfig",
@@ -209,8 +192,6 @@ func tuiPidPath() string {
 	return filepath.Join(home, ".local/state/jamjamjam/tui.pid")
 }
 
-// writeTuiPid marks this TUI as the active session so the backend stops its
-// real-time panel analysis and freezes the TUI-owned results.
 func writeTuiPid() error {
 	path := tuiPidPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -223,7 +204,6 @@ func clearTuiPid() {
 	_ = os.Remove(tuiPidPath())
 }
 
-// configPath is the shared settings file the backend also owns.
 func configPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -232,8 +212,6 @@ func configPath() string {
 	return filepath.Join(home, ".config/jamjamjam/config.json")
 }
 
-// loadLocalConfig reads the shared config so the TUI keeps the user's
-// note naming even when the backend is not running yet.
 func loadLocalConfig() Config {
 	cfg := Config{NoteNaming: "flats"}
 	data, err := os.ReadFile(configPath())
@@ -250,8 +228,6 @@ func loadLocalConfig() Config {
 	return cfg
 }
 
-// saveLocalConfig writes the shared config directly (the backend re-reads it
-// on its next start; the running instance is updated via setConfig too).
 func saveLocalConfig(cfg Config) {
 	path := configPath()
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {

@@ -8,22 +8,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// TestKitUsesNoNerdFontGlyphs locks the decision documented in responsive.go:
-// the kit renders with stock monospace fonts only, so there is nothing to
-// install and nothing that can be missing on the machine it runs on.
-//
-// The rule is stated as ranges rather than a hand-kept list of codepoints,
-// because the previous list was itself a maintenance trap: adding U+2510 to
-// CompactTitle failed a test that claimed U+2510 was exotic.
-//
-// FORBIDDEN, always: the Private Use Areas (U+E000..U+F8FF, U+F0000..U+FFFFD,
-// U+100000..U+10FFFD). That is where Nerd Fonts and fontawesome put their icons,
-// and it is exactly where a terminal without the font renders tofu.
-//
-// ALLOWED: Unicode box drawing (U+2500..U+257F), geometric shapes
-// (U+25A0..U+25FF), the two dingbats the kit uses for ok/error, and the arrows
-// it uses as key affordances. All are in every monospace font shipped by
-// Omarchy and in the terminal fallback chain.
 func TestKitUsesNoNerdFontGlyphs(t *testing.T) {
 	const (
 		boxStart, boxEnd   = 0x2500, 0x257F // ─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ ═ ║ ╔ ╗ ╚ ╝ ╭ ╮ ╰ ╯
@@ -48,7 +32,6 @@ func TestKitUsesNoNerdFontGlyphs(t *testing.T) {
 				allowedDing[r], allowedArrow[r]:
 				continue
 			}
-			// Private Use Area: the exact failure this test exists for.
 			if 0xE000 <= r && r <= 0xF8FF {
 				t.Errorf("%s uses U+%04X, a Private Use Area codepoint: that is a Nerd Font icon, "+
 					"and it renders as tofu without one", name, r)
@@ -60,21 +43,10 @@ func TestKitUsesNoNerdFontGlyphs(t *testing.T) {
 					"to render in a terminal", name, r)
 				continue
 			}
-			// Deliberately NOT a generic "is this a symbol" check. Go classifies
-			// the backtick, '^' and '°' as Sk/So, and the kit's own source is
-			// full of them inside Go string literals and comments — flagging
-			// those produced a wall of false positives and taught nothing. The
-			// two checks above (Private Use Area, supplementary plane) are the
-			// actual, unambiguous signature of a font-icon dependency, and they
-			// cannot be satisfied by ordinary punctuation.
 		}
 	}
 }
 
-// TestTitleLadderNeverWraps is the regression test for shredded box art. The
-// wordmark was rendered unconditionally at 121 columns and lipgloss hard-wrapped
-// it at the window width, so any tile under 121 columns showed fragments of
-// glyphs instead of the word.
 func TestTitleLadderNeverWraps(t *testing.T) {
 	ladder := MosquitOmarchyTitleLadder()
 	for w := 8; w <= 160; w++ {
@@ -86,8 +58,6 @@ func TestTitleLadderNeverWraps(t *testing.T) {
 			if gotWidth := lipgloss.Width(got); gotWidth > w {
 				t.Fatalf("title wider than the window at %dx%d: %d > %d", w, h, gotWidth, w)
 			}
-			// The killer assertion: no line may exceed the window, i.e. nothing
-			// was wrapped to make it fit.
 			for i, line := range strings.Split(got, "\n") {
 				if lw := lipgloss.Width(line); lw > w {
 					t.Fatalf("line %d wraps at %dx%d: width %d > %d", i, w, h, lw, w)
@@ -101,16 +71,12 @@ func TestTitleLadderNeverWraps(t *testing.T) {
 	}
 }
 
-// TestTitleLadderPicksTheBiggestThatFits checks the ladder is not merely safe,
-// but actually uses the room it has.
 func TestTitleLadderPicksTheBiggestThatFits(t *testing.T) {
 	ladder := MosquitOmarchyTitleLadder()
-	// The first rung is the whole word on one line, in ANSI Shadow.
 	wide := stripANSI(ladder.Render(140, 40))
 	if !strings.Contains(wide, "███") {
 		t.Errorf("a 140x40 window should show the boxed wordmark, got %q", wide)
 	}
-	// Below 121 columns the same word stays on one line, in a plain box.
 	narrow := stripANSI(ladder.Render(80, 40))
 	if strings.Contains(narrow, "███") {
 		t.Errorf("an 80-column window cannot fit the 121-column wordmark: %q", narrow)
@@ -118,16 +84,12 @@ func TestTitleLadderPicksTheBiggestThatFits(t *testing.T) {
 	if !strings.Contains(narrow, "mosquitomarchy") || !strings.Contains(narrow, "┌") {
 		t.Errorf("an 80-column window should fall back to the one-line box, got %q", narrow)
 	}
-	// The fallback is never wider than the window.
 	small := stripANSI(ladder.Render(40, 40))
 	if lipgloss.Width(small) > 40 {
 		t.Errorf("small rung still too wide: %d", lipgloss.Width(small))
 	}
 }
 
-// TestLayoutBudgetNeverForgetsChrome is the rule in executable form: BarRows and
-// FrameRows are always accounted for, at every size, and BodyRows is never
-// negative or zero.
 func TestLayoutBudgetNeverForgetsChrome(t *testing.T) {
 	for h := 4; h <= 60; h++ {
 		for _, titleRows := range []int{0, 1, 3, 9, 13} {
@@ -135,9 +97,6 @@ func TestLayoutBudgetNeverForgetsChrome(t *testing.T) {
 			if l.BodyRows() < 1 {
 				t.Fatalf("h=%d title=%d: BodyRows=%d", h, titleRows, l.BodyRows())
 			}
-			// What fits must actually fit the gap. A title that does not leave
-			// room for a bar and a body row is only reachable through the raw
-			// constructor; LayoutForLadder is the guarded entry point.
 			gap := h - titleRows - l.BarRows
 			if gap < 1 {
 				continue
@@ -156,8 +115,6 @@ func TestLayoutBudgetNeverForgetsChrome(t *testing.T) {
 	}
 }
 
-// TestFrameScreenProtectsChrome proves the safety net: an over-tall body loses
-// its tail, and the title and shortcut bar survive.
 func TestFrameScreenProtectsChrome(t *testing.T) {
 	tall := strings.Repeat("body line\n", 40)
 	title := "TITLE"
@@ -175,9 +132,6 @@ func TestFrameScreenProtectsChrome(t *testing.T) {
 	}
 }
 
-// TestFrameScreenKeepsTheBarOnItsOwnLine guards the case where the body exactly
-// fills the gap: without an explicit newline the bar concatenates onto the
-// body's last row and becomes unreadable.
 func TestFrameScreenKeepsTheBarOnItsOwnLine(t *testing.T) {
 	body := strings.Repeat("x\n", 8) // 8 rows
 	out := FrameScreen(20, 11, "T", body, "BAR")
@@ -204,10 +158,6 @@ func readFileLocal(name string) ([]byte, error) {
 	return os.ReadFile(name)
 }
 
-// TestLayoutForLadderAlwaysFits is the end-to-end rule: for every window, the
-// title it chooses, the height it budgets and the height it draws agree, and
-// title+bar+body fill the window without spilling. This is the test that would
-// have caught the +4 / +2 / +17 row overflows.
 func TestLayoutForLadderAlwaysFits(t *testing.T) {
 	for _, ladder := range []TitleLadder{MosquitOmarchyTitleLadder(), MosquitoTitleLadder()} {
 		for h := 6; h <= 60; h++ {
@@ -222,13 +172,11 @@ func TestLayoutForLadderAlwaysFits(t *testing.T) {
 				if gap := h - l.TitleRows - l.BarRows; l.BodyRows() > gap {
 					t.Fatalf("%dx%d: BodyRows=%d exceeds the gap %d", w, h, l.BodyRows(), gap)
 				}
-				// No line of the title may be wider than the window.
 				for i, line := range strings.Split(title, "\n") {
 					if lw := lipgloss.Width(line); lw > w {
 						t.Fatalf("%dx%d: title line %d is %d wide", w, h, i, lw)
 					}
 				}
-				// And the composed screen must fit the window exactly.
 				body := strings.Repeat("row\n", l.BodyRows())
 				out := FrameScreen(w, h, title, body, "hint")
 				if got := lipgloss.Height(out); got > h {
@@ -239,9 +187,6 @@ func TestLayoutForLadderAlwaysFits(t *testing.T) {
 	}
 }
 
-// TestFrameScreenVersionPinsVersionTopLeft: the version owns row 0 at column
-// 0, detached from the centred title block below it — the same place on
-// every screen. An empty version behaves exactly like FrameScreen.
 func TestFrameScreenVersionPinsVersionTopLeft(t *testing.T) {
 	out := FrameScreenVersion(40, 12, "TITLE", "body\nbody", "hint", "v1.0.0")
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")

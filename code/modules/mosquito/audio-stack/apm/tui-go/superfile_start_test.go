@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// A stale downloads folder (moved, deleted, or on a disconnected drive) must
-// not reach superfile: it draws a red full-screen error for a path it cannot
-// stat. The picker falls back to the home folder instead.
 func TestExistingDirOrHome(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

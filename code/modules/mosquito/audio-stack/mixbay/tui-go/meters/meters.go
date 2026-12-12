@@ -1,8 +1,3 @@
-// Package meters captures the EVO USB playback monitor and hardware input
-// stream and turns raw f32 frames into smoothed per-channel levels.
-//
-// It deliberately knows nothing about the TUI: the renderer only receives
-// linear 0..1 peaks and decides how to draw or freeze them.
 package meters
 
 import (
@@ -24,13 +19,10 @@ const (
 	KeyInput    = "input"
 
 	DefaultRate   = 48000
-	DefaultFrames = 480 // 10 ms blocks at 48 kHz
+	DefaultFrames = 480
 	DefaultTick   = 33 * time.Millisecond
 )
 
-// Source is one pw-record capture. Monitor=true asks PipeWire for a sink
-// monitor (stream.capture.sink), which is how the USB playback channels are
-// observed without touching the hardware output mix.
 type Source struct {
 	Key      string
 	Node     string
@@ -38,8 +30,6 @@ type Source struct {
 	Monitor  bool
 }
 
-// Snapshot is the latest smoothed state. Levels are linear peak amplitudes
-// (0..1) in channel order; Peaks hold the recent maximum.
 type Snapshot struct {
 	Playback []float64
 	Input    []float64
@@ -47,7 +37,6 @@ type Snapshot struct {
 	Errors   []string
 }
 
-// Engine owns the pw-record children and one ticker that publishes snapshots.
 type Engine struct {
 	updates chan Snapshot
 	reset   chan struct{}
@@ -62,9 +51,6 @@ type partial struct {
 	err    error
 }
 
-// Start launches one pw-record per source. A missing binary or a rejected
-// node is reported through Snapshot.Errors instead of failing Start, so the
-// TUI can render the meter panel with a useful message.
 func Start(sources []Source) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Engine{updates: make(chan Snapshot, 4), reset: make(chan struct{}, 1), cancel: cancel}
@@ -81,7 +67,6 @@ func Start(sources []Source) *Engine {
 
 func (e *Engine) Updates() <-chan Snapshot { return e.updates }
 
-// ResetPeaks clears the ballistics peak hold. A reset during Stop is ignored.
 func (e *Engine) ResetPeaks() {
 	if e == nil {
 		return
@@ -92,8 +77,6 @@ func (e *Engine) ResetPeaks() {
 	}
 }
 
-// Stop kills the captures and waits for their pipes to close. Safe to call
-// more than once.
 func (e *Engine) Stop() {
 	e.once.Do(func() {
 		e.cancel()
@@ -210,15 +193,11 @@ func (e *Engine) publish(ctx context.Context, sources []Source, in <-chan partia
 			select {
 			case e.updates <- snap:
 			default:
-				// A slow UI frame skips one update; meters must never block
-				// the audio pipes.
 			}
 		}
 	}
 }
 
-// recordCommand is split out so the argument contract (raw f32, fixed rate,
-// sink monitor property) is testable without spawning audio processes.
 func recordCommand(ctx context.Context, src Source) *exec.Cmd {
 	args := []string{
 		"--target", src.Node,
@@ -235,7 +214,6 @@ func recordCommand(ctx context.Context, src Source) *exec.Cmd {
 	return exec.CommandContext(ctx, "pw-record", args...)
 }
 
-// Accumulator keeps the absolute peak of each channel in one read block.
 type Accumulator struct {
 	channels int
 	peak     []float64
@@ -260,9 +238,6 @@ func (a *Accumulator) Levels() []float64 {
 	return out
 }
 
-// AddRaw decodes interleaved little-endian f32 samples and keeps each
-// channel's absolute peak. A partial frame is rejected: pw-record's pipe can
-// split on any byte, but the reader always hands us whole blocks.
 func (a *Accumulator) AddRaw(data []byte) error {
 	frame := a.channels * 4
 	if len(data) == 0 || len(data)%frame != 0 {
@@ -279,8 +254,6 @@ func (a *Accumulator) AddRaw(data []byte) error {
 	return nil
 }
 
-// Ballistics smooths peaks with a fast attack, slow release and a peak hold.
-// The time constants are fixed: meters are a display aid, not a measurement.
 type Ballistics struct {
 	levels []float64
 	peaks  []float64

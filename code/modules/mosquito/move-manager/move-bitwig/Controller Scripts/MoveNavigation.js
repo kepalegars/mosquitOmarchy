@@ -27,13 +27,11 @@ var MoveNavigation = {
         this.remoteControls = this.cursorDevice.createCursorRemoteControlsPage(8);
         this.masterTrack = host.createMasterTrack(0);
 
-        // Window position/size (Session Overview needs these)
         this.trackBank.scrollPosition().markInterested();
         this.trackBank.itemCount().markInterested();
         this.trackBank.sceneBank().scrollPosition().markInterested();
         this.trackBank.sceneBank().itemCount().markInterested();
 
-        // Observers for OLED metadata
         this.cursorTrack.name().markInterested();
         this.cursorTrack.volume().name().markInterested();
         this.cursorTrack.volume().value().displayedValue().markInterested();
@@ -44,7 +42,6 @@ var MoveNavigation = {
         this.masterTrack.volume().name().markInterested();
         this.masterTrack.volume().value().displayedValue().markInterested();
 
-        // Remote controls: names/values for display, value+exists for knob rings
         for (var i = 0; i < 8; i++) {
             var rc = this.remoteControls.getParameter(i);
             rc.name().markInterested();
@@ -56,7 +53,6 @@ var MoveNavigation = {
         this.remoteControls.pageNames().markInterested();
         this.remoteControls.selectedPageIndex().markInterested();
 
-        // Per-bank-track observers shared by Grid (steps/pads) and TrackControls
         var self = this;
         this.trackSelected = [];
         for (i = 0; i < 8; i++) {
@@ -91,7 +87,6 @@ var MoveNavigation = {
 
         MoveProtocol.text(1, trackName);
         if (ui.mode === "session" || ui.mode === "mixer") {
-            // Window header instead of the device name (F23)
             var tPos = this.trackBank.scrollPosition().get() + 1;
             var sPos = this.trackBank.sceneBank().scrollPosition().get() + 1;
             MoveProtocol.text(2, "Trk " + tPos + "-" + (tPos + 7)
@@ -100,7 +95,6 @@ var MoveNavigation = {
             MoveProtocol.text(2, deviceName);
         }
 
-        // A touched knob is explicit intent: its name/value beats any toast.
         if (this.touchMask !== 0 && this.activeParameter) {
             MoveProtocol.text(3, this.activeParameter.name().get());
             MoveProtocol.text(4, this.activeParameter.value().displayedValue().get());
@@ -141,7 +135,6 @@ var MoveNavigation = {
      * Handle physical CC input (called from onMidi0)
      */
     handleCC: function (cc, value, modifiers) {
-        // Relative encoders send a 0 delta only as noise; buttons send 0 on release.
         if (value === 0) return false;
 
         if (cc === MoveHardware.CC.LEFT) {
@@ -165,7 +158,6 @@ var MoveNavigation = {
             return true;
         }
 
-        // Master (volume) knob: master volume, or held track's volume (F4).
         if (cc === MoveHardware.CC.MASTER) {
             var delta = MoveHardware.decodeDelta(value);
             var vol;
@@ -181,8 +173,6 @@ var MoveNavigation = {
             return true;
         }
 
-        // Jog wheel: device navigation (turn), fold/enable (click).
-        // Shift+wheel = tempo (1 BPM per detent).
         if (cc === MoveHardware.CC.JOG_WHEEL) {
             var jogDelta = MoveHardware.decodeDelta(value);
             if (modifiers.shift) {
@@ -197,13 +187,11 @@ var MoveNavigation = {
         if (cc === MoveHardware.CC.JOG_CLICK) {
             if (value !== 127) return true;
             if (modifiers.del) {
-                // Delete + click = delete the current device
                 if (this.cursorDevice.exists().get()) {
                     this.cursorDevice.deleteObject();
                     this.toast("Device deleted");
                 }
             } else if (modifiers.shift) {
-                // Shift + click = browse to replace the current device
                 MoveBrowser.replaceDevice();
             } else if (modifiers.mute) {
                 this.cursorDevice.isEnabled().toggle();
@@ -215,7 +203,6 @@ var MoveNavigation = {
             return true;
         }
 
-        // Knobs 1-8: remote controls
         if (cc >= MoveHardware.CC.KNOB_FIRST && cc <= MoveHardware.CC.KNOB_LAST) {
             var knobIdx = cc - MoveHardware.CC.KNOB_FIRST;
             var rc = this.remoteControls.getParameter(knobIdx);
@@ -234,7 +221,6 @@ var MoveNavigation = {
     selectRemotePage: function (dir) {
         if (dir > 0) this.remoteControls.selectNextPage(true);
         else this.remoteControls.selectPreviousPage(true);
-        // Show the new page name (observer values update before next flush)
         var self = this;
         host.scheduleTask(function () {
             var names = self.remoteControls.pageNames().get();
@@ -270,8 +256,6 @@ var MoveNavigation = {
                 this.activeParameter = this.masterTrack.volume();
             }
         }
-        // activeParameter intentionally stays after release ("sticky");
-        // flush on release too so the bars overlay hides again.
         host.requestFlush();
         return true;
     },

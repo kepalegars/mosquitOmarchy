@@ -8,8 +8,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestTabOnFolderTicksAll: Tab on a level-1 folder ticks every tickable row
-// inside it (greyed rows stay out), and unticks them all on the second Tab.
 func TestTabOnFolderTicksAll(t *testing.T) {
 	m := flatSetup()
 	m.nav = []screen{scrMain, scrSetup}
@@ -20,7 +18,6 @@ func TestTabOnFolderTicksAll(t *testing.T) {
 	var cmd tea.Cmd
 	m.setupPicker, cmd = m.setupPicker.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("\t")})
 	_ = cmd
-	// The picker emits ToggleMsg through its own Update; drive the host path.
 	m, _ = m.update(tuikit.PickerToggleMsg{Value: "cat:apps"})
 	if !m.selected[setupValue("apps", "reaper")] || !m.selected[setupValue("apps", "extracto")] {
 		t.Fatalf("folder Tab did not tick the children: %v", m.selected)
@@ -31,8 +28,6 @@ func TestTabOnFolderTicksAll(t *testing.T) {
 	}
 }
 
-// TestFolderSquareNeedsFullTick: the folder square fills only when every
-// tickable row is ticked; a partial tick leaves it empty.
 func TestFolderSquareNeedsFullTick(t *testing.T) {
 	m := flatSetup()
 	m.w, m.h = 100, 34
@@ -64,9 +59,6 @@ func TestFolderSquareNeedsFullTick(t *testing.T) {
 	}
 }
 
-// TestParentFolderSquareFillsWhenNestedFoldersTicked: Themes owns no rows of
-// its own (user/defaults hold the themes), so its square has to be filled from
-// the aggregated child counts rather than BuildFolderTree's empty row list.
 func TestParentFolderSquareFillsWhenNestedFoldersTicked(t *testing.T) {
 	m := model{
 		setupFolders: []FolderRec{
@@ -101,8 +93,6 @@ func TestParentFolderSquareFillsWhenNestedFoldersTicked(t *testing.T) {
 	}
 }
 
-// TestEnterOnItemInstallsWholeTickedFolder: after Tab ticks a folder, Enter on
-// any row must install the WHOLE ticked set, not just the row under the cursor.
 func TestEnterOnItemInstallsWholeTickedFolder(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -122,8 +112,6 @@ func TestEnterOnItemInstallsWholeTickedFolder(t *testing.T) {
 	}
 }
 
-// TestCategoryInfoExplainsPurposeThenContents: `i` on a category must say what
-// the group is for before dumping its inventory.
 func TestCategoryInfoExplainsPurposeThenContents(t *testing.T) {
 	m := flatSetup()
 	info := m.categoryInfo("apps")
@@ -157,8 +145,6 @@ func TestRealKeysFolderThenEnterOnChild(t *testing.T) {
 	}
 }
 
-// TestEnterOnUntickedFolderDoesNothing: Enter must never turn a folder into
-// an implicit select-all/install.
 func TestEnterOnUntickedFolderDoesNothing(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -172,8 +158,6 @@ func TestEnterOnUntickedFolderDoesNothing(t *testing.T) {
 	}
 }
 
-// TestEnterOnUntickedItemDoesNothing: an untouched cursor row is not a
-// selection.
 func TestEnterOnUntickedItemDoesNothing(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -184,8 +168,6 @@ func TestEnterOnUntickedItemDoesNothing(t *testing.T) {
 	}
 }
 
-// TestEnterOnTickedFolderInstallsTickedSet: Tab on the folder is the explicit
-// select-all; Enter then applies that selection.
 func TestEnterOnTickedFolderInstallsTickedSet(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -201,8 +183,6 @@ func TestEnterOnTickedFolderInstallsTickedSet(t *testing.T) {
 	}
 }
 
-// TestEnterAppliesSelectionsAcrossFolders: the selection is global, not
-// scoped to the folder the cursor happens to be on.
 func TestEnterAppliesSelectionsAcrossFolders(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "install"
@@ -219,8 +199,6 @@ func TestEnterAppliesSelectionsAcrossFolders(t *testing.T) {
 	}
 }
 
-// TestEnterOnCatalogFolderStaysInert: fixes/tweaks/preinstalls are not module
-// folders; Enter on their title must not mass-install or mass-remove.
 func TestEnterOnCatalogFolderStaysInert(t *testing.T) {
 	for _, folder := range []string{"fixes", "tweaks", "preinstalls", "patches"} {
 		m := flatSetup()
@@ -235,8 +213,6 @@ func TestEnterOnCatalogFolderStaysInert(t *testing.T) {
 	}
 }
 
-// TestFolderInstallConfirmShowsShortfall: the folder flow must reach the same
-// disk-warning path as a single row.
 func TestFolderInstallConfirmShowsShortfall(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue("cat:apps")

@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - mosquito audio stack (install / status / uninstall)
-# =============================================================================
-# One entry point for the whole audio-stack folder:
-#   apm            wine/yabridge + the Audio Plugin Manager
-#   mixbay         USB audio bay (core TUI)
-#   levels-guard   native audio panel + media-key guard
-#   live-mode      performance session mode
-#   pipewire       PipeWire sample-rate/buffer panel
-#
-# Installing this folder means installing all five. Use --skip=... to leave
-# components out; each child folder remains installable on its own.
-#
-# Usage:
-#   ./setup-audio-stack.sh
-#   ./setup-audio-stack.sh -y
-#   ./setup-audio-stack.sh --skip=live-mode,pipewire
-#   ./setup-audio-stack.sh --status
-#   ./setup-audio-stack.sh --uninstall
-#   ./setup-audio-stack.sh --tweaks | --vst-sync | --vst-status | --wine-menu
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -121,7 +100,7 @@ if skipped live-mode; then warn "skip live-mode"; else
   run "live mode" bash "$SCRIPT_DIR/live-mode/setup-live-mode.sh" $([[ $YES == 1 ]] && echo -y)
 fi
 if skipped pipewire; then warn "skip pipewire"; else
-  run "PipeWire settings" bash "$SCRIPT_DIR/pipewire/setup-pipewire-settings.sh" $([[ $YES == 1 ]] && echo -y)
+  run "PipeWire Settings" bash "$SCRIPT_DIR/pipewire/setup-pipewire-settings.sh" $([[ $YES == 1 ]] && echo -y)
 fi
 
 ((fail)) && exit 1

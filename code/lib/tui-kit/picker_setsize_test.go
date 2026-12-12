@@ -11,11 +11,6 @@ func pickerTestItems(n int) []PickerItem {
 	return items
 }
 
-// TestSetSizeDeterministic pins the fix for the "Close row flickers in then
-// out" bug: bubbles' updatePagination() derives the new PerPage from the
-// PREVIOUS pagination-view height, which left two self-consistent layouts
-// for the same (w,h) depending on the picker's history. A fresh build at a
-// size and a build first laid out tall then resized must now agree.
 func TestSetSizeDeterministic(t *testing.T) {
 	items := pickerTestItems(15)
 	fresh := NewPicker("", items).SetSize(80, 10)
@@ -30,9 +25,6 @@ func TestSetSizeDeterministic(t *testing.T) {
 	}
 }
 
-// TestSetSizePreservesSelection makes sure the repeated SetSize passes that
-// reach a stable pagination never move the cursor (updatePagination rebuilds
-// page/cursor from the absolute index each pass).
 func TestSetSizePreservesSelection(t *testing.T) {
 	items := pickerTestItems(30)
 	items[25].Value = "needle"

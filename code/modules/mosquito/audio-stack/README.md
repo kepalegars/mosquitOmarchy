@@ -10,7 +10,7 @@ of them; use the component rows to install one at a time, or
 | [`mixbay/`](mixbay/README.md) | USB audio bay for EVO and other interfaces |
 | [`levels-guard/`](levels-guard/) | Omarchy audio panel clone + media-key guard + default-output pin (default on) |
 | [`live-mode/`](live-mode/README.md) | Performance session mode |
-| [`pipewire/`](pipewire/) | PipeWire sample-rate/buffer panel |
+| [`pipewire/`](pipewire/) | PipeWire Settings panel |
 
 ```bash
 ./setup-audio-stack.sh                 # all five
@@ -28,7 +28,9 @@ controls** toggle only works while that plugin is enabled, and drives the
 selected output interface's hardware volume through Mixbay.
 
 The guard also installs `levels-guard-output-pin.service`: WirePlumber only
-refuses to re-rank an output chosen explicitly, so the service records the
+refuses to re-rank a default chosen explicitly, so the service records the
 current default output as that explicit choice. Plugging an interface no
 longer takes the output over; picking a device in the audio panel still works
-and sticks.
+and sticks. While a live session runs with `PIN_AUDIO_DEFAULTS` on, the same
+service pins the default input too, so a microphone plugged mid-take cannot
+steal it; the previous automatic behaviour returns on deactivation.

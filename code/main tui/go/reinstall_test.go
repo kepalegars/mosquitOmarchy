@@ -6,7 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// updateOnEmpty builds the Update screen with nothing pending.
 func updateOnEmpty() model {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrUpdate}
@@ -17,8 +16,6 @@ func updateOnEmpty() model {
 	return m
 }
 
-// TestReinstallRowOffered: with no update pending, the Update screen offers
-// "Reinstall last update…" instead of a dead page.
 func TestReinstallRowOffered(t *testing.T) {
 	m := updateOnEmpty()
 	found := false
@@ -32,9 +29,6 @@ func TestReinstallRowOffered(t *testing.T) {
 	}
 }
 
-// TestReinstallListsInstalled: choosing the row fetches the status, and the
-// status answer turns the installed modules into ticked rows on the same
-// screen; a catalog-looking id never becomes a module key.
 func TestReinstallListsInstalled(t *testing.T) {
 	m := updateOnEmpty()
 	m.updatePicker = m.updatePicker.SelectValue("reinstall")

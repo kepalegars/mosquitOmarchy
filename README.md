@@ -125,7 +125,7 @@ The tables below follow the TUI's Setup folders: each heading is one of them.
 | Module | Installs | Doc |
 |---|---|---|
 | `ableton-move-manager` | Ableton Move → Live → Bitwig conversion (MIDI export, native Omarchy prompts) | [README](code/modules/mosquito/move-manager/README.md) |
-| `audio-stack` (folder) | APM/yabridge, Mixbay, Levels Guard, live mode, PipeWire — Enter installs/removes all five | [stack](code/modules/mosquito/audio-stack/README.md) |
+| `audio-stack` (folder) | APM/yabridge, Mixbay, Levels Guard, live mode, PipeWire Settings — Enter installs/removes all five | [stack](code/modules/mosquito/audio-stack/README.md) |
 | `audio-plugin-manager` | Audio Plugin Manager (Wine/yabridge plugins) | [README](code/modules/mosquito/audio-stack/apm/README.md) |
 | `mixbay` | USB audio bay (EVO 8/4, SSL 12 via douze, RME/ESI ALSA, beta interfaces) + default audio foundation (PipeWire/udev/rate) | [README](code/modules/mosquito/audio-stack/mixbay/README.md) |
 | `levels-guard` | Native audio panel + media-key guard + default-output pin | [stack](code/modules/mosquito/audio-stack/README.md) |

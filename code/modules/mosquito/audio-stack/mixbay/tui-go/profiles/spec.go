@@ -1,10 +1,3 @@
-// Package profiles owns the community interface profiles: the on-disk card
-// format, the local card store, repo download/import, and PR-ready export.
-//
-// A card is DATA. It never carries executable code, udev rules, PipeWire
-// configuration or USB replay. The drivers package converts a Card into its
-// runtime Spec; this package deliberately does not import drivers so the
-// format stays independent from the renderer.
 package profiles
 
 import (
@@ -14,11 +7,8 @@ import (
 	"strings"
 )
 
-// SchemaVersion is the only card format this build understands.
 const SchemaVersion = 1
 
-// Backends name a control transport. Mirrors drivers.Backend without the
-// import cycle.
 const (
 	BackendEvoRaw = "evo-raw"
 	BackendALSA   = "alsa"
@@ -26,25 +16,18 @@ const (
 	BackendDemo   = "demo"
 )
 
-// Setup names are the closed set of card-specific integrations a downloaded
-// card may ask for. A card never carries a command or URL: the build knows
-// these, so a repo entry cannot run arbitrary code.
 const (
-	SetupOscmix = "oscmix"  // RME CC-mode cards: huddx01/oscmix (GTK + Qt)
-	SetupDouze  = "douze"   // Solid State Logic SSL 12 control
-	SetupEvoRaw = "evo-raw" // Audient EVO: evo_raw kmod + capture helper
-	SetupMove   = "move"    // Ableton Move: the 44.1 kHz audio switch helper
+	SetupOscmix = "oscmix"
+	SetupDouze  = "douze"
+	SetupEvoRaw = "evo-raw"
+	SetupMove   = "move"
 )
 
-// Foundation is the optional per-card part of the audio foundation. Absent
-// means the default (match the card in the connection log and use that name
-// for the default sink/source).
 type Foundation struct {
 	Sink   string `json:"sink,omitempty"`
 	Source string `json:"source,omitempty"`
 }
 
-// Caps advertises what a card can actually do.
 type Caps struct {
 	Volume  bool `json:"volume"`
 	Gain    bool `json:"gain"`
@@ -54,8 +37,6 @@ type Caps struct {
 	Mixer   bool `json:"mixer"`
 }
 
-// Spec is the hardware description of a card. Field names and JSON shape match
-// drivers.Spec so status-json and local data stay interchangeable.
 type Spec struct {
 	ID           string      `json:"id"`
 	Display      string      `json:"display"`
@@ -82,56 +63,33 @@ type Spec struct {
 	Caps         Caps        `json:"caps"`
 	Setup        string      `json:"setup,omitempty"`
 	Foundation   *Foundation `json:"foundation,omitempty"`
-	// Upstream is an optional direct card URL (same schema) used by cards whose
-	// vendor integration moves faster than the published index, currently the
-	// RME/oscmix cards. Only the official profiles repo is accepted.
-	Upstream string `json:"upstream,omitempty"`
+	Upstream     string      `json:"upstream,omitempty"`
 }
 
-// Credits says who made a card: "mosquito" for the built-in integrations,
-// plus any outside contributors. Shown in the info popup, never executed.
 type Credits struct {
 	Author       string   `json:"author,omitempty"`
 	Contributors []string `json:"contributors,omitempty"`
 }
 
-// Capture references a distilled capture inside the card folder. Raw capture
-// bundles live in release artifacts and are referenced by sha256 only.
 type Capture struct {
 	File   string `json:"file"`
 	SHA256 string `json:"sha256"`
 	Label  string `json:"label,omitempty"`
 }
 
-// MaxMeterChannels is the widest meter binding the TUI can hold (its peak
-// arrays are fixed). Mirrored by drivers.MaxMeterChannels.
 const MaxMeterChannels = 8
 
-// Meters is the declarative USB meter binding. The build turns it into the
-// two pw-record captures; a card never names a command or a path.
 type Meters struct {
-	// Node is a fragment of the PipeWire node name (vendor/model). A declared
-	// binding is authoritative: when the node is absent, the card gets no
-	// meters instead of another card's channels.
-	Node string `json:"node"`
-	// Capture and Playback are the channel labels in USB stream order; their
-	// length is the channel count. Empty means that direction has no meters.
+	Node     string   `json:"node"`
 	Capture  []string `json:"capture,omitempty"`
 	Playback []string `json:"playback,omitempty"`
-	// FloorDb is the bottom of the meter scale in dB. Zero means the default
-	// (-60), which is what the EVO capture path has always used.
-	FloorDb float64 `json:"floor_db,omitempty"`
+	FloorDb  float64  `json:"floor_db,omitempty"`
 }
 
-// Hardware is the optional transport binding section. It is data only: the
-// build interprets the fields it knows and validation rejects the rest.
 type Hardware struct {
 	Meters *Meters `json:"meters,omitempty"`
 }
 
-// Card is one interface profile. UI stays generic on purpose: a future Mixbay
-// may add blocks without invalidating older cards, and local overrides merge
-// into it sparsely.
 type Card struct {
 	SchemaVersion int            `json:"schema_version"`
 	Spec          Spec           `json:"spec"`
@@ -141,7 +99,6 @@ type Card struct {
 	Captures      []Capture      `json:"captures,omitempty"`
 }
 
-// Preset returns the UI preset name ("evo8", "auto"…).
 func (c Card) Preset() string {
 	s, _ := c.UI["preset"].(string)
 	if s == "" {
@@ -150,7 +107,6 @@ func (c Card) Preset() string {
 	return s
 }
 
-// Blocks returns the declared UI block list, if any.
 func (c Card) Blocks() []string {
 	raw, ok := c.UI["blocks"].([]any)
 	if !ok {
@@ -165,15 +121,11 @@ func (c Card) Blocks() []string {
 	return out
 }
 
-// Opener is one way to open a card's UI. A profile only names an opener id
-// from the build's closed set (web, gtk, qt) and its label; the launcher
-// itself lives in Mixbay, so a repo card still cannot carry a command.
 type Opener struct {
 	ID    string `json:"id"`
 	Label string `json:"label,omitempty"`
 }
 
-// Openers returns the UIs a card offers, in profile order.
 func (c Card) Openers() []Opener {
 	raw, ok := c.UI["openers"]
 	if !ok {
@@ -192,25 +144,14 @@ func (c Card) Openers() []Opener {
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// foundationNamePattern keeps a card from injecting a jq/wpctl expression into
-// the generated default-sink picker. Real node fragments look like
-// "HiFi__Line5__sink" or "Fireface".
 var foundationNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
 
-// meterNodePattern is narrower than a node name on purpose: the fragment is
-// only used for a case-folded substring match, never as a command.
 var meterNodePattern = regexp.MustCompile(`^[A-Za-z0-9_.: -]+$`)
 
-// ValidID reports whether id is safe as a folder/file name. Import paths and
-// local folders both go through it, so a crafted index cannot escape the store.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// Presets is the closed set of UI block compositions this build renders.
 var Presets = []string{"evo8", "evo4", "ugm192", "single-pair", "move", "auto"}
 
-// Blocks is the closed set of reusable mixbay UI blocks a card may compose.
-// A preset chooses a default composition; ui.blocks documents the card's
-// intent and is validated so a typo can never silently render a blank panel.
 var Blocks = []string{
 	"tabBar", "controlsGrid", "controlsSingle", "mixerGrid",
 	"levelsColumns", "statusBar", "help",
@@ -234,8 +175,6 @@ func validBlock(b string) bool {
 	return false
 }
 
-// Setups is the closed set of card-specific integrations this build can run
-// after a download. Empty means the card needs none.
 var Setups = []string{"", SetupOscmix, SetupDouze, SetupEvoRaw, SetupMove}
 
 func validSetup(s string) bool {
@@ -247,9 +186,6 @@ func validSetup(s string) bool {
 	return false
 }
 
-// ValidUpstreamURL accepts only a raw card URL from the official profiles
-// repository. Cards are data, but this URL is fetched by Mixbay itself, so the
-// host and owner are pinned instead of trusting whatever the card says.
 func ValidUpstreamURL(u string) bool {
 	const prefix = "https://raw.githubusercontent.com/kepalegars/mosquito-mixbay-profiles/"
 	if !strings.HasPrefix(u, prefix) || strings.Contains(u, "..") {
@@ -259,7 +195,6 @@ func ValidUpstreamURL(u string) bool {
 	return strings.HasSuffix(rest, ".json") && len(rest) > len(".json")
 }
 
-// Issue is one validation finding. Level "error" blocks an import.
 type Issue struct {
 	Level  string `json:"level"`
 	Field  string `json:"field,omitempty"`
@@ -273,9 +208,6 @@ func (i Issue) String() string {
 	return i.Level + ": " + i.Detail
 }
 
-// Validate checks structural invariants. Unknown UI keys are allowed (forward
-// compatibility); an unknown preset is an error because it would render as a
-// blank panel rather than a usable card.
 func Validate(c Card) []Issue {
 	var out []Issue
 	add := func(level, field, format string, args ...any) {
@@ -388,7 +320,6 @@ func Validate(c Card) []Issue {
 	return out
 }
 
-// Errors filters the blocking issues.
 func Errors(issues []Issue) []Issue {
 	var out []Issue
 	for _, i := range issues {
@@ -399,8 +330,6 @@ func Errors(issues []Issue) []Issue {
 	return out
 }
 
-// Parse validates JSON and returns the card. Unknown top-level keys are an
-// error: a typo like "spce" must not silently import a useless card.
 func Parse(data []byte) (Card, []Issue, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -413,8 +342,6 @@ func Parse(data []byte) (Card, []Issue, error) {
 			issues = append(issues, Issue{Level: "error", Field: k, Detail: "unknown top-level key"})
 		}
 	}
-	// The spec names hardware drivers rely on: a typo there silently changes
-	// I/O, so it is strict. UI stays open for forward-compatible keys.
 	specKeys := map[string]bool{
 		"id": true, "display": true, "vendor": true, "usb_vid": true, "usb_pid": true,
 		"num_inputs": true, "num_output_pairs": true,
@@ -435,8 +362,6 @@ func Parse(data []byte) (Card, []Issue, error) {
 			}
 		}
 	}
-	// Hardware carries bindings the build interprets; strict like spec so a
-	// typo cannot silently disable them.
 	if hwRaw, ok := raw["hardware"]; ok {
 		var keys map[string]json.RawMessage
 		if json.Unmarshal(hwRaw, &keys) == nil {

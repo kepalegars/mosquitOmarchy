@@ -6,15 +6,7 @@ import (
 	"mosquitomarchy.local/tui-kit"
 )
 
-// "See log" then Esc must reach the main menu — on EVERY path that ends on the
-// success prompt.
-//
-// The auto-apply path rewinds to the menu and REPLACES it with the runner, so
-// the stack is one deep. pop() is a no-op at depth 1, so the handler's two pops
-// removed nothing, the success prompt stayed underneath, and Esc off the log
-// landed back on it — a loop.
 func TestSeeLogThenEscReachesTheMenu(t *testing.T) {
-	// The stack shape each ending leaves behind.
 	stacks := map[string][]screen{
 		"plain install":      {scrMain, scrInstalling},
 		"auto apply":         {scrInstalling}, // replaced onto a 1-deep stack
@@ -44,7 +36,6 @@ func TestSeeLogThenEscReachesTheMenu(t *testing.T) {
 	}
 }
 
-// "Back" on the success prompt reaches the menu too, on the same shapes.
 func TestSuccessBackReachesTheMenu(t *testing.T) {
 	for _, st := range [][]screen{{scrMain, scrInstalling}, {scrInstalling}} {
 		m := initialModel()

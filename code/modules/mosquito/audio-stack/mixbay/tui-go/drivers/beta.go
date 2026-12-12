@@ -1,11 +1,3 @@
-// Beta interfaces — cards Mixbay discovered itself and has no native profile
-// for yet.
-//
-// "Add an audio interface" writes a local card under
-// ~/.config/mosquitomixbay/cards/<id>/ (source=local). It is the same format as
-// a downloaded community profile, so exporting it for a PR and later replacing
-// it with an upstream card need no special path. The pre-profile
-// beta-devices.json is migrated once on first read.
 package drivers
 
 import (
@@ -14,18 +6,14 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/profiles"
 )
 
-// BetaDevice is the on-disk shape exposed to the TUI's Add interface flow.
 type BetaDevice struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Match string `json:"match"`
-	// Controls the installed card declares. The guided harness uses them so
-	// it never proposes a control this driver cannot set.
-	Inputs  int `json:"inputs,omitempty"`
-	Outputs int `json:"outputs,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Match   string `json:"match"`
+	Inputs  int    `json:"inputs,omitempty"`
+	Outputs int    `json:"outputs,omitempty"`
 }
 
-// BetaDevices lists locally installed non-native cards.
 func BetaDevices() []BetaDevice {
 	_ = profiles.MigrateLegacyBeta()
 	var out []BetaDevice
@@ -42,12 +30,8 @@ func BetaDevices() []BetaDevice {
 	return out
 }
 
-// BetaSpecs maps installed local cards to their runtime specs. The name is
-// kept for callers; downloaded community profiles are included too.
 func BetaSpecs() []Spec { return localSpecs() }
 
-// AddBetaDevice stores a card once. The id is derived from the name so the
-// same card cannot be added twice under different spellings.
 func AddBetaDevice(name, match string) (BetaDevice, error) {
 	if match == "" {
 		match = name
@@ -68,7 +52,6 @@ func AddBetaDevice(name, match string) (BetaDevice, error) {
 	}, nil
 }
 
-// RemoveBetaDevice drops a local card (used when the user removes the card).
 func RemoveBetaDevice(id string) error {
 	return profiles.Remove(id)
 }

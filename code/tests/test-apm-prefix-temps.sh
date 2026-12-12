@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Emptying the wine prefixes' temp folders must remove the CONTENTS of the
-# known temp dirs but keep the dirs themselves, and report a JSON summary.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

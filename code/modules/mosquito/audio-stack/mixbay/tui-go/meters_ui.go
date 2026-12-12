@@ -12,11 +12,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/meters"
 )
 
-// EVO USB meters. The node names carry the card's serial/model suffix and
-// vary with the ALSA/UCM profile, so discover them from the live PipeWire
-// graph instead of hardcoding one machine's name. A card that declares
-// hardware.meters supplies the node fragment and channel map; the native
-// EVO/UGM fallbacks stay for cards that predate the binding.
 const evoMaxMeterChannels = drivers.MaxMeterChannels
 
 type meterStartedMsg struct{ engine *meters.Engine }
@@ -26,12 +21,6 @@ type meterSnapshotMsg struct {
 }
 type meterClosedMsg struct{ engine *meters.Engine }
 
-// usbMeterSources builds the captures for a supported USB interface.
-// Playback is observed on the sink monitor, capture on the source: never on
-// the analog OUT controls, which are not in the USB stream. A card's
-// hardware.meters binding replaces the native discovery; an empty direction
-// simply has no source, and a declared-but-missing node yields no meter at
-// all rather than half a panel.
 func usbMeterSources(spec drivers.Spec) []meters.Source {
 	m := spec.Meters
 	if m == nil {
@@ -63,10 +52,6 @@ func usbMeterSources(spec drivers.Spec) []meters.Source {
 	return out
 }
 
-// meterNodeMatches compares a pw-link node name to the card filter. A
-// declared binding accepts the human spelling ("Quantum ES 4") against
-// PipeWire's underscored form; the native fallback keeps its exact substring
-// behaviour.
 func meterNodeMatches(node, want string, declared bool) bool {
 	if want == "" {
 		return true
@@ -89,11 +74,6 @@ func meterFold(s string) string {
 	return b.String()
 }
 
-// discoverMeterNode finds the ALSA node of this interface in the live graph
-// and its channel count. `playback` selects the sink (pw-link -i, input
-// ports) or the source (pw-link -o, output ports). When several nodes match
-// (UCM stereo + raw pro node), the widest one wins: that is the one carrying
-// every USB channel the meters need.
 func discoverMeterNode(spec drivers.Spec, playback bool) (string, int) {
 	args := []string{"-o"}
 	if playback {
@@ -106,7 +86,6 @@ func discoverMeterNode(spec drivers.Spec, playback bool) (string, int) {
 		if !playback {
 			prefix = "alsa_input.usb-"
 		}
-		// Keep a model filter so two cards on one machine cannot cross-meter.
 		want := ""
 		if declared {
 			want = spec.Meters.Node
@@ -156,8 +135,6 @@ func discoverMeterNode(spec drivers.Spec, playback bool) (string, int) {
 				if playback {
 					labels = spec.Meters.Playback
 				}
-				// The map is the contract: never meter more channels than
-				// the card labels, even if the node exposes more ports.
 				if len(labels) > 0 && len(labels) < bestN {
 					bestN = len(labels)
 				}
@@ -168,11 +145,9 @@ func discoverMeterNode(spec drivers.Spec, playback bool) (string, int) {
 			return best, bestN
 		}
 	}
-	// A declared binding never falls back to another card's node names.
 	if declared {
 		return "", 0
 	}
-	// Fallback: the stable pro-audio names seen on the reference EVOs.
 	suffix := "8"
 	channels := 6
 	if spec.ID == drivers.DevEVO4 {
@@ -212,8 +187,6 @@ func (m model) wantsMeters() bool {
 	if m.quit || !m.session.live || !m.status.Online {
 		return false
 	}
-	// A composition without a Levels block has nowhere to draw a meter; the
-	// EVO control rows hide theirs too, so don't hold a USB capture open.
 	if !m.hasBlock("levelsColumns") {
 		return false
 	}
@@ -256,8 +229,6 @@ func (m model) meterLevel(key string, ch int) float64 {
 	return 0
 }
 
-// clipActive is the one shared clip query every card renderer uses. The hold
-// lives in meters.ClipTracker so controls and Levels agree on the same window.
 func (m model) clipActive(key string, ch int) bool {
 	if m.clip == nil {
 		return false
@@ -293,8 +264,6 @@ func (m model) meterPeak(key string, ch int) float64 {
 	return arr[ch]
 }
 
-// evoLevelsKey owns the Levels tab so Tab/Esc can leave it and the mixer's
-// number-entry state can never leak into a meter-only screen.
 func (m *model) evoLevelsKey(k string) tea.Cmd {
 	switch k {
 	case "tab", "esc", "backspace", "h":
@@ -380,11 +349,6 @@ func meterBars(labels []string, key string) []evoMeterBar {
 	return bars
 }
 
-// evoCaptureBarsFor lists the USB capture channels the Levels page shows:
-// the card's declared channel map when it has one, else the hardware inputs
-// followed by the two loopback-capture channels. The layout follows the
-// device spec, so the EVO 4 gets IN1/IN2 + LP3/LP4 and the EVO 8 IN1-4 +
-// LP5/LP6 instead of a hardcoded six-bar panel.
 func evoCaptureBarsFor(spec drivers.Spec) []evoMeterBar {
 	if spec.Meters != nil {
 		return meterBars(spec.Meters.Capture, meters.KeyInput)
@@ -407,10 +371,6 @@ func evoCaptureBarsFor(spec drivers.Spec) []evoMeterBar {
 	return bars
 }
 
-// evoPlaybackBarsFor lists the USB playback monitor channels: the card's
-// declared channel map when it has one, else the output pairs the card
-// exposes, then the loopback output pair. EVO 4 = PC1/PC2 + LP3/LP4;
-// EVO 8 = PC1-4 + LP5/LP6.
 func evoPlaybackBarsFor(spec drivers.Spec) []evoMeterBar {
 	if spec.Meters != nil {
 		return meterBars(spec.Meters.Playback, meters.KeyPlayback)
@@ -519,7 +479,6 @@ func (r *evoRender) drawLevelsBody(row, cx, sectionW int) int {
 	return bodyRow + evoControlsBodyH(r.u.groups())
 }
 
-// drawMeterScale is the dB barometer on the left of a Levels page.
 func (r *evoRender) drawMeterScale(x, barTop, barBot int, floor float64) {
 	rows := barBot - barTop + 1
 	for _, db := range meterTicks(floor) {
@@ -539,8 +498,6 @@ func (r *evoRender) drawMeterScale(x, barTop, barBot int, floor float64) {
 	}
 }
 
-// meterTicks keeps the reference EVO scale unchanged (-60 is the default)
-// and spreads proportional ticks when a card declares another floor.
 func meterTicks(floor float64) []float64 {
 	if floor == -60 {
 		return []float64{-60, -40, -20, -12, -6, 0}
@@ -554,8 +511,6 @@ func meterTicks(floor float64) []float64 {
 	return ticks
 }
 
-// drawMeterColumns draws one group of vertical meters: dB readout above,
-// bar, then the channel label underneath.
 func (r *evoRender) drawMeterColumns(groupX, readoutRow, barTop, barBot, barW, gap int, bars []evoMeterBar) {
 	floor := r.m.meterFloor()
 	for i, b := range bars {
@@ -621,9 +576,6 @@ func (r *evoRender) drawLevelsStatusBar(row, cx, sectionW int) int {
 	return row + 1
 }
 
-// evoMeterChannels maps a control/mixer row key to the USB capture channels
-// that feed it. Playback pairs are the monitor of the USB output; inputs are
-// the hardware capture channels.
 func evoMeterChannels(spec drivers.Spec, key string) (string, []int) {
 	if strings.HasPrefix(key, "input") {
 		var l, r int

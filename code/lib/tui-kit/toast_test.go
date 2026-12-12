@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// TestToastExpireGenerationGuard pins the core of the temporary-toast fix:
-// an expiry message only clears the toast whose generation still matches, so
-// a newer toast can't be wiped out by an older toast's timer.
 func TestToastExpireGenerationGuard(t *testing.T) {
 	var toast Toast
 	toast, _ = toast.SetOK("first")

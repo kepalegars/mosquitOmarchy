@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestFirstRunSilentWhenReady: with no marker but shortcut AND menu entry
-// already present, the first-run question stays silent (and marks itself
-// asked). With either missing, it asks.
 func TestFirstRunSilentWhenReady(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -22,16 +19,13 @@ func TestFirstRunSilentWhenReady(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Neither present: asks.
 	if msg := firstRunCmd()(); msg == nil {
 		t.Fatalf("no shortcut/menu, yet silent")
 	}
-	// Only the shortcut: still asks.
 	write("hypr/bindings.lua", `o.bind("SUPER + ALT + M", "mosquitOmarchy", "/home/u/.local/bin/mosquitomarchy", {})`)
 	if msg := firstRunCmd()(); msg == nil {
 		t.Fatalf("menu entry missing, yet silent")
 	}
-	// Both present: silent, and never asks again afterwards.
 	write("omarchy/extensions/omarchy-menu.jsonc", `{"setup.mosquito.manager": {}}`)
 	if msg := firstRunCmd()(); msg != nil {
 		t.Fatalf("everything present, yet asks: %v", msg)

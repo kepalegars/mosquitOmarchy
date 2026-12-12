@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# setup-handbrake.sh — HandBrake (GUI + CLI) on Omarchy / Arch Linux
-#
-# - installs the HandBrake Qt GUI (ghb) + HandBrakeCLI (the GUI package does
-#   NOT ship the CLI) + the H.264/H.265 encoder libs (x264/x265) + the
-#   GStreamer plugins for high-quality video previews
-# - syncs the presets from the presets/ folder (exported from the HandBrake
-#   GUI, one or many JSON per file) into the HandBrake user config
-#   (~/.config/ghb/presets.json) under an "Omarchy" category. Re-running the
-#   script re-syncs the category (idempotent).
-# - adds Hyprland compatibility rules (opaque window + no default opacity →
-#   no rendering artifacts) in ~/.config/hypr/hyprland.lua
-# - HandBrake follows the Omarchy theme automatically (QT_QPA_PLATFORMTHEME=gtk3
-#   set by Omarchy): the Qt UI inherits the active GTK theme at each login.
-#
-# Usage:
-#   ./setup-handbrake.sh                        # interactive
-#   ./setup-handbrake.sh -y                     # non-interactive (defaults)
-#   ./setup-handbrake.sh --presets-dir=PATH     # preset folder to sync (default: presets/)
-#   ./setup-handbrake.sh --status               # current state, changes nothing
-#   ./setup-handbrake.sh -h                     # help
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 set -euo pipefail
@@ -58,10 +38,6 @@ ask(){
   r="${r:-$def}"; [[ $r =~ ^[oOyY] ]]
 }
 
-# ───────────────────────── Packages ─────────────────────────
-# handbrake (GUI) deliberately drops HandBrakeCLI at build time → install the
-# CLI as its own split package. x264/x265 + ffmpeg bring the software H.264/H.265
-# encoders; gst-* enable the in-GUI video previews.
 deploy_pkgs=("handbrake" "handbrake-cli" "ffmpeg" "x264" "x265" "gst-libav" "gst-plugins-good")
 
 install_pkgs(){
@@ -79,11 +55,6 @@ install_pkgs(){
     || warn "HandBrakeCLI not found (handbrake-cli package?)."
 }
 
-# ───────────────────────── Preset sync ─────────────────────────
-# Merges exports (HandBrake GUI → Export… → .json) from the presets folder into
-# ~/.config/ghb/presets.json under an "Omarchy" category. The category is
-# refreshed on every run (idempotent, no duplicates). HandBrake must not be
-# running: it rewrites this file when it closes.
 install_presets(){
   if ! command -v python3 &>/dev/null; then warn "python3 missing — presets not synced."; return 0; fi
   if [[ ! -d $PRESETS_DIR ]] || ! compgen -G "$PRESETS_DIR/*.json" >/dev/null 2>&1; then
@@ -171,10 +142,6 @@ PY
   [[ -n $out ]] && ok "$out"
 }
 
-# ───────────────────────── Hyprland compatibility ─────────────────────────
-# HandBrake is a Qt6 app running native Wayland on Omarchy. With the default
-# Omarchy window opacity it can show transient artifacts during encodes /
-# previews → exempt it from the opacity layer and force an opaque window.
 hypr_compat(){
   mkdir -p "$(dirname "$HYPR")"
   touch "$HYPR"
@@ -192,10 +159,6 @@ EOF
     hyprctl reload >/dev/null 2>&1 || true
     ok "Hyprland rules added ($HYPR)"
   fi
-  # Main window TILED, dialogs/menus float at the pointer without stealing
-  # focus (the Zoom-recipe fix, applied to HandBrake alone). Its class is one
-  # of org.handbrake.ghb (Wayland app-id) / ghb / HandBrake (X11) depending on
-  # the platform it runs under.
   if [[ -f $HYPR_DIALOGS ]]; then
     bash "$HYPR_DIALOGS" appwin handbrake '^(?i)org\.handbrake\.ghb$|^(?i)ghb$|^(?i)HandBrake$' \
       && ok "HandBrake window rules applied (main tiled, popups at the pointer)" \
@@ -203,10 +166,7 @@ EOF
   fi
 }
 
-# ───────────────────────── Theme note ─────────────────────────
 theme_check(){
-  # Omarchy sets QT_QPA_PLATFORMTHEME=gtk3: Qt apps (HandBrake) inherit the
-  # active GTK theme → they follow `omarchy theme set` automatically.
   if env | grep -q 'QT_QPA_PLATFORMTHEME=gtk3' || grep -q 'QT_QPA_PLATFORMTHEME.*gtk3' \
        /usr/share/omarchy/default/hypr/envs.lua ~/.config/hypr/envs.lua 2>/dev/null; then
     ok "Theme: HandBrake follows the Omarchy theme (QT_QPA_PLATFORMTHEME=gtk3)"
@@ -215,7 +175,6 @@ theme_check(){
   fi
 }
 
-# ───────────────────────── Status ─────────────────────────
 do_status(){
   hr; msg "HandBrake status"
   pkg_has handbrake   && ok "Package   handbrake : installed"     || warn "Package   handbrake : missing"
@@ -240,7 +199,6 @@ do_status(){
   hr
 }
 
-# ───────────────────────── Main ─────────────────────────
 main(){
   ((STATUS_ONLY)) && { do_status; exit 0; }
   msg "install-handbrake — HandBrake GUI + CLI for Omarchy"

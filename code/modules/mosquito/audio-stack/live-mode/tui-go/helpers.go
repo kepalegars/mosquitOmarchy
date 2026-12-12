@@ -44,9 +44,6 @@ func boolVal(b bool) string {
 	return "no"
 }
 
-// mainHelpKeys names the main screen's non-obvious keys. R is a shortcut
-// rather than a row, so the legend is the only place that advertises it;
-// it uses the same "R reset all" wording as the EVO mixer.
 func mainHelpKeys() []key.Binding {
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")),

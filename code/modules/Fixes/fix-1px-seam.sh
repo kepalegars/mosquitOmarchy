@@ -1,27 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - 1px seam: hair-thin transparent line under the bar (no gaps)
-# =============================================================================
-# In borderless / no-gaps tiling, Hyprland's optimized blur path can flash a
-# hair-thin transparent line (a "1px seam") between the opaque Omarchy bar and
-# a window touching it. Switching the blur to the legacy (non-optimized) path
-# removes that boundary artifact.
-#
-# What this script does (idempotent):
-#   1. Adds `new_optimizations = false` inside the blur block of
-#      ~/.config/hypr/looknfeel.lua, marked with a trailing
-#      `# mosquitomarchy-1px-seam` comment so it can be removed precisely.
-#   2. Reloads Hyprland and reports configerrors.
-#
-# Only useful when blur is enabled (`decoration:blur:enabled = true`, the
-# Omarchy default) — with blur off the seam has nothing to do with it.
-#
-# Usage:
-#   ./fix-1px-seam.sh            # apply (idempotent)
-#   ./fix-1px-seam.sh --status   # status only
-#   ./fix-1px-seam.sh --remove   # remove the marked line (back to defaults)
-#   ./fix-1px-seam.sh -y         # non-interactive
-# =============================================================================
 set -euo pipefail
 
 LOOK="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/looknfeel.lua"
@@ -58,9 +35,6 @@ do_apply(){
     err "No blur block found in looknfeel.lua — cannot place the fix."
     return 1
   fi
-  # Insert right after the `blur = {` opening, with our marker comment (Lua
-  # `--`, NOT `#` — a bare # is the Lua length operator and breaks the file)
-  # so --remove can find and drop exactly this line.
   awk -v mark="$MARK" '
     !done && /blur[ ]*=[ ]*{/ {
       print

@@ -15,8 +15,6 @@ func memPick() Picker {
 	}).SetSize(60, 20)
 }
 
-// The bug this exists for: rebuild the list, and the cursor must stay where the
-// user left it instead of jumping to row 0.
 func TestCursorSurvivesARebuild(t *testing.T) {
 	mem := NewCursorMemory()
 	p := memPick().SelectIndex(2)
@@ -37,9 +35,6 @@ func TestCursorSurvivesARebuild(t *testing.T) {
 	}
 }
 
-// Match by VALUE, not index: when rows are inserted above the cursor, an
-// index-based restore lands on a different plugin and the next action applies
-// to the wrong thing.
 func TestRestoreMatchesByValueNotIndex(t *testing.T) {
 	mem := NewCursorMemory()
 	mem.Remember("execs", memPick().SelectValue("b"))
@@ -56,8 +51,6 @@ func TestRestoreMatchesByValueNotIndex(t *testing.T) {
 	}
 }
 
-// A row that is GONE must not send the cursor past the end or to the top of an
-// unrelated region: the nearest index survives.
 func TestRestoreFallsBackWhenTheRowIsGone(t *testing.T) {
 	mem := NewCursorMemory()
 	mem.Remember("execs", memPick().SelectValue("c"))
@@ -72,7 +65,6 @@ func TestRestoreFallsBackWhenTheRowIsGone(t *testing.T) {
 	}
 }
 
-// Two screens must not share a position, and an unvisited screen is untouched.
 func TestScreensDoNotShare(t *testing.T) {
 	mem := NewCursorMemory()
 	mem.Remember("plugins", memPick().SelectIndex(2))
@@ -83,8 +75,6 @@ func TestScreensDoNotShare(t *testing.T) {
 	}
 }
 
-// Forgetting must actually forget, so a stale position cannot leak into a list
-// that later reuses the name.
 func TestForget(t *testing.T) {
 	mem := NewCursorMemory()
 	mem.Remember("x", memPick().SelectIndex(2))
@@ -94,7 +84,6 @@ func TestForget(t *testing.T) {
 	}
 }
 
-// A nil memory must be inert: hosts that do not use it still compile and run.
 func TestNilMemoryIsSafe(t *testing.T) {
 	var mem *CursorMemory
 	mem.Remember("x", memPick())
@@ -103,12 +92,10 @@ func TestNilMemoryIsSafe(t *testing.T) {
 	}
 }
 
-// The real gesture: arrow down twice on a list, leave, come back.
 func TestEnterAndLeaveKeepsTheRow(t *testing.T) {
 	mem := NewCursorMemory()
 	p := memPick().SetHelpKeys()
 
-	// Two "down" presses.
 	for i := 0; i < 2; i++ {
 		np, _ := p.Update(tea.KeyMsg{Type: tea.KeyDown})
 		p = np
@@ -125,9 +112,6 @@ func TestEnterAndLeaveKeepsTheRow(t *testing.T) {
 	_ = strings.TrimSpace(back.View())
 }
 
-// A rebuild on RE-ENTRY must not overwrite the position saved when the screen
-// was left. Overwriting it with whatever picker is current loses it — the exact
-// "leave and come back and I'm at the top again" symptom.
 func TestRememberIfAbsentDoesNotClobber(t *testing.T) {
 	mem := NewCursorMemory()
 	mem.Remember("execs", memPick().SelectValue("b"))
@@ -137,7 +121,6 @@ func TestRememberIfAbsentDoesNotClobber(t *testing.T) {
 		t.Errorf("clobbered to %q, want b", got.SelectedValue())
 	}
 
-	// With nothing saved, it does save — that is the in-place rebuild case.
 	mem2 := NewCursorMemory()
 	mem2.RememberIfAbsent("execs", memPick().SelectValue("c"))
 	if got := mem2.Restore("execs", memPick()); got.SelectedValue() != "c" {

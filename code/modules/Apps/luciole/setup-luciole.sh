@@ -1,37 +1,4 @@
 #!/usr/bin/env bash
-# setup-luciole.sh — install Luciole and make it the file manager everywhere.
-#
-# Luciole (https://github.com/noctalia-dev/luciole) is a native Wayland file
-# manager from the Noctalia team, packaged on the AUR as luciole-git. The package
-# gives the binary, menu entry, D-Bus services and the xdg-desktop-portal
-# backend; this module adds the per-user wiring that makes it the default for
-# anything that opens a folder:
-#
-#   - folder association  (inode/directory, i.e. xdg-open and "Open with")
-#   - FileManager1        ("Open file location" from browsers/GTK apps)
-#   - file chooser        (portal Open/Save dialogs, luciole first, others kept)
-#   - Omarchy keybinds    (SUPER+SHIFT+F and SUPER+ALT+SHIFT+F)
-#   - Hyprland rule       (keeps the window focused so drags out of Luciole
-#                          are not cancelled by a focus change)
-#
-# It also deploys the bundled settings (seed/settings.toml, copied from the
-# author's live Luciole settings.toml) right after the install, and keeps
-# Luciole's palette in sync with the active Omarchy theme: colors.toml is
-# generated from Omarchy's current colors and a theme-set hook regenerates it
-# on every theme switch.
-#
-# Everything this module changes is reversible: --remove undoes the wiring,
-# --uninstall also removes the package.
-#
-# Usage:
-#   ./setup-luciole.sh              # install + defaults + settings + theme sync
-#   ./setup-luciole.sh -y           # non-interactive install
-#   ./setup-luciole.sh --status
-#   ./setup-luciole.sh --remove     # undo the wiring, keep the package
-#   ./setup-luciole.sh --uninstall  # undo the wiring + remove the package
-#   ./setup-luciole.sh --apply-theme  # regenerate the palette only (theme hook)
-#   ./setup-luciole.sh -h
-# =============================================================================
 for __a in "$@"; do
   case $__a in
     -y|--yes|--remove|--uninstall|--status|--apply-theme|-h|--help) export GUI_RUN_EXEC=1 ;;
@@ -134,8 +101,6 @@ save_previous_handler() {
   fi
 }
 
-# Only one per-user FileManager1 provider can own the name. Another one (the
-# strata module installs its own) is set aside here and put back by --remove.
 clear_other_filemanager1() {
   local f
   mkdir -p "$DBUS_DIR" "$PREV_FM1"
@@ -170,8 +135,6 @@ install_filemanager1() {
   if [[ -f $FM1_SRC ]]; then
     install -Dm644 "$FM1_SRC" "$FM1_SERVICE"
   else
-    # A package that stopped shipping the unit (or a checkout without it) must
-    # not silently lose "Open file location": write the unit ourselves.
     local exe
     exe="$(command -v luciole 2>/dev/null || printf '/usr/bin/luciole')"
     printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s --gapplication-service\n' \
@@ -199,8 +162,6 @@ portal_conf_path() {
   fi
 }
 
-# Put luciole first in the FileChooser list, keeping the other choosers as
-# fallbacks. --remove drops only luciole, so later edits to other keys survive.
 portal_chooser() {
   local mode=$1 conf
   conf="$(portal_conf_path)"
@@ -288,10 +249,6 @@ PY
   reload_hypr
 }
 
-# Hyprland 0.56 refocuses the source window as a drag starts. The focus event
-# cancels Wayland's wl_data_source, so Luciole falls back to its internal drag
-# whose icon is clamped to the window bounds and cannot reach another app.
-# Keeping Luciole from taking focus itself avoids that cancellation.
 install_drag_rule() {
   [[ -f $HYPRLAND_CONF ]] || { warn "$HYPRLAND_CONF not found; drag rule left alone"; return 0; }
   if grep -q 'luciole-module: drag-drops start' "$HYPRLAND_CONF"; then
@@ -325,8 +282,6 @@ PY
   reload_hypr
 }
 
-# Deploy the bundled settings right after install. An existing settings.toml is
-# the user's own live state, so it is kept instead of being overwritten.
 deploy_settings() {
   [[ -f $SEED_SETTINGS ]] || { warn "settings seed missing: $SEED_SETTINGS"; return 0; }
   mkdir -p "$LUCIOLE_CONFIG_DIR"
@@ -338,9 +293,6 @@ deploy_settings() {
   fi
 }
 
-# Luciole reads its palette from ~/.config/luciole/colors.toml ([colors] table)
-# when color_scheme = "auto". Re-generate it from Omarchy's ACTIVE theme so the
-# file manager follows every theme switch; the theme-set hook calls --apply-theme.
 ensure_auto_color_scheme() {
   mkdir -p "$LUCIOLE_CONFIG_DIR"
   if [[ ! -f $LUCIOLE_BASE_CONFIG ]]; then
@@ -348,7 +300,6 @@ ensure_auto_color_scheme() {
   elif grep -q '^color_scheme *=' "$LUCIOLE_BASE_CONFIG"; then
     sed -i 's/^color_scheme *=.*/color_scheme = "auto"/' "$LUCIOLE_BASE_CONFIG"
   else
-    # Top-level keys must come before any [table] header -- prepend.
     { printf 'color_scheme = "auto"\n\n'; cat "$LUCIOLE_BASE_CONFIG"; } > "$LUCIOLE_BASE_CONFIG.tmp"
     mv "$LUCIOLE_BASE_CONFIG.tmp" "$LUCIOLE_BASE_CONFIG"
   fi
@@ -371,7 +322,6 @@ apply_omarchy_theme() {
   green="$(omarchy_color green)"
   cyan="$(omarchy_color cyan)"
 
-  # Partial/custom themes should not crash the generator.
   accent="${accent:-#7aa2f7}"; selection="${selection:-#292e42}"; muted="${muted:-#414868}"
   background="${background:-#1a1b26}"; darker_background="${darker_background:-#0e0e14}"
   lighter_background="${lighter_background:-#24283b}"; foreground="${foreground:-#a9b1d6}"
@@ -456,7 +406,6 @@ restore_folder_handler() {
     return 0
   fi
   [[ -n $prev ]] && warn "previous handler $prev is gone — leaving the system default"
-  # No usable recorded handler: drop only Luciole's association.
   local f="${XDG_CONFIG_HOME:-$REAL_HOME/.config}/mimeapps.list"
   [[ -f $f ]] || return 0
   sed -i "/^inode\/directory=.*${DESKTOP_FILE}/d" "$f" || true

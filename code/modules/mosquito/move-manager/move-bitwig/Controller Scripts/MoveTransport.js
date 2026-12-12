@@ -40,12 +40,8 @@ var MoveTransport = {
      * Write desired LED state (called from flush)
      */
     updateLEDs: function () {
-        // CC LED values are palette indices (Play/Rec are RGB LEDs):
-        // green when playing, red when recording.
         MoveProtocol.ledCC(MoveHardware.CC.PLAY,
             this.transport.isPlaying().get() ? MoveHardware.COLOR.GREEN : 0);
-        // Rec follows what plain Rec toggles in the current mode (F21):
-        // launcher overdub in NOTE mode, arranger record elsewhere.
         var recOn = (ui.mode === "note")
             ? this.transport.isClipLauncherOverdubEnabled().get()
             : this.transport.isArrangerRecordEnabled().get();
@@ -68,8 +64,6 @@ var MoveTransport = {
         }
 
         if (cc === MoveHardware.CC.REC) {
-            // F21: NOTE mode records pad playing into the clip (launcher
-            // overdub); Shift swaps to the other record target.
             var overdub = (ui.mode === "note") !== modifiers.shift;
             if (overdub) {
                 this.transport.isClipLauncherOverdubEnabled().toggle();
@@ -89,11 +83,9 @@ var MoveTransport = {
 
         if (cc === MoveHardware.CC.CAPTURE) {
             if (modifiers.shift) {
-                // Shift+Capture: browse to add a device after the current one
                 MoveBrowser.addDevice();
                 return true;
             }
-            // Bitwig has no Capture-MIDI API; Capture = tap tempo instead.
             this.transport.tapTempo();
             MoveNavigation.toast("Tap: " + this.transport.tempo().displayedValue().get());
             return true;

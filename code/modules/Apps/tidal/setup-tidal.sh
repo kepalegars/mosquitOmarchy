@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# setup-tidal.sh — TIDAL Hi-Fi (TidaLuna): package + settings.
-#
-# Installs tidal-hifi-tidaluna via yay, then owns the settings the package
-# cannot ship for us: hide the Electron menu bar and bind SUPER+SHIFT+M to
-# TIDAL in ~/.config/hypr/bindings.lua (that combo is Spotify by default).
-#
-# TIDAL Hi-Fi reads ~/.config/tidal-hifi/config.json (electron-store). The
-# store merges its defaults into a partial file, so writing just the two keys
-# is safe even before the app has ever run. Everything the user already has is
-# preserved verbatim.
-#
-#   menuBar = false             no permanent menu bar
-#   disableAltMenuBar = true    Alt no longer pops it up either
-#
-# TIDAL's web bundle now uses import.meta, which hangs TidaLuna 1.24.0-beta on
-# "Waiting for tidal scripts to load..." (upstream PR Inrixia/TidaLuna#356,
-# unmerged as of 2026-12). luna.mjs is patched in /opt after every install,
-# because a package update overwrites it. The original is kept next to it.
-#
-# Usage: setup-tidal.sh --install|--remove|--uninstall|--status
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt
@@ -42,9 +22,6 @@ BINDINGS="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua"
 LUNA=/opt/tidal-hifi/resources/app/luna.mjs
 LUNA_BAK="$LUNA.bak"
 
-# TidaLuna 1.24.0-beta treats `import.meta` as an import of the module itself
-# and waits on it forever. Inline it with the module's real URL, like upstream
-# PR #356 does. Idempotent: a patched or unrecognised file is left alone.
 patch_luna(){
   [[ -f $LUNA ]] || { echo "  !  $LUNA absent"; return 0; }
   local tmp rc=0
@@ -253,8 +230,6 @@ case "${1:-}" in
     fi
     ;;
   --remove)
-    # Keep the user's config untouched; drop our hotkey so the Spotify default
-    # becomes reachable again.
     patch_bindings remove
     reload_hypr
     ;;

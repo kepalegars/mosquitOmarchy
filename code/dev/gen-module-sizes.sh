@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Regenerate the reference path sizes in module-sizes.tsv.
-#
-# cmd_space measures the paths that exist on the machine and uses these
-# numbers only when none of a module's install paths exist yet. This script
-# keeps that fallback useful (and makes a missing/oversized path visible when
-# reviewing a module change).
-#
-# Usage: ./code/dev/gen-module-sizes.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

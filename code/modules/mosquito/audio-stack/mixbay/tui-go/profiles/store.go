@@ -17,35 +17,25 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/config"
 )
 
-// Native card snapshots shipped inside the binary. They are generated from the
-// community repo; Mixbay never reads interface definitions from Go constants.
-//
 //go:embed cards/*.json
 var nativeFS embed.FS
 
-// ErrNotFound says a card is not installed and has no built-in copy.
 var ErrNotFound = errors.New("profile not found")
 
-// Meta is the per-card bookkeeping file. It is local state only; export
-// regenerates nothing from it.
 type Meta struct {
 	ID          string    `json:"id"`
 	Display     string    `json:"display"`
 	Vendor      string    `json:"vendor"`
 	Version     string    `json:"version"`
 	Native      bool      `json:"native"`
-	Source      string    `json:"source"` // preinstalled | repo | local
+	Source      string    `json:"source"`
 	Revision    string    `json:"revision,omitempty"`
 	SHA256      string    `json:"sha256,omitempty"`
 	InstalledAt time.Time `json:"installed_at,omitzero"`
 }
 
-// ConfigDir is ~/.config/mosquitomixbay (or $MIXBAY_CONFIG_DIR for tests).
-// Every package that writes under it goes through config.Dir, so this stays
-// the exported name for callers but has exactly one implementation.
 func ConfigDir() string { return config.Dir() }
 
-// CardsDir holds one folder per downloaded/local card.
 func CardsDir() string { return filepath.Join(ConfigDir(), "cards") }
 
 func cardDir(id string) string { return filepath.Join(CardsDir(), id) }
@@ -60,13 +50,8 @@ func userLayoutFile(id string) string {
 
 func metaFile(id string) string { return filepath.Join(cardDir(id), "_meta.json") }
 
-// removedFile marks a card the user uninstalled. It stops the embedded
-// snapshot from being seeded back on the next start.
 func removedFile(id string) string { return filepath.Join(cardDir(id), ".removed") }
 
-// NativeCards returns every card snapshot shipped in the binary, sorted by
-// id. They are only a bootstrap: the first read seeds them into the local
-// store, where they become normal, uninstallable cards.
 func NativeCards() []Card {
 	entries, _ := fs.ReadDir(nativeFS, "cards")
 	var out []Card
@@ -87,7 +72,6 @@ func NativeCards() []Card {
 	return out
 }
 
-// NativeCard returns the built-in card for id.
 func NativeCard(id string) (Card, bool) {
 	for _, c := range NativeCards() {
 		if c.Spec.ID == id {
@@ -97,17 +81,11 @@ func NativeCard(id string) (Card, bool) {
 	return Card{}, false
 }
 
-// IsNative reports whether the binary ships a snapshot of id. It says nothing
-// about what is installed any more: a shipped card can be uninstalled like any
-// other and then reappears in the repo list.
 func IsNative(id string) bool {
 	_, ok := NativeCard(id)
 	return ok
 }
 
-// EnsureSeeded copies each embedded snapshot into the local store once. A
-// card the user uninstalled keeps a .removed marker and is not restored; an
-// existing upstream file is never overwritten.
 func EnsureSeeded() {
 	entries, _ := fs.ReadDir(nativeFS, "cards")
 	for _, e := range entries {
@@ -118,10 +96,6 @@ func EnsureSeeded() {
 		if !ValidID(id) {
 			continue
 		}
-		// The Move ships in the binary but is not installed by default: it is
-		// offered when the card is plugged in, and the library lists it under
-		// Available. Installing it for everyone would make "uninstall" the
-		// only half of the lifecycle that works.
 		if id == "move" {
 			continue
 		}
@@ -152,10 +126,6 @@ func EnsureSeeded() {
 	}
 }
 
-// InstallNative (re)installs a shipped card from the binary. It is the
-// offline counterpart of a repo import: the card is already in the build, so
-// installing one never needs the network — and an uninstalled card keeps a
-// .removed marker that this clears.
 func InstallNative(id string) (Card, bool, error) {
 	c, ok := NativeCard(id)
 	if !ok {
@@ -184,12 +154,7 @@ func InstallNative(id string) (Card, bool, error) {
 	return c, was, nil
 }
 
-// LocalCards returns every installed card (shipped or downloaded), sorted by
-// id. The embedded bootstrap is seeded first, so callers never need a second
-// source of truth.
 func LocalCards() []Card {
-	// One-time upgrade from the pre-profile beta list, so the driver registry
-	// already sees those cards on first start after the update.
 	_ = MigrateLegacyBeta()
 	EnsureSeeded()
 	entries, err := os.ReadDir(CardsDir())
@@ -215,8 +180,6 @@ func LocalCards() []Card {
 	return out
 }
 
-// Installed returns the metadata of every installed card. Shipped cards are
-// seeded into the store, so this is the same list for everyone.
 func Installed() []Meta {
 	var out []Meta
 	for _, c := range LocalCards() {
@@ -230,8 +193,6 @@ func Installed() []Meta {
 	return out
 }
 
-// Effective returns the installed card with the user's sparse layout override
-// applied.
 func Effective(id string) (Card, Meta, error) {
 	if !ValidID(id) {
 		return Card{}, Meta{}, fmt.Errorf("invalid profile id %q", id)
@@ -286,9 +247,6 @@ func writeMeta(id string, m Meta) error {
 	return WriteFileAtomic(metaFile(id), append(data, '\n'))
 }
 
-// SaveUserLayout stores a sparse UI override for one card. The file is
-// validated as a JSON object but merged only when the card is rendered, so a
-// later upstream update never destroys the user's tweak.
 func SaveUserLayout(id string, data []byte) error {
 	if !ValidID(id) {
 		return fmt.Errorf("invalid profile id %q", id)
@@ -306,7 +264,6 @@ func SaveUserLayout(id string, data []byte) error {
 	return WriteFileAtomic(userLayoutFile(id), data)
 }
 
-// HasUserUI reports whether the card carries a local layout override.
 func HasUserUI(id string) bool {
 	if !ValidID(id) {
 		return false
@@ -315,15 +272,11 @@ func HasUserUI(id string) bool {
 	return err == nil
 }
 
-// UserUIBackupDir is where a local layout is parked before a repo profile
-// replaces it.
 func UserUIBackupDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "share", "mosquitomixbay", "backups")
 }
 
-// BackupUserUI copies the local layout aside and drops it, so the repo layout
-// becomes the effective one. It returns the backup path shown in the prompt.
 func BackupUserUI(id string) (string, error) {
 	if !ValidID(id) {
 		return "", fmt.Errorf("invalid profile id %q", id)
@@ -347,8 +300,6 @@ func BackupUserUI(id string) (string, error) {
 	return dest, nil
 }
 
-// Remove uninstalls a card: its folder, upstream copy and user overrides. A
-// shipped card leaves a .removed marker so seeding does not bring it back.
 func Remove(id string) error {
 	if !ValidID(id) {
 		return fmt.Errorf("invalid profile id %q", id)
@@ -356,10 +307,6 @@ func Remove(id string) error {
 	if err := os.RemoveAll(cardDir(id)); err != nil {
 		return err
 	}
-	// A profile that also deployed a helper must take it with it, from every
-	// uninstall path (library, CLI, a script). The Move's helper is the only
-	// one today: leaving it behind would keep its notices alive after the card
-	// page is gone.
 	if id == "move" {
 		removeMoveHelper()
 	}
@@ -372,9 +319,6 @@ func Remove(id string) error {
 	return nil
 }
 
-// InstallLocalCard registers a card Mixbay discovered itself (Add an audio
-// interface). It lives under upstream/ with source=local so a later repo
-// profile can replace it without touching user overrides.
 func InstallLocalCard(id, name, match string) (Card, error) {
 	if !ValidID(id) {
 		return Card{}, fmt.Errorf("invalid profile id %q", id)
@@ -409,7 +353,6 @@ func InstallLocalCard(id, name, match string) (Card, error) {
 	return card, err
 }
 
-// legacyBetaPath is the pre-profile store, migrated once on first read.
 func legacyBetaPath() string { return filepath.Join(ConfigDir(), "beta-devices.json") }
 
 type legacyBeta struct {
@@ -418,8 +361,6 @@ type legacyBeta struct {
 	Match string `json:"match"`
 }
 
-// MigrateLegacyBeta turns the old beta-devices.json entries into card folders.
-// The old file is renamed, never deleted, so a failed migration is recoverable.
 func MigrateLegacyBeta() error {
 	data, err := os.ReadFile(legacyBetaPath())
 	if err != nil {
@@ -448,8 +389,6 @@ func MigrateLegacyBeta() error {
 	return nil
 }
 
-// WriteFileAtomic writes through a sibling temp file and a rename, so a
-// crash never leaves a half-written card, index or preference file.
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -478,8 +417,6 @@ func WriteFileAtomic(path string, data []byte) error {
 	return os.Rename(name, path)
 }
 
-// mergeMaps applies a sparse override: objects merge recursively, everything
-// else (arrays included) replaces. nil base/over are treated as empty.
 func mergeMaps(base, over any) any {
 	bm, bok := base.(map[string]any)
 	om, ook := over.(map[string]any)
@@ -499,7 +436,6 @@ func mergeMaps(base, over any) any {
 	return out
 }
 
-// Encode renders a card with stable indentation, ready for git.
 func Encode(c Card) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -509,10 +445,6 @@ func Encode(c Card) []byte {
 	return buf.Bytes()
 }
 
-// removeMoveHelper drops what the Move profile deployed outside the store. It
-// releases first: uninstalling while the Move is the selected interface must
-// put the graph and its defaults back, or the 44.1 kHz pin would outlive the
-// only helper able to undo it.
 func removeMoveHelper() {
 	home, err := os.UserHomeDir()
 	if err != nil {

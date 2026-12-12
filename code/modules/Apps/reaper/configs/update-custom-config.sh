@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# Snapshot the current REAPER config into configs/custom/ for shipping.
-#
-# setup-reaper-config.sh copies everything under custom/ (except .gitkeep and
-# README.md) over the REAPER resource path, so this script mirrors the pieces
-# that make up a tuned install:
-#   reaper.ini               global settings + track/item layout choices
-#   reaper-themeconfig.ini   Reapertips / Default Theme Adjuster values/layouts
-#   reaper-extstate.ini      Theme Adjuster v6/v7 UI state
-#   reaper-kb.ini            custom actions (SCR/KEY entries)
-#   reapack.ini              ReaPack repositories and install settings
-#   reaper-screensets.ini    saved screensets
-#   reaper-menu.ini          floating toolbar / menu layout
-#   S&M*.ini, sws-*.ini, BR.ini  SWS settings (cyclactions, auto-colour, BR)
-#   reaper-fxtags.ini        FX category tags
-#   ReaPack/registry.db      installed ReaPack packages (paths are relative)
-#   Scripts/                 the whole Lua/EEL script tree (+ images, __startup.lua)
-#   ReaImGui/                script window sizes/positions and dock/table settings
-#   Effects/                 JSFX and their .jsfx-inc dependencies
-#   FXChains/, TrackTemplates/, ProjectTemplates/  exported chains/templates
-#   UserPlugins/               only the binaries listed in extra-user-plugins.list
-#
-# Deliberately NOT copied: extension binaries managed by the modules (ReaPack,
-# SWS, ReaImGui), Data/ (generated), the rest of ReaPack/ (package cache),
-# licence files, and machine-bound ini keys.
-#
-# In reaper.ini the [nag] section and the theme/splash pointers are stripped:
-# the config installer writes lastthemefn5, splash and splashimage itself with
-# the real paths of the machine it is installed on.
-#
-# Usage: ./update-custom-config.sh
-#        REAPER_RESOURCE_PATH=/path/to/REAPER ./update-custom-config.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,8 +18,6 @@ if command -v pgrep >/dev/null 2>&1 && pgrep -x reaper >/dev/null 2>&1; then
   warn "REAPER is running: its ini may be rewritten on exit. Close it for a clean snapshot."
 fi
 
-# Plain copies: theme/layouts, custom actions, ReaPack repository list,
-# screensets, toolbar/menu and SWS settings.
 for f in reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini \
          reaper-screensets.ini reaper-menu.ini reaper-fxtags.ini BR.ini \
          'S&M.ini' 'S&M_Cyclactions.ini' sws-autocoloricon.ini; do
@@ -64,8 +31,6 @@ for f in reaper-themeconfig.ini reaper-extstate.ini reaper-kb.ini reapack.ini \
   fi
 done
 
-# The installed-package database, not the ReaPack cache. Its paths are
-# resource-relative, so it travels with the shipped Scripts/Effects trees.
 mkdir -p "$DEST/ReaPack"
 if [[ -f "$RES/ReaPack/registry.db" ]]; then
   cp -f -- "$RES/ReaPack/registry.db" "$DEST/ReaPack/registry.db"
@@ -73,7 +38,6 @@ else
   rm -f -- "$DEST/ReaPack/registry.db"
 fi
 
-# Sanitised global settings.
 python3 - "$RES/reaper.ini" "$DEST/reaper.ini" <<'PY'
 import sys
 
@@ -90,8 +54,6 @@ for line in open(src, encoding="utf-8", errors="replace").read().splitlines():
 open(dst, "w", encoding="utf-8").write("\n".join(out).rstrip() + "\n")
 PY
 
-# Script trees, script-window settings, chains/templates. Replace each tree so
-# removed files do not linger in the shipped config.
 rm -rf -- "$DEST/SMB"   # SMB dropped: not used and no longer shipped
 for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates; do
   if [[ -d "$RES/$d" ]]; then
@@ -101,14 +63,11 @@ for d in Scripts ReaImGui Effects FXChains TrackTemplates ProjectTemplates; do
   else
     rm -rf -- "$DEST/$d"
   fi
-  # Keep empty folders tracked in git; the installer ignores .gitkeep files.
   if [[ -d $DEST/$d ]] && ! find "$DEST/$d" -mindepth 1 -print -quit | grep -q .; then
     : > "$DEST/$d/.gitkeep"
   fi
 done
 
-# Extra binary extensions: only what the dedicated list names, never the
-# ones the modules install themselves.
 LIST="$HERE/extra-user-plugins.list"
 mkdir -p "$DEST/UserPlugins"
 wanted=()
@@ -145,10 +104,6 @@ if ! find "$DEST/UserPlugins" -mindepth 1 -print -quit | grep -q .; then
   : > "$DEST/UserPlugins/.gitkeep"
 fi
 
-# Paths are shipped home-relative: $HOME becomes ~ (expanded again by
-# setup-reaper-config.sh on the target machine). Any other machine-specific
-# path — another user's /home, a removable drive under /run/media/<user> — is
-# dropped so no username is ever committed.
 python3 - "$DEST" <<'PY'
 import os, sys
 from pathlib import Path

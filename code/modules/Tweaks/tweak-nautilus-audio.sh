@@ -1,39 +1,4 @@
 #!/usr/bin/env bash
-# tweak-nautilus-audio.sh — Nautilus right-click audio tools: PACPL + makesfz.
-#
-# Adds two entries to Nautilus' right-click **Scripts** submenu:
-#
-#   Convert Audio (PACPL) — Perl Audio Converter (pacpl, AUR): converts the
-#     selected files to MP3/FLAC/OGG/OPUS/WAV/M4A/AIFF/WV through a small
-#     tui-kit Go picker (mosquitOmarchy-audio-convert, themed like the other
-#     TUIs), opened in a terminal. Tags are kept. The overwrite question is
-#     asked ONLY when at least one output file already exists. The encoder set
-#     (vorbis-tools, opus-tools, sox, flac, lame, wavpack, ffmpeg) is installed
-#     with it so the common formats work out of the box.
-#
-#   Make SFZ — makesfz (single bash script from rock-hopper/makesfz, public
-#     domain): turns the selected WAV/FLAC/OGG samples into .sfz sampler
-#     instrument definition files, in a terminal (foot, fallback xterm). Its
-#     interactive mode asks for the mapping: one .sfz per sample spanning the
-#     keyboard, or a single multi-sample map (-s), key ranges, velocity layers
-#     grouped by name prefix/suffix or sub-directory.
-#
-# Nautilus watches ~/.local/share/nautilus/scripts, so both entries appear
-# without restarting it. The scripts are written here (not shipped as extra
-# files) and carry a marker; a same-named file without that marker is the
-# user's and is never overwritten or deleted.
-#
-# Idempotent: may be re-run without risk. --remove deletes the two managed
-# Nautilus scripts, ~/.local/bin/makesfz and the converter TUI. pacpl and the
-# encoders stay installed (remove them by hand if unwanted), because pacman
-# packages are shared with the rest of the system.
-#
-# Usage:
-#   ./tweak-nautilus-audio.sh            # apply (idempotent)
-#   ./tweak-nautilus-audio.sh --status   # current state, changes nothing
-#   ./tweak-nautilus-audio.sh --remove   # drop the scripts, makesfz and the TUI
-#   ./tweak-nautilus-audio.sh -y         # accepted, no prompt (there is none)
-#   ./tweak-nautilus-audio.sh -h
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
 
@@ -52,17 +17,11 @@ MARK="# managed by mosquitOmarchy (tweak-nautilus-audio)"
 
 YES=0
 
-# ---------------------------------------------------------------------------
-# Tools
-# ---------------------------------------------------------------------------
 install_audio_tools() {
   local c missing=()
   for c in pacpl oggenc opusenc sox flac lame wavpack ffmpeg; do
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
-  # pacpl loads these at startup, but its AUR package does not declare them:
-  # without them it dies with "Can't locate File/Util.pm". Check the modules
-  # themselves instead of trusting a package name.
   local m
   for m in File::Util Ogg::Vorbis::Header String::ShellQuote; do
     perl -M"$m" -e1 >/dev/null 2>&1 || missing+=("$m")
@@ -73,16 +32,9 @@ install_audio_tools() {
   fi
   require_yay || return 1
   if ! command -v pacpl >/dev/null 2>&1; then
-    # An interrupted earlier run can leave a truncated source in yay's cache;
-    # makepkg then fails every later run on a checksum that can never pass
-    # ("pacpl-6.1.3.tar.bz2 ... FAILED", bzip2 "trailing garbage after EOF").
-    # Clearing just this package's build cache makes yay fetch it again; the
-    # dependency caches are separate and survive.
     rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/yay/pacpl"
   fi
   msg "Installing pacpl (AUR) + encoders: ${missing[*]}"
-  # One yay call for AUR and repo packages alike; --needed keeps a re-run free.
-  # The three perl-* packages are pacpl's undeclared startup modules.
   yay -S --needed --noconfirm pacpl \
     perl-file-util perl-ogg-vorbis-header perl-string-shellquote \
     vorbis-tools opus-tools sox flac lame wavpack ffmpeg || {
@@ -97,8 +49,6 @@ install_makesfz() {
   mkdir -p "$BIN_DIR"
   local tmp
   tmp="$(mktemp "$BIN_DIR/.makesfz.XXXXXX")"
-  # Download to a temp next to the target so the move is atomic. If the network
-  # is down but a working copy exists, keep it instead of failing the tweak.
   if curl -fsSL --max-time 30 "$MAKESFZ_URL" -o "$tmp" \
      && [[ -s $tmp ]] && head -1 "$tmp" | grep -q 'bash'; then
     chmod 755 "$tmp"
@@ -132,9 +82,6 @@ install_convert_tui() {
   ok "converter TUI: $CONVERT_BIN"
 }
 
-# ---------------------------------------------------------------------------
-# Nautilus scripts
-# ---------------------------------------------------------------------------
 install_nautilus_script() { # $1 = path; content on stdin
   local path="$1" tmp
   if [[ -e $path ]] && ! grep -qF -- "$MARK" "$path" 2>/dev/null; then
@@ -209,9 +156,6 @@ SFZ
   ok "Nautilus: right-click → Scripts → Convert Audio (PACPL) / Make SFZ"
 }
 
-# ---------------------------------------------------------------------------
-# Status / remove
-# ---------------------------------------------------------------------------
 show_status() {
   msg "nautilus-audio status:"
   if command -v pacpl >/dev/null 2>&1; then
@@ -272,9 +216,6 @@ case "${1:-}" in
   *) err "Unknown option: $1 (supported: -y --status --remove)"; exit 1 ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Apply
-# ---------------------------------------------------------------------------
 msg "== 1/4 Audio tools (pacpl + encoders) =="
 install_audio_tools
 

@@ -43,8 +43,6 @@ func TestSpaceLineUnknownParts(t *testing.T) {
 	}
 }
 
-// A known but tiny payload must never read "0 KiB": it gets the bananas
-// stand-in on both halves, exactly like an unknown size.
 func TestSpaceLineTinyPayloadIsBananas(t *testing.T) {
 	for _, kb := range []int64{0, 512, spaceTinyKB - 1} {
 		line := spaceLine("install", DiskRec{FreeKB: 10 * 1024 * 1024, NeedKB: kb})
@@ -58,7 +56,6 @@ func TestSpaceLineTinyPayloadIsBananas(t *testing.T) {
 			t.Fatalf("freed %d KiB rendered as %q, want bananas", kb, line)
 		}
 	}
-	// The threshold itself is a real size, not a stand-in.
 	if line := spaceLine("uninstall", DiskRec{FreedKB: spaceTinyKB}); line != "Disk: frees ~1 MiB" {
 		t.Fatalf("threshold rendered as %q", line)
 	}
@@ -139,8 +136,6 @@ func TestSpaceWarningSetsBlink(t *testing.T) {
 	}
 }
 
-// The warning must always sit on its own line: glued to the disk estimate it
-// could be wrapped in half, so the phrase flickered across two rows.
 func TestSpaceWarningGetsItsOwnLine(t *testing.T) {
 	m := model{nav: []screen{scrConfirm}}
 	m.spaceSeq = 1

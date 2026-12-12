@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Both pkexec paths must discard a SHELL value not listed in /etc/shells.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

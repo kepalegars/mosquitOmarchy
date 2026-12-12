@@ -1,30 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Zen Browser config (plugins + settings + chrome theme)
-# =============================================================================
-# Deploys the user's Zen browser configuration into the ACTIVE profile:
-#   - extensions (XPI from seed/extensions/) -> <profile>/extensions/
-#   - extension settings (preferences/settings JSON) -> <profile>/
-#   - chrome (zen-themes.css + zen-themes/ from seed/chrome/) -> <profile>/chrome/
-#
-# The seed/ directory is the canonical copy kept in this repository (refreshed
-# via code/modules/Apps/zen under the "apps" module handling zen-browser-bin). The
-# active profile is detected from $HOME/.config/zen/profiles.ini:
-#   1. the [Install...] block (Default=<profile>) — what zen-bin actually runs,
-#   2. fallback: the [Profile...] block marked Default=1,
-#   3. fallback: the profile with the most recently modified places.sqlite.
-# Installs the zen-browser-bin package itself when it is missing (the module no
-# longer relies on a global `deps` manifest).
-#
-# Usage:
-#   ./setup-zen.sh                    # deploy the seed config into the active profile
-#   ./setup-zen.sh -y                 # non-interactive (overwrite existing files)
-#   ./setup-zen.sh --status           # report the active profile + applied state
-#   ./setup-zen.sh --remove           # remove what this module deployed
-#
-# NOTE: only files this module owns (exact copies of the seed) are overwritten
-# without asking; anything the user hand-tweaked is preserved (asked first).
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"
 set -euo pipefail
@@ -57,34 +31,25 @@ esac; done
 
 [[ -d $SEED_DIR ]] || { err "seed/ directory missing ($SEED_DIR) — module incomplete."; exit 1; }
 
-# -----------------------------------------------------------------------------
-# Active profile resolution
-# -----------------------------------------------------------------------------
 zen_active_profile() {
   [[ -f $PROFILES_INI ]] || return 1
-  # 1. [Install...] block: the profile that install actually runs (Default=).
   local prof
   prof="$(awk -v FS='=' '
     /^\[/ { in_install = ($0 ~ /^\[Install/) }
     in_install && /^Default=/ { print $2; exit }
   ' "$PROFILES_INI")"
   [[ -n $prof ]] && { [[ -d "$ZEN_CFG/$prof" ]] && { printf '%s' "$prof"; return 0; } }
-  # 2. [Profile...] block marked Default=1.
   prof="$(awk -v FS='=' '
     /^\[/ { in_profile = ($0 ~ /^\[Profile/); default_after = 0 }
     in_profile && /^Default=1$/ { default_after = 1 }
     in_profile && default_after && /^Path=/ { print $2; exit }
   ' "$PROFILES_INI")"
   [[ -n $prof ]] && { [[ -d "$ZEN_CFG/$prof" ]] && { printf '%s' "$prof"; return 0; } }
-  # 3. The profile with the most recently modified places.sqlite.
   prof="$(cd "$ZEN_CFG" 2>/dev/null && ls -td */*/places.sqlite 2>/dev/null | head -1 || true)"
   [[ -n $prof ]] && { printf '%s' "${prof%/*/places.sqlite}"; return 0; }
   return 1
 }
 
-# -----------------------------------------------------------------------------
-# Helpers
-# -----------------------------------------------------------------------------
 ask() {
   $YES && return 0
   local r; read -rp "$1 [y/N] " r; [[ ${r:-n} =~ ^[yY] ]]
@@ -97,9 +62,6 @@ file_content_differs() { # file seed_file -> 0 if different, 1 if equal/absent
 
 count_seed_extensions() { compgen -G "$SEED_DIR/extensions/*.xpi" >/dev/null 2>&1 && ls "$SEED_DIR"/extensions/*.xpi 2>/dev/null | wc -l || echo 0; }
 
-# -----------------------------------------------------------------------------
-# --status
-# -----------------------------------------------------------------------------
 do_status() {
   info "Zen Browser config module — status"
   echo "  • zen-browser-bin package: $(pkg_has() { command -v pacman >/dev/null && pacman -Q zen-browser-bin &>/dev/null; } && pkg_has && echo installed || echo 'not installed (run this module to install it)')"
@@ -122,9 +84,6 @@ do_status() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# --remove
-# -----------------------------------------------------------------------------
 do_remove() {
   local prof; prof="$(zen_active_profile || true)"
   [[ -n $prof ]] || { warn "Active profile not found — nothing removed."; return 0; }
@@ -161,9 +120,6 @@ do_remove() {
   warn "zen-browser-bin itself stays installed (uninstall via the apps module or: sudo pacman -Rns zen-browser-bin)"
 }
 
-# -----------------------------------------------------------------------------
-# Deploy
-# -----------------------------------------------------------------------------
 deploy() {
   info "Deploying the Zen config into the active profile"
   pkg_has_zen() { command -v pacman >/dev/null && pacman -Q zen-browser-bin &>/dev/null; }
@@ -188,11 +144,9 @@ deploy() {
   [[ -f $PROFILES_INI ]] || { warn "$PROFILES_INI missing — install first."; return 1; }
   echo "  • Active profile: $prof"
 
-  # Custom files (not module-owned) are preserved and reported.
   local deployed=0 changed=0
   local seed profile
 
-  # 1) Extensions
   for seed in "$SEED_DIR"/extensions/*.xpi; do
     [[ -f $seed ]] || continue
     profile="$ZEN_CFG/$prof/extensions/${seed##*/}"
@@ -211,7 +165,6 @@ deploy() {
     fi
   done
 
-  # 2) Extension settings
   for seed in "$SEED_DIR"/extension-preferences.json "$SEED_DIR"/extension-settings.json; do
     [[ -f $seed ]] || continue
     profile="$ZEN_CFG/$prof/${seed##*/}"
@@ -230,7 +183,6 @@ deploy() {
     fi
   done
 
-  # 3) chrome (zen-themes.css + zen-themes/)
   for seed in "$SEED_DIR"/chrome/*; do
     [[ -e $seed ]] || continue
     if [[ -d $seed ]]; then
@@ -260,9 +212,6 @@ deploy() {
   warn "Restart Zen (or open a new window) for the changes to take effect."
 }
 
-# -----------------------------------------------------------------------------
-# MAIN
-# -----------------------------------------------------------------------------
 if $STATUS_ONLY; then do_status; exit 0; fi
 if $REMOVE; then do_remove; exit 0; fi
 deploy

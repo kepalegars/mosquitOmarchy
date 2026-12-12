@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# schwung-manager-webapp — Schwung Manager in a dedicated Chromium profile
-#
-# Schwung (the Move device's community module system) serves its manager
-# UI on http://move[N].local:7700. This wrapper opens it in its own
-# browser profile (no collision with the Move Manager webapp on port 80,
-# and any future host-side schwung module downloads can be scoped here).
-#
-# Only one instance of this profile runs at a time (same singleton logic
-# as move-manager-webapp). The download folder is NOT specialized here:
-# schwung installs modules directly on the Move over the network; there
-# is nothing host-side to deposit into <projects>/ablbundle.
 set -euo pipefail
 
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/move-session"
@@ -31,9 +20,6 @@ close_existing_instance() {
 
 close_existing_instance
 
-# The browser comes from the shared resolver (Extras → Web app browser, else
-# Omarchy's rule: Chromium-based default, else Chrome). The profile is a plain
-# Chromium profile, so every Chromium browser reuses it in place.
 BROWSER_HELPER="$(dirname "$(readlink -f "$0")")/mosquitomarchy-webapp-browser"
 [[ -x $BROWSER_HELPER ]] || BROWSER_HELPER="$(command -v mosquitomarchy-webapp-browser || true)"
 BROWSER_BIN="$("$BROWSER_HELPER" 2>/dev/null || true)"

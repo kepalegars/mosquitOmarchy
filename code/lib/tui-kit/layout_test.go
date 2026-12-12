@@ -7,17 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// TestPickerRowWidthsAreUniform is the invariant a picker rests on: every
-// rendered row occupies the same number of columns. With a uniform block width
-// every line gets the same left pad, so a list cannot stair-step and one long
-// row cannot drag its neighbours out of line with it.
-//
-// The tree builder deliberately keeps its own indent and tick inside the label
-// — that is the house style across the APKs. What has to be uniform is the
-// WIDTH, not the label's contents.
 func TestPickerRowWidthsAreUniform(t *testing.T) {
-	// The shape that used to break it: one very long folder label, one even
-	// longer leaf label, and a collapsed folder in the middle.
 	items := []PickerItem{
 		{Display: "Apps", Value: "cat:apps", Folder: true, Fold: FoldExpanded, Suffix: "  (0/2)"},
 		{Display: "    └─ ableton - v1.0.0", Value: "a", Badge: "○"},
@@ -49,9 +39,6 @@ func TestPickerRowWidthsAreUniform(t *testing.T) {
 	}
 }
 
-// A greyed row must still show its Suffix. That is where the preinstalls screen
-// keeps "(already removed)" and "(your own app — kept)", so dropping it left
-// every disabled row as a bare name with no reason attached.
 func TestDisabledRowKeepsItsSuffix(t *testing.T) {
 	items := []PickerItem{
 		{Display: "Firefox", Value: "firefox", Badge: "○"},
@@ -67,9 +54,6 @@ func TestDisabledRowKeepsItsSuffix(t *testing.T) {
 	}
 }
 
-// ← has to close the category the cursor is IN, not only when it sits on the
-// category's title. That is the whole point of TreeParentOf: the nearest
-// folder row above the cursor is its owner, leaf or not.
 func TestTreeParentOf(t *testing.T) {
 	items := []PickerItem{
 		{Value: TreeValue(TreeFolderPrefix, "apps")},
@@ -99,7 +83,6 @@ func TestTreeParentOf(t *testing.T) {
 	}
 }
 
-// The same question for a host whose rows use their own prefixes.
 func TestParentFolderOfCustomPrefix(t *testing.T) {
 	items := []PickerItem{
 		{Value: "status-cat:apps"},
@@ -114,9 +97,6 @@ func TestParentFolderOfCustomPrefix(t *testing.T) {
 	if got, ok := ParentFolderOf(items, "status-cat:", "status-cat:apps"); !ok || got != "apps" {
 		t.Errorf("ParentFolderOf(status-cat:apps) = %q,%v want apps,true", got, ok)
 	}
-	// "back" is a trailing row that happens to sit after a folder, so the walk
-	// finds that folder. The kit cannot know "back" is special: hosts filter
-	// with their own row kinds (tuikit.IsTerminalValue) when it matters.
 	if _, ok := ParentFolderOf(items, "status-cat:", ""); ok {
 		t.Error("an empty value has no parent folder")
 	}

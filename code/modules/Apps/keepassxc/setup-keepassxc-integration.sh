@@ -1,59 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - KeePassXC (password manager + BROWSER INTEGRATION)
-# =============================================================================
-# This module keeps KeePassXC as your personal password manager and wires the
-# KeePassXC-Browser extension to it. It does NOT touch Omarchy's system keyring:
-# gnome-keyring keeps serving the freedesktop.org Secret Service
-# (org.freedesktop.secrets) for apps (Chromium "Safe Storage", kDrive tokens,
-# libsecret/secret-tool, …), exactly as Omarchy ships it.
-#
-# WHY (history): an earlier version of this module REPLACED gnome-keyring with
-# KeePassXC (D-Bus override + gnome-keyring masked + [FdoSecrets] Enabled=true).
-# That made KeePassXC answer every "give me my secret" request from Chromium,
-# which shows an "app requests access to Chromium Safe Storage" prompt on EVERY
-# launch — even after "allow all & future" — and left apps that already had a
-# secret in gnome-keyring (kDrive, for example) unable to read it, so they asked
-# to log in again on every boot. KeePassXC FdoSecrets cannot import the existing
-# gnome-keyring store, so the two simply do not mix for app secrets.
-#
-# The old takeover is still available (opt-in) with --secret-service for anyone
-# who really wants KeePassXC to own org.freedesktop.secrets.
-#
-# What the DEFAULT apply does (idempotent):
-#   1. Ensures the keepassxc package (pacman).
-#   2. REVERTS any previous takeover so Omarchy's gnome-keyring serves the
-#      Secret Service again (removes the D-Bus override, restores the backup,
-#      removes the gnome-keyring autostart shadow, unmasks gnome-keyring-daemon,
-#      sets [FdoSecrets] Enabled=false) and starts gnome-keyring.
-#   3. Installs the KeePassXC-Browser native-messaging manifests for both
-#      Firefox/Zen and Chromium, and enables tray-on-close.
-#   4. Pins the default .kdbx so KeePassXC opens your database instead of
-#      offering "create a new database" on every launch.
-#
-# Usage:
-#   ./setup-keepassxc-integration.sh                  # apply (browser integration)
-#   ./setup-keepassxc-integration.sh --secret-service # ALSO replace gnome-keyring (old behaviour)
-#   ./setup-keepassxc-integration.sh --status         # status
-#   ./setup-keepassxc-integration.sh --window-rule    # (re)apply ONLY the Hyprland rule
-#   ./setup-keepassxc-integration.sh --remove         # undo this module (browser manifests + pin + any takeover)
-#   ./setup-keepassxc-integration.sh -y               # non-interactive (nothing asked)
-#
-# Settings that stay manual BY DESIGN (encrypted in the database, not scriptable):
-#   • KeePassXC → Tools → Settings → Browser Integration → tick the browsers you
-#     use and "Connect to database on startup"; then, in the browser, click the
-#     KeePassXC-Browser icon → Connect and grant access.
-#   • When switching to --secret-service: Database → Database Settings → Secret
-#     Service Integration → expose a group.
-#
-# KEEPASSXC module — was in code/modules/Plugins/, now lives in code/modules/Apps/
-# (the module is an APP manager, no longer a plugin. Done in depth: module
-# path, README link, app folder and the TUI 'i' info all point here).
-#
-# Source: keepassxc-browser wiki "Native-messaging-script-files" (the manifest
-# templates), keepassxc docs topics/SecretService.adoc (the --secret-service
-# opt-in), and issues #6274/#13464 (why masking gnome-keyring breaks apps).
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 set -euo pipefail
@@ -73,7 +18,6 @@ KPXC_INI_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/keepassxc"
 KPXC_INI="$KPXC_INI_DIR/keepassxc.ini"
 KPXC_INI_BAK="$KPXC_INI.pre-keepassxc"
 KPXC_PROXY="/usr/bin/keepassxc-proxy"
-# KeePassXC-Browser extension ids (stable store id, and the Edge id).
 KPXC_CHROME_ID="oboonakemofpalcgghocfoadofidjkkk"
 KPXC_EDGE_ID="pdffhmdngciaglkoonimfcmckehcpafo"
 
@@ -88,7 +32,6 @@ for a in "$@"; do case "$a" in
 esac; done
 MODE="${MODE:-apply}"
 
-# ─── low-level: keepassxc.ini [FdoSecrets] flag ──────────────────────────────
 set_fdo_enabled(){
   local enabled="$1"
   [[ -f $KPXC_INI ]] || { mkdir -p "$KPXC_INI_DIR"; printf '\n' > "$KPXC_INI"; }
@@ -115,7 +58,6 @@ print("yes" if c.getboolean("FdoSecrets", "Enabled", fallback=False) else "no")
 PY
 }
 
-# ─── low-level: keepassxc.ini [Browser] flag ─────────────────────────────────
 set_browser_enabled(){
   [[ -f $KPXC_INI ]] || { mkdir -p "$KPXC_INI_DIR"; printf '\n' > "$KPXC_INI"; }
   if [[ ! -e $KPXC_INI_BAK ]]; then cp -f "$KPXC_INI" "$KPXC_INI_BAK"; fi
@@ -131,13 +73,6 @@ with open(p, "w") as fh:
 PY
 }
 
-# ─── low-level: keepassxc.ini tray-on-close ───────────────────────────────────
-# Closing the window must hide KeePassXC to the tray, not quit it: the browser
-# proxy and any secret-service use survive, and the user stops losing it.
-# Three GUI keys, same python pattern as above:
-#   ShowTrayIcon   = the tray icon itself (without it the other two do nothing)
-#   MinimizeToTray = minimize goes to the tray instead of the taskbar
-#   MinimizeOnClose = the X button minimizes instead of quitting
 set_tray_on_close(){
   [[ -f $KPXC_INI ]] || { mkdir -p "$KPXC_INI_DIR"; printf '\n' > "$KPXC_INI"; }
   if [[ ! -e $KPXC_INI_BAK ]]; then cp -f "$KPXC_INI" "$KPXC_INI_BAK"; fi
@@ -167,10 +102,6 @@ print("yes" if ok else "no")
 PY
 }
 
-# ─── Hyprland window rule ────────────────────────────────────────────────────
-# KeePassXC's fixed-size dialogs do not cope with tiling next to other windows,
-# so the module owns the float/center rule itself. The marker is the old tweak's
-# one, so re-running also repairs machines that still carry that (broken) block.
 KPXC_HYPR="$HOME/.config/hypr/hyprland.lua"
 ensure_window_rule(){
   mkdir -p "$(dirname "$KPXC_HYPR")"
@@ -197,19 +128,12 @@ remove_window_rule(){
   ok "Hyprland float/center rule removed."
 }
 
-# ─── browser integration (§3) ────────────────────────────────────────────────
-# KeePassXC-Browser talks to keepassxc-proxy over the browser's native-messaging
-# channel. Each browser reads a JSON manifest from its own directory; KeePassXC
-# normally writes these from its Settings UI, but the Chromium one was missing
-# here — so the extension could never reach KeePassXC ("le link browser ne
-# fonctionne toujours pas"). We write both manifests directly.
 install_browser_manifests(){
   if [[ ! -x $KPXC_PROXY ]]; then
     warn "keepassxc-proxy not found ($KPXC_PROXY) — browser integration unavailable."
     return 0
   fi
 
-  # Firefox / Zen (and other Gecko browsers): ~/.mozilla/native-messaging-hosts
   local ff="$HOME/.mozilla/native-messaging-hosts"
   mkdir -p "$ff"
   cat > "$ff/org.keepassxc.keepassxc_browser.json" <<EOF
@@ -223,8 +147,6 @@ install_browser_manifests(){
 EOF
   ok "Firefox/Zen native-messaging manifest: $ff/org.keepassxc.keepassxc_browser.json"
 
-  # Chromium-family browsers keep per-browser dirs (Chrome and Chromium do not
-  # share one; Brave/Vivaldi are the same family).
   local nm
   for nm in \
     "${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts" \
@@ -262,7 +184,6 @@ remove_browser_manifests(){
   done
 }
 
-# ─── keyring (§2): keep Omarchy's gnome-keyring as the Secret Service ─────────
 start_gnome_keyring(){
   systemctl --user start gnome-keyring-daemon.socket >/dev/null 2>&1 || true
   systemctl --user start gnome-keyring-daemon.service >/dev/null 2>&1 || true
@@ -274,15 +195,10 @@ start_gnome_keyring(){
 
 restore_omarchy_keyring(){
   local changed=0
-  # D-Bus activation override → KeePassXC. Only remove it if it is OURS
-  # (marker) or plainly points at keepassxc, so we never delete a user file.
   if [[ -f $KPXC_DBUS_FILE ]] && grep -qE 'KeePassXCSecretService|Exec=/usr/bin/keepassxc' "$KPXC_DBUS_FILE" 2>/dev/null; then
     rm -f "$KPXC_DBUS_FILE"; changed=1
   fi
   if [[ -f $KPXC_DBUS_BAK ]]; then
-    # The "backup" is only the ORIGINAL owner if it does not itself name
-    # keepassxc — an earlier run of the old module could have backed up its own
-    # override, which would silently re-install the takeover. Discard that case.
     if grep -qE 'KeePassXCSecretService|Exec=/usr/bin/keepassxc' "$KPXC_DBUS_BAK" 2>/dev/null; then
       rm -f "$KPXC_DBUS_BAK"
     else
@@ -290,14 +206,11 @@ restore_omarchy_keyring(){
     fi
     changed=1
   fi
-  # gnome-keyring autostart shadow.
   if [[ -f "$KPXC_AUTOSTART_DIR/$KPXC_AUTOSTART_SHADE" ]]; then
     rm -f "$KPXC_AUTOSTART_DIR/$KPXC_AUTOSTART_SHADE"; changed=1
   fi
-  # Unmask gnome-keyring so D-Bus activation works again.
   systemctl --user unmask gnome-keyring-daemon.service >/dev/null 2>&1 || true
   systemctl --user unmask gnome-keyring-daemon.socket >/dev/null 2>&1 || true
-  # KeePassXC must not claim org.freedesktop.secrets.
   if [[ "$(fdo_enabled)" == yes ]]; then
     set_fdo_enabled false; changed=1
   fi
@@ -310,7 +223,6 @@ restore_omarchy_keyring(){
   start_gnome_keyring
 }
 
-# ─── takeover (§ --secret-service), kept for opt-in ──────────────────────────
 ensure_package(){
   if command -v keepassxc >/dev/null 2>&1; then
     ok "keepassxc package present ($(pacman -Q keepassxc 2>/dev/null | cut -d' ' -f2))"
@@ -382,7 +294,6 @@ takeover_secret_service(){
   info "confirm enabled; Database → Database Settings → expose a group."
 }
 
-# ─── entry points ─────────────────────────────────────────────────────────────
 do_status(){
   echo "package        : $(command -v keepassxc >/dev/null && echo present || echo absent)"
   echo "fdo secrets    : $(fdo_enabled)   (secret service owned by KeePassXC when yes)"
@@ -412,24 +323,16 @@ do_apply(){
   fi
   ensure_package
 
-  # Step 1: make sure Omarchy's keyring is the Secret Service (revert any
-  # previous takeover) — unless the user explicitly asked for the takeover.
   if (( WANT_SECRET_SERVICE )); then
     takeover_secret_service
   else
     restore_omarchy_keyring
   fi
 
-  # Step 2: browser integration (both manifests) + tray-on-close + the
-  # Hyprland float rule (the window is useless tiled next to other windows).
   install_browser_manifests
   set_tray_on_close
   ensure_window_rule
 
-  # Step 3: DEFAULT DATABASE — at the KeePassXC FIRST launch the user chooses
-  # (creates or opens) the ONE .kdbx that everything else should use; this
-  # module records it into keepassxc.ini (pin step) so every FUTURE launch opens
-  # THAT database instead of offering "create a new database" every time.
   if [[ ${MOSQUITOMARCHY_RESTORE:-0} == 1 ]]; then
     info "Default database pin deferred until the backup database is restored."
   elif command -v keepassxc >/dev/null 2>&1; then
@@ -449,7 +352,6 @@ do_apply(){
   hr
 }
 
-# Utility for the module info (_i) as well: the .kdbx we pinned, if any.
 pin_info(){
   echo -n ""
   local p
@@ -463,9 +365,6 @@ do_remove(){
   remove_browser_manifests
   remove_window_rule
   ok "KeePassXC database and settings were NEVER touched — they stay installed."
-  # Un-pin the remembered default database (the user's own). The whole
-  # Remember* / LastOpened* block is dropped from keepassxc.ini; the backup
-  # .pre-keepassxc stays untouched.
   if [[ -f "$(dirname "${BASH_SOURCE[0]}")/keepassxc-default-database.sh" ]]; then
     bash "$(dirname "${BASH_SOURCE[0]}")/keepassxc-default-database.sh" --clear \
       && ok "Default-database pin cleared (stock behaviour — no remembered .kdbx)." \

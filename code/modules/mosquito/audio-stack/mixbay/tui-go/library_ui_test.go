@@ -40,8 +40,6 @@ func TestLibraryTabsSplitInstalledAndAvailable(t *testing.T) {
 	m.libraryTab = libAvailable
 	available := ""
 	for _, it := range m.libraryItems() {
-		// repo rows plus cards embedded in the binary but not published there
-		// (the Move); nothing else belongs in Available.
 		if it.Value != "" && !strings.HasPrefix(it.Value, "repo:") &&
 			!strings.HasPrefix(it.Value, "native:") {
 			t.Errorf("available tab holds an unexpected row, got %q", it.Value)
@@ -51,8 +49,6 @@ func TestLibraryTabsSplitInstalledAndAvailable(t *testing.T) {
 	if !strings.Contains(available, "New Card") || !strings.Contains(available, "○") {
 		t.Errorf("available tab missing the installable card:\n%s", available)
 	}
-	// The Move ships in the binary, not in the repo: it must still be
-	// installable from this tab, offline, and removable again.
 	if !strings.Contains(available, "Ableton Move") {
 		t.Errorf("available tab missing the embedded Move profile:\n%s", available)
 	}
@@ -61,9 +57,6 @@ func TestLibraryTabsSplitInstalledAndAvailable(t *testing.T) {
 	}
 }
 
-// Every selectable library row must answer Tab. Tab and Enter share one
-// prefix parser, so a future row source that forgets it fails here instead of
-// silently ignoring keys as the `native:` Move did.
 func TestEveryLibraryRowTogglesWithTab(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if _, err := profiles.InstallLocalCard("quantum-es4", "PreSonus Quantum ES 4", "Quantum ES"); err != nil {
@@ -198,12 +191,10 @@ func TestProfilesSquareBlinkAndUpdate(t *testing.T) {
 	if got := badge(m); got != "■" {
 		t.Fatalf("update available should hold the square solid, got %q", got)
 	}
-	// A repo card that is not installed is news too: the row is the gateway
-	// to the profiles tab, so the square must be visible on arrival.
 	m.libraryIndex.Cards = append(m.libraryIndex.Cards, profiles.IndexCard{
 		ID: "new-card", Display: "New Card", Version: "v1",
 	})
-	m.libraryIndex.Cards = m.libraryIndex.Cards[1:] // only the uninstalled card remains
+	m.libraryIndex.Cards = m.libraryIndex.Cards[1:]
 	if got := badge(m); got != "■" {
 		t.Fatalf("new repo profile should show the square, got %q", got)
 	}
@@ -211,7 +202,7 @@ func TestProfilesSquareBlinkAndUpdate(t *testing.T) {
 
 func TestSettingsListsProfilesThenFoundation(t *testing.T) {
 	old := levelsGuardEnabled
-	levelsGuardEnabled = func() bool { return true } // no install notice row
+	levelsGuardEnabled = func() bool { return true }
 	t.Cleanup(func() { levelsGuardEnabled = old })
 	m := model{}
 	var rows []tuikit.PickerItem
@@ -225,9 +216,6 @@ func TestSettingsListsProfilesThenFoundation(t *testing.T) {
 	}
 }
 
-// The install notice is the only place a fully absent Levels Guard is
-// mentioned: no helper and no plugin means Mixbay loses its exclusive volume
-// control. A partial install is the watcher's repair notice instead.
 func TestSettingsNoticeOnlyWhenLevelsGuardMissing(t *testing.T) {
 	old := levelsGuardEnabled
 	t.Cleanup(func() { levelsGuardEnabled = old })
@@ -337,8 +325,6 @@ func TestUninstallRecapIncludesEmbeddedCards(t *testing.T) {
 	}
 }
 
-// A card with no integration must not hear about douze or oscmix. The last RME
-// profile, on the other hand, must say oscmix goes with it.
 func TestUninstallRecapNamesOnlyTheCardsIntegration(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if _, err := profiles.InstallLocalCard("ugm192-test", "ESI UGM192", "UGM192"); err != nil {
@@ -467,7 +453,6 @@ func TestLibrarySearchFiltersBothTabs(t *testing.T) {
 	if !strings.Contains(rows, "RME Fireface 802") || strings.Contains(rows, "Quantum") {
 		t.Fatalf("available search did not narrow the list:\n%s", rows)
 	}
-	// Closing clears the text and restores the full list.
 	closed, _ := got.libraryKey(tea.KeyMsg{Type: tea.KeyEsc})
 	got = closed.(model)
 	if got.libraryFilterOpen || got.libraryFilterText != "" {
@@ -477,7 +462,6 @@ func TestLibrarySearchFiltersBothTabs(t *testing.T) {
 		t.Fatalf("full list not restored: %+v", got.availableItems())
 	}
 
-	// Installed tab: the same key filters installed cards (seeded EVO/SSL…).
 	got.libraryTab = libInstalled
 	got.libraryFilterText = "ssl"
 	if rows := got.libraryItems(); len(rows) != 1 || !strings.Contains(rows[0].Display, "SSL 12") {

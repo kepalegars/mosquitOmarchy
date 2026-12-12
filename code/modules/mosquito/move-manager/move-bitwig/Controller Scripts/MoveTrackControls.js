@@ -39,20 +39,15 @@ var MoveTrackControls = {
             scene.color().markInterested();
             scene.exists().markInterested();
         }
-        // Per-track observers (exists/color/arm/selected) are registered by
-        // MoveNavigation on the shared trackBank.
     },
 
     /**
      * Write desired LED state (called from flush)
      */
     updateLEDs: function () {
-        // 1. Mute button (white LED): lit when selected track muted or soloed
         var lit = this.cursorTrack.mute().get() || this.cursorTrack.solo().get();
         MoveProtocol.ledCC(MoveHardware.CC.MUTE, lit ? 127 : 0);
 
-        // 2. Track buttons 1-4 (RGB, idx = CC 43..40):
-        //    white = selected, red = armed, track color otherwise
         for (var i = 0; i < 4; i++) {
             var cc = MoveHardware.CC.TRACK_SELECT_1 - i; // 43, 42, 41, 40
             var track = this.trackBank.getItemAt(i);
@@ -68,7 +63,6 @@ var MoveTrackControls = {
             }
         }
 
-        // 3. Record Arm on the Sample button RGB ring (idx = CC 118)
         var armed = this.cursorTrack.arm().get();
         MoveProtocol.ledRGB(MoveHardware.CC.SAMPLE, armed ? 1.0 : 0, 0, 0);
     },
@@ -78,7 +72,6 @@ var MoveTrackControls = {
      * Needs both presses (127) and releases (0).
      */
     handleCC: function (cc, value, modifiers) {
-        // --- Mute: tap = action, hold = modifier -------------------------
         if (cc === MoveHardware.CC.MUTE) {
             if (value === 127) {
                 modifiers.mute = true;
@@ -98,7 +91,6 @@ var MoveTrackControls = {
             return true;
         }
 
-        // --- Track buttons (CC 43..40 = tracks 1..4) ---------------------
         if (cc >= MoveHardware.CC.TRACK_SELECT_4 && cc <= MoveHardware.CC.TRACK_SELECT_1) {
             var idx = MoveHardware.CC.TRACK_SELECT_1 - cc; // 43 -> 0 ... 40 -> 3
 
@@ -127,7 +119,6 @@ var MoveTrackControls = {
                 return true;
             }
 
-            // Plain press: select; double-press: toggle arm
             this.heldTrack = idx;
             var now = Date.now();
             if (now - this.lastPressMs[idx] < this.DOUBLE_PRESS_MS) {
@@ -141,7 +132,6 @@ var MoveTrackControls = {
 
         if (value === 0) return false;
 
-        // --- Record Arm (Sample button) ----------------------------------
         if (cc === MoveHardware.CC.SAMPLE) {
             this.cursorTrack.arm().toggle();
             return true;

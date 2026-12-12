@@ -1,14 +1,3 @@
-// Command mosquito-mixbay-tui is the terminal interface for mosquitomixbay,
-// the mosquitOmarchy USB-audio control bay (Audient EVO 8/4, SSL 12 via douze,
-// RME Fireface UCX II / ESI UGM192 via ALSA, user-added beta interfaces).
-//
-// One Go binary, two faces (same architecture as the sibling manager TUIs):
-//   - no arguments → the interactive Bubble Tea TUI (the ONLY interface),
-//   - with arguments → the non-interactive backend (see cli.go) used by the
-//     mosquito-mixbay-actions dispatcher, scripts and live-mode hooks.
-//
-// The dispatcher mosquito-mixbay (bash, next to this directory) owns the
-// terminal handling (foot/xterm fallback) and the single-instance gate.
 package main
 
 import (
@@ -19,8 +8,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// tuiPidFile lets `mixbay-startup --install-card` wake the running TUI with
-// SIGUSR1. The dispatcher's own pidfile points at its shell, not this process.
 func tuiPidFile() string {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {

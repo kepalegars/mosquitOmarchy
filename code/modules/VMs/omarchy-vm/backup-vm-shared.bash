@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 
-# Preserve a VM's configured shared directory before its VM directory is removed.
 backup_vm_shared_folder(){
   local vm_dir="$1" backup_dir="$2" shared_dir=""
   if [[ -f "$vm_dir/.vm-config" ]]; then
@@ -12,15 +11,12 @@ backup_vm_shared_folder(){
   mkdir -p "$(dirname "$backup_dir")" || return 1
 
   if [[ -e $backup_dir ]]; then
-    # Keep both files when a merge hits a same-name file.
     cp -a --backup=numbered "$shared_dir/." "$backup_dir/"
   else
     mv -- "$shared_dir" "$backup_dir"
   fi
 }
 
-# Preserve every VM's shared files before a batch deletion. Refuses (returns 1)
-# when any backup fails, so callers can abort instead of destroying data.
 backup_all_vm_shared_folders(){
   local vms_dir="$1" backup_dir="$2" d
   [[ -d $vms_dir ]] || return 0

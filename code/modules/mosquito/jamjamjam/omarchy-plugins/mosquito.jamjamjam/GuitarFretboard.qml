@@ -1,8 +1,6 @@
 import QtQuick
 import qs.Commons
 
-// Guitar neck showing the detected key's scale with numbered degrees.
-// 1 = root, 2 = 2nd, 3 = 3rd, ... 7 = 7th of the scale.
 Item {
   id: root
 
@@ -43,7 +41,6 @@ Item {
       var fw = canvas.fretWidth
       if (w <= 0 || h <= 0 || sp <= 0 || fw <= 0) return
 
-      // Neck background built from the theme's neutrals.
       var bg = ctx.createLinearGradient(0, 0, 0, h)
       bg.addColorStop(0, Qt.lighter(Color.background, 1.28))
       bg.addColorStop(0.5, Qt.darker(Color.background, 1.12))
@@ -51,7 +48,6 @@ Item {
       ctx.fillStyle = bg
       ctx.fillRect(0, 0, w, h)
 
-      // Fret lines (grey)
       ctx.strokeStyle = Util.alpha(Color.muted, 0.55)
       ctx.lineWidth = 1.2
       for (var i = 0; i <= fretCount; i++) {
@@ -61,7 +57,6 @@ Item {
         ctx.lineTo(fx, h - 1)
         ctx.stroke()
       }
-      // Nut
       ctx.strokeStyle = Util.alpha(Color.foreground, 0.6)
       ctx.lineWidth = 3
       ctx.beginPath()
@@ -69,7 +64,6 @@ Item {
       ctx.lineTo(fw * 0.5, h - 1)
       ctx.stroke()
 
-      // Strings (light, horizontal)
       for (var s = 0; s < 6; s++) {
         ctx.strokeStyle = Util.alpha(Color.foreground, 0.7)
         ctx.lineWidth = 0.7 + (5 - s) * 0.17
@@ -80,7 +74,6 @@ Item {
         ctx.stroke()
       }
 
-      // String labels (low E to high E on the left)
       var stringNames = root.stringsData
       for (var sn = 0; sn < stringNames.length && sn < 6; sn++) {
         ctx.fillStyle = Util.alpha(Color.foreground, 0.5)
@@ -91,8 +84,6 @@ Item {
         ctx.fillText(String(stringNames[sn] && stringNames[sn].name !== undefined ? stringNames[sn].name : stringNames[sn]), fw * 0.28, sy2)
       }
 
-      // Fret markers (grey dots). The 12th fret gets the double-dot octave
-      // marker plus an explicit "12" so the octave is unmistakable.
       var markers = [3, 5, 7, 9, 12]
       ctx.fillStyle = Util.alpha(Color.muted, 0.45)
       for (var m = 0; m < markers.length; m++) {
@@ -117,7 +108,6 @@ Item {
         }
       }
 
-      // Degree dots
       for (var d = 0; d < root.dots.length; d++) {
         var dot = root.dots[d]
         if (dot.fret < 0 || dot.fret > fretCount) continue
@@ -141,7 +131,6 @@ Item {
         ctx.lineWidth = 1
         ctx.stroke()
 
-        // Degree number (lightened from the dot's own color)
         ctx.fillStyle = Qt.lighter(color, 2.6)
         ctx.font = "bold " + Math.round(radius * 1.1) + "px sans-serif"
         ctx.textAlign = "center"

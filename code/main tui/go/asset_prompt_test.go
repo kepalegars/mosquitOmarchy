@@ -9,8 +9,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// Esc on the archive prompt used to return before pop(), leaving "Checking
-// required archives…" on screen for good.
 func TestDownloadPromptEscPops(t *testing.T) {
 	m := initialModel()
 	m.push(scrConfirm)
@@ -28,7 +26,6 @@ func TestDownloadPromptEscPops(t *testing.T) {
 	}
 }
 
-// A fetch that lands after the prompt is gone must not repaint anything.
 func TestLateAssetMissingIsIgnored(t *testing.T) {
 	m := initialModel()
 	m.pendingAction = "download-assets-prompt"
@@ -41,8 +38,6 @@ func TestLateAssetMissingIsIgnored(t *testing.T) {
 	}
 }
 
-// With no direct URL the only button is the page, so Yes must open the browser
-// (and return to the tree), never start a download.
 func TestPageOnlyPromptOpensPage(t *testing.T) {
 	m := initialModel()
 	m.push(scrConfirm)
@@ -66,7 +61,6 @@ func TestPageOnlyPromptOpensPage(t *testing.T) {
 	}
 }
 
-// A ready archive clears the greyed row and its stale "needs …" info.
 func TestAssetReadyUngreysRow(t *testing.T) {
 	m := initialModel()
 	m.setupItems = []SetupItemRec{{
@@ -90,8 +84,6 @@ func TestAssetReadyUngreysRow(t *testing.T) {
 	}
 }
 
-// The watcher sees a file appear, asks for verification once its size+mtime
-// are stable, and reports it gone when the file is removed.
 func TestScanAssetsAppearAndDisappear(t *testing.T) {
 	dir := t.TempDir()
 	globs := map[string][]string{"k": {filepath.Join(dir, "*.zip")}}
@@ -127,7 +119,6 @@ func TestScanAssetsAppearAndDisappear(t *testing.T) {
 	}
 }
 
-// A disappeared archive greys the row again, note included.
 func TestAssetGoneRegreysRow(t *testing.T) {
 	m := initialModel()
 	m.setupItems = []SetupItemRec{{Folder: "apps", Key: "k", Info: "desc"}}
@@ -145,8 +136,6 @@ func TestAssetGoneRegreysRow(t *testing.T) {
 	}
 }
 
-// A row whose archive was present at startup is watched too, so deleting the
-// file greys it without any prior "ready" event.
 func TestAssetGoneRegreysUngatedRow(t *testing.T) {
 	m := initialModel()
 	m.setupItems = []SetupItemRec{{Folder: "apps", Key: "k", Info: "desc"}}
@@ -163,8 +152,6 @@ func TestAssetGoneRegreysUngatedRow(t *testing.T) {
 	}
 }
 
-// learnAssets registers the globs of a row that is NOT greyed, so the watcher
-// can notice its archive disappearing.
 func TestLearnAssetsWatchesPresentRow(t *testing.T) {
 	m := initialModel()
 	m.setupItems = []SetupItemRec{{
@@ -179,8 +166,6 @@ func TestLearnAssetsWatchesPresentRow(t *testing.T) {
 	}
 }
 
-// The prompt lists every still-missing archive with its version requirement,
-// and re-entering it after one lands shows only the remaining one.
 func TestAssetPromptListsMissingWithVersions(t *testing.T) {
 	state := func() model {
 		m := initialModel()

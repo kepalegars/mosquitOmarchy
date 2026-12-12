@@ -1,17 +1,9 @@
-// Native card specs are DATA, shipped as JSON profiles inside the binary.
-//
-// The community repo (mosquito mixbay profiles) is the source of truth; these
-// embedded snapshots make Mixbay work offline and let a native card be updated
-// with a normal release. Nothing in this package hardcodes a device's I/O,
-// gain range or capabilities any more.
 package drivers
 
 import (
 	"mosquitomarchy.local/mosquitomixbay-tui/profiles"
 )
 
-// specFromProfile converts a card into the runtime Spec. The two types have
-// the same JSON shape on purpose; this is the only place they meet.
 func specFromProfile(c profiles.Card) Spec {
 	s := c.Spec
 	spec := Spec{
@@ -43,8 +35,6 @@ func specFromProfile(c profiles.Card) Spec {
 	return spec
 }
 
-// mustNativeSpec reads one built-in card. A corrupt embedded file is a build
-// bug: failing at startup is better than serving a half-configured driver.
 func mustNativeSpec(id string) Spec {
 	c, ok := profiles.NativeCard(id)
 	if !ok {
@@ -56,14 +46,10 @@ func mustNativeSpec(id string) Spec {
 	return specFromProfile(c)
 }
 
-// nativeSpecs is the stable order of the embedded bootstrap cards. It is not
-// the registry: cards are installed from the store (seeded on first read), so
-// they can be uninstalled like any community profile.
 func nativeSpecs() []Spec {
 	return []Spec{EVO8Spec, EVO4Spec, FirefaceSpec, UGM192Spec, SSL12Spec, MoveSpec}
 }
 
-// localSpecs reads installed cards from the profile store.
 func localSpecs() []Spec {
 	cards := profiles.LocalCards()
 	out := make([]Spec, 0, len(cards))
@@ -73,8 +59,6 @@ func localSpecs() []Spec {
 	return out
 }
 
-// specByID finds a runtime spec for an installed card. Unknown ids are not
-// guessed.
 func specByID(id string) (Spec, bool) {
 	for _, s := range localSpecs() {
 		if s.ID == id {
@@ -84,8 +68,6 @@ func specByID(id string) (Spec, bool) {
 	return Spec{}, false
 }
 
-// driverFor picks the transport from the card's declared backend, so a
-// downloaded profile works without touching this switch again.
 func driverFor(spec Spec) Driver {
 	switch spec.Backend {
 	case BackendEvoRaw:

@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# setup-crunchycleaner-menu.sh — Crunchy Cleaner integration: pkexec launcher +
-# menu entry + icon.
-# =============================================================================
-# Crunchy Cleaner (AUR package "crunchycleaner-bin") cleans system caches and
-# junk, so it needs root for most of its work. Its package ships a bare
-# `Exec=crunchycleaner` desktop entry (and no prompt), so the app fails or does
-# nothing on the system paths. This companion installs a wrapper that runs it
-# through the native polkit prompt (pkexec):
-#   • pkexec `crunchycleaner`               → the normal, authorized launch;
-#   • if the pkexec dialog is DISMISSED (Esc / cancel, exit 126) the app is
-#     started WITHOUT root, so the user is never left stuck.
-#
-# Called by its setup-<name>.sh entry right after the AUR install (a script named
-# setup-<base>-menu.sh is auto-run for that entry); standalone too.
-#
-# Usage:
-#   ./setup-crunchycleaner-menu.sh            # applies (idempotent)
-#   ./setup-crunchycleaner-menu.sh --remove   # removes the launcher + entry
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,7 +27,6 @@ if ((REMOVE)); then
   exit 0
 fi
 
-# ── Launcher wrapper: pkexec, with a no-root fallback on dismissal ───────────
 info "Installing the pkexec launcher $WRAPPER"
 mkdir -p "$BIN_DIR"
 cat > "$WRAPPER" <<'WRAP'
@@ -77,7 +57,6 @@ WRAP
 chmod +x "$WRAPPER"
 ok "launcher: $WRAPPER"
 
-# ── Icon ─────────────────────────────────────────────────────────────────────
 if [[ -f "$ICON_SRC" ]]; then
   mkdir -p "$ICONS_DIR"
   cp -f "$ICON_SRC" "$ICONS_DIR/crunchycleaner.png"
@@ -86,7 +65,6 @@ if [[ -f "$ICON_SRC" ]]; then
   ok "icon: $ICONS_DIR/crunchycleaner.png"
 fi
 
-# ── Desktop entry (Exec → the pkexec wrapper, terminal TUI) ──────────────────
 info "Installing the menu entry $DESKTOP"
 mkdir -p "$APPS_DIR"
 cat > "$DESKTOP" <<DESK

@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# tweak-wine-theme.sh — make native Wine windows follow the Omarchy theme.
-#
-# WHAT THIS DOES
-#   Every Wine prefix keeps its system colours in the prefix's user.reg, under
-#   `[Control Panel\\Colors]` (what GetSysColor reads, i.e. what the classic
-#   Win32 widgets use). Wine ships those as light greys, so Wine's own windows —
-#   the little "Configuration in progress / Updating…" dialogs, uninstallers,
-#   file pickers, and any app that draws stock controls — stay light even when
-#   the desktop is dark.
-#
-#   This writes the palette matching the CURRENT Omarchy theme mode (dark or
-#   light, read from the theme's colors.toml `mode`) into every Wine prefix it
-#   finds, then installs a theme-set hook so the palette is re-applied on every
-#   theme change. It edits user.reg directly: no wine binary, no prefix boot,
-#   no winetricks, works on patched Wine builds too.
-#
-#   This is a preference, not a repair: Wine works fine without it.
-#
-# WHAT IT CANNOT DO
-#   Apps that draw their own chrome (Qt/Electron/GTK UI, custom-drawn skins)
-#   ignore these colours — no registry setting reaches them.
-#
-# Usage:
-#   ./tweak-wine-theme.sh                 # apply (idempotent)
-#   ./tweak-wine-theme.sh --status        # read-only report
-#   ./tweak-wine-theme.sh --remove        # restore the saved user.reg files
-#   ./tweak-wine-theme.sh --prefix DIR    # also/only target this prefix (repeatable)
-#   ./tweak-wine-theme.sh --quiet         # for the theme-set hook (terse)
-#   ./tweak-wine-theme.sh -h
-#
-# Environment: WINE_PREFIXES (space-separated extra prefixes), OMARCHY_PATH.
 set -euo pipefail
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
@@ -68,8 +37,6 @@ theme_mode(){
   fi
 }
 
-# color-name <Tab> "R G B" per line. Kept in a file so both the writer and the
-# --remove restorer read the exact same key set.
 write_palette(){
   local mode="$1"
   if [[ $mode == light ]]; then
@@ -143,8 +110,6 @@ EOF
   fi
 }
 
-# Discover Wine prefixes: ~/.wine and every ~/.wine-* carrying a drive_c, plus
-# any --prefix/WINE_PREFIXES given. Deduped, stable order.
 discover_prefixes(){
   local -a out=()
   local d p
@@ -164,9 +129,6 @@ discover_prefixes(){
   done
 }
 
-# Rewrite the [Control Panel\\Colors] section of a user.reg from a palette file
-# (name<TAB>value, its path in argv[2]). Every palette key is set; other keys in
-# the section are preserved. Prints "changed" or "unchanged".
 apply_reg(){
   local reg="$1" pal="$2"
   python3 - "$reg" "$pal" <<'PY'
@@ -227,8 +189,6 @@ print("changed" if changed else "unchanged")
 PY
 }
 
-# Remove the palette keys (restores whatever the section had, i.e. Wine's own
-# defaults, since we only ever touch keys we own... unless a backup is restored).
 backup_path(){
   local p="$1"
   printf '%s/%s.user.reg' "$BACKUP_DIR" "$(printf '%s' "$p" | sed 's#^/##; s#/#_#g')"
@@ -289,8 +249,6 @@ apply(){
 
   printf '%s\n' "$mode" > "$MODE_FILE"
 
-  # Hook: re-apply on every theme change. Bake in the absolute path of this
-  # script (resolve symlinks so the hook survives a linked checkout).
   mkdir -p "$HOOK_DIR"
   cat > "$HOOK_FILE" <<EOF
 #!/usr/bin/env bash
@@ -308,8 +266,6 @@ EOF
   (( rc == 0 ))
 }
 
-# --remove: restore the saved user.reg files (exact previous state) and drop the
-# hook. Falls back to stripping nothing when no backup exists.
 remove(){
   local p reg bak rc=0 n=0
   while IFS= read -r p; do

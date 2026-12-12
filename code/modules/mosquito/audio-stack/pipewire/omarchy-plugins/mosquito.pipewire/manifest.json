@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "mosquito.pipewire",
-  "name": "Mosquito PipeWire",
+  "name": "Mosquito PipeWire Settings",
   "version": "1.0.0",
   "author": "mosquito",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Mosquito PipeWire",
+    "displayName": "Mosquito PipeWire Settings",
     "description": "Sample rate and buffer size for the audio graph",
     "category": "Media",
     "allowMultiple": false,

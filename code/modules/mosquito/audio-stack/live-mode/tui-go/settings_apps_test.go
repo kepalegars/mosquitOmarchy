@@ -43,8 +43,6 @@ func TestSelectedAppsStartWithAddRow(t *testing.T) {
 	}
 }
 
-// Superwhisper is the one background app a session closes by default: it had
-// been replaced by six app names the machine never ran.
 func TestTheDefaultCloseListIsSuperwhisper(t *testing.T) {
 	s := defaultSettings()
 	if len(s.CloseAppsList) != 1 || s.CloseAppsList[0] != "Superwhisper" {
@@ -52,8 +50,6 @@ func TestTheDefaultCloseListIsSuperwhisper(t *testing.T) {
 	}
 }
 
-// Relaunching closed apps is opt-in: absence in the file means off, and a
-// written "yes" survives a round trip.
 func TestRelaunchClosedAppsIsOptInAndPersists(t *testing.T) {
 	if defaultSettings().RelaunchApps {
 		t.Fatal("relaunch must default to off")
@@ -87,8 +83,6 @@ func TestAllAppsUseFilledOrHollowCircle(t *testing.T) {
 	}
 }
 
-// The security hardening, the PipeWire lock and the output-volume lock are on
-// by default, and only an explicit "no" turns them off.
 func TestPasswordlessSudoAndPipewireLockDefaultOnAndPersist(t *testing.T) {
 	s := defaultSettings()
 	if !s.DisablePasswordlessSudo || !s.PipewireAutolock || !s.LockOutputVolume {
@@ -115,9 +109,6 @@ func TestPasswordlessSudoAndPipewireLockDefaultOnAndPersist(t *testing.T) {
 	}
 }
 
-// The Move's interface is released by default when a session starts: the Move
-// is fixed at 44.1 kHz and must not drag the live graph (and Live) with it.
-// Only an explicit "no" keeps it selected.
 func TestMoveAudioReleasedByDefaultAndPersists(t *testing.T) {
 	if !defaultSettings().MoveAudio {
 		t.Fatal("MOVE_AUDIO must default to on (release the Move at activation)")
@@ -142,7 +133,6 @@ func TestMoveAudioReleasedByDefaultAndPersists(t *testing.T) {
 	}
 }
 
-// The live output-volume lock is only offered when Levels Guard can enforce it.
 func TestVolumeLockRowNeedsLevelsGuard(t *testing.T) {
 	old := levelsGuardInstalled
 	t.Cleanup(func() { levelsGuardInstalled = old })
@@ -156,8 +146,6 @@ func TestVolumeLockRowNeedsLevelsGuard(t *testing.T) {
 	}
 }
 
-// Releasing the Move is only a real action when Mixbay's Move profile (the
-// move-audio helper) is installed; without it the row must not pretend.
 func TestMoveAudioRowNeedsTheMoveProfile(t *testing.T) {
 	old := moveAudioInstalled
 	t.Cleanup(func() { moveAudioInstalled = old })

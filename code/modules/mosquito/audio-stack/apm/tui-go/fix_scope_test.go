@@ -8,14 +8,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// A vendor-wide visit where a fix reaches only SOME of the suite.
-//
-// This is the real shape, taken from a real machine: FabFilter's suite has
-// twenty-one products, the window-retitle fix is recorded on all of them, and
-// a handful of fixes live in the catalog of a single product (Saturn 2's EQ
-// page, Pro-DS's display) — a fix that reaches one product of twenty-one and is
-// on that one is PARTIAL within the suite, and the merge used to report it as
-// simply applied.
 func partialFixture() model {
 	return model{
 		nav: []screen{scrFixChoose}, w: 100, h: 40,
@@ -42,10 +34,6 @@ func partialFixture() model {
 	}
 }
 
-// markOf reads the row's mark. It lives in Badge, not in the label: the kit
-// owns a fixed badge column, and baking the mark into the label gave every
-// child a different width and therefore a different starting column from its
-// category.
 func markOf(t *testing.T, rows []tuikit.PickerItem, title string) string {
 	t.Helper()
 	for _, r := range rows {
@@ -57,8 +45,6 @@ func markOf(t *testing.T, rows []tuikit.PickerItem, title string) string {
 	return ""
 }
 
-// ◐ for a fix that is on some of the plugins in view and not the others, ● for
-// one that is on all of them, ○ for one that is on none.
 func TestPartialFixShowsALeftHalfCircle(t *testing.T) {
 	m := partialFixture()
 	rows := fixItemsToPicker(sortedFixItems(m.fixCache, false), m.fixChecked, m.fixOrig, m.fixOverride, map[string]bool{"Plugin windows": true}, nil)
@@ -73,12 +59,8 @@ func TestPartialFixShowsALeftHalfCircle(t *testing.T) {
 	}
 }
 
-// ◐ describes the RECORDED state, so a row the user has just touched shows the
-// plain mark: once you have ticked or unticked it you have an opinion, and the
-// partial marker would misreport your intent as the machine's history.
 func TestTouchingAPartialRowShowsThePlainMark(t *testing.T) {
 	m := partialFixture()
-	// Unticked: the user is about to REMOVE it, which is all-or-nothing here.
 	m.fixChecked = map[string]bool{"wine_gui_input": true, "wine_saturn_eq": false}
 	rows := fixItemsToPicker(sortedFixItems(m.fixCache, false), m.fixChecked, m.fixOrig, m.fixOverride, map[string]bool{"Plugin windows": true}, nil)
 	if got := markOf(t, rows, "Saturn 2 EQ page"); got != "○" {
@@ -86,9 +68,6 @@ func TestTouchingAPartialRowShowsThePlainMark(t *testing.T) {
 	}
 }
 
-// A fix that reaches a single product is NOT partial, however big the suite is:
-// "part of it" has to mean part of what the fix can actually reach. This is the
-// CrispyTuner case — one product, and the tooltip fix is on it, so it is done.
 func TestProductSpecificFixIsNeverPartial(t *testing.T) {
 	it := FixItem{ID: "x", Applied: true, AppliedTo: []string{"CrispyTuner"}, Candidates: 1}
 	if it.IsPartial() {
@@ -104,8 +83,6 @@ func TestProductSpecificFixIsNeverPartial(t *testing.T) {
 	}
 }
 
-// The title says what the fixes are about. A single-plugin visit names the
-// plugin; a whole-suite visit names the suite and says it is the whole suite.
 func TestFixesTitleNamesTheScope(t *testing.T) {
 	m := partialFixture()
 	m.rebuildFixPicker()
@@ -122,8 +99,6 @@ func TestFixesTitleNamesTheScope(t *testing.T) {
 	}
 }
 
-// The title used to print the picker VALUE, which is a full path — and the
-// empty string on a vendor visit, leaving a dangling "for ".
 func TestTitleNeverPrintsAPickerValue(t *testing.T) {
 	m := model{
 		nav:        []screen{scrFixChoose},
@@ -149,9 +124,6 @@ func firstLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// The confirmation is the last moment the blast radius is visible, so it has to
-// name the plugins. "to every FabFilter plugin" does not tell the user that
-// this is twenty-one rewrites of a third-party binary.
 func TestApplyConfirmationNamesThePlugins(t *testing.T) {
 	m := partialFixture()
 	v := m.fixApplyConfirm([]string{"wine_banner"}, nil).View()
@@ -165,8 +137,6 @@ func TestApplyConfirmationNamesThePlugins(t *testing.T) {
 	}
 }
 
-// Twenty-one plugins do not fit a dialog, so the list is a window that says so
-// rather than a silent truncation.
 func TestApplyConfirmationListScrollsWhenTheSuiteIsBig(t *testing.T) {
 	m := partialFixture()
 	m.fixCache = []FixItem{{ID: "wine_banner", Title: "Hide the banner", Category: "c"}}
@@ -185,9 +155,6 @@ func TestApplyConfirmationListScrollsWhenTheSuiteIsBig(t *testing.T) {
 	}
 }
 
-// Answering no must write nothing. This is the whole reason the dialog exists,
-// so it is worth pinning: Canceled and No are different messages and both have
-// to leave the marks alone.
 func TestDecliningTheApplyChangesNothing(t *testing.T) {
 	m := partialFixture()
 	m.nav = []screen{scrFixChoose, scrFixApplyConfirm}
@@ -213,7 +180,6 @@ func TestDecliningTheApplyChangesNothing(t *testing.T) {
 	}
 }
 
-// And answering yes must actually run the vendor-wide apply.
 func TestAcceptingTheApplyRunsTheVendorSync(t *testing.T) {
 	m := partialFixture()
 	m.nav = []screen{scrFixChoose, scrFixApplyConfirm}
@@ -232,9 +198,6 @@ func TestAcceptingTheApplyRunsTheVendorSync(t *testing.T) {
 	}
 }
 
-// The info for a fix said "already APPLIED for this plugin" and stopped there,
-// which is exactly wrong on a vendor visit: the fix is not applied "for this
-// plugin", it is applied to SOME of the suite's plugins and not the others.
 func TestFixInfoNamesTheScopeItIsAppliedIn(t *testing.T) {
 	one := model{fixScope: "CrispyTuner", fixAppliedBy: map[string][]string{"f": {"CrispyTuner"}}}
 	if got := one.fixAppliedNote(FixItem{ID: "f", Applied: true}); !strings.Contains(got, "already applied for CrispyTuner") {
@@ -256,8 +219,6 @@ func TestFixInfoNamesTheScopeItIsAppliedIn(t *testing.T) {
 		t.Errorf("fully applied says %q", got)
 	}
 
-	// Partial: the sentence, plus the MINORITY side named — because the two
-	// lists are complements and the odd one out is the actionable name.
 	got := folder(all[:3]...).fixAppliedNote(FixItem{ID: "f", Applied: true})
 	if !strings.Contains(got, "partially applied — 3 of the 4 FabFilter plugins") {
 		t.Errorf("partial says %q", got)
@@ -269,16 +230,12 @@ func TestFixInfoNamesTheScopeItIsAppliedIn(t *testing.T) {
 		t.Errorf("partial should not list the eighteen it already has, got %q", got)
 	}
 
-	// And when it is the OTHER side that is the minority, that is what gets
-	// named — the choice is by length, not by a fixed preference.
 	got2 := folder(all[:1]...).fixAppliedNote(FixItem{ID: "f", Applied: true})
 	if !strings.Contains(got2, "1 with it") || !strings.Contains(got2, "FabFilter One") {
 		t.Errorf("one-of-four should name the one that has it, got %q", got2)
 	}
 }
 
-// A long minority is capped and says so. Nineteen identical-looking plugin
-// names is not an answer; a count plus the odd one out is.
 func TestFixInfoCapsALongList(t *testing.T) {
 	var many []string
 	var plugs []string

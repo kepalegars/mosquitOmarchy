@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# mosquito-mixbay — the single, stable entry point for mosquitomixbay.
-#
-# mosquitomixbay drives the USB audio interfaces over one TUI:
-# Audient EVO 8 (full control today), EVO 4 (same protocol), RME Fireface
-# UCX II (oscmix-desk + GTK mixer), ESI UGM192 / PreSonus Quantum ES 4 (ALSA
-# level 1 + demo).
-#
-# Same architecture as the sibling mosquito-audio-plugin-manager dispatcher:
-#   - No arguments → the interactive TUI (mosquito-mixbay-tui, Go/Bubble Tea
-#     over the shared tui-kit). Needs a real terminal: execs the binary
-#     directly under a tty, else opens foot (fallback xterm) itself.
-#   - With arguments → one-shot backend command, run by the SAME Go binary
-#     (see tui-go/cli.go), e.g. `mosquito-mixbay status-json`.
-#     Scripts and live-mode hooks should call mosquito-mixbay-actions instead
-#     (stable backend name), which is a thin passthrough to the same binary.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,8 +12,6 @@ _mgr_running() {
   while IFS= read -r p; do
     [[ -n $p && $p != "$$" ]] || continue
     local -a argv=()
-    # One-shot calls (`…-tui status-json`) use the same binary; only the
-    # interactive TUI runs it with no arguments.
     mapfile -d '' -t argv < "/proc/$p/cmdline" 2>/dev/null || continue
     [[ ${#argv[@]} -eq 1 && ${argv[0]} == "$MGR_TUI_BIN" ]] && echo "$p"
   done < <(pgrep -f -- "${MGR_TUI_BIN##*/}" 2>/dev/null || true)
@@ -44,10 +27,6 @@ if [[ $# -eq 0 ]]; then
   fi
   printf '%s\n' "$$" > "$MGR_PIDFILE"
 
-  # First-connection onboarding: an interface that needs a one-time system
-  # step (EVO: evo_raw + capture rule) is offered it here, and asked again on
-  # every launch until accepted. The helper is a no-op when the device is not
-  # plugged or already set up. Terminal only: the gum prompt needs one.
   if [[ -t 0 && -t 1 ]] && command -v mosquito-mixbay-compat >/dev/null 2>&1; then
     for _dev in evo8 evo4 fireface-ucx2; do
       if mosquito-mixbay-compat --needs "$_dev" >/dev/null 2>&1; then
@@ -64,8 +43,6 @@ if [[ $# -eq 0 ]]; then
     "$MGR_TUI_BIN"
     exit $?
   elif command -v foot >/dev/null 2>&1; then
-    # No -W/geometry override: foot keeps Omarchy's own font, padding and
-    # scale, so the TUI opens like any other terminal.
     foot --app-id=org.omarchy.mosquito-mixbay-tui -e "$MGR_TUI_BIN"
     exit $?
   elif command -v xterm >/dev/null 2>&1; then
@@ -77,5 +54,4 @@ if [[ $# -eq 0 ]]; then
   fi
 fi
 
-# Flag-driven one-shot action → same Go binary, non-interactive backend.
 exec "$MGR_TUI_BIN" "$@"

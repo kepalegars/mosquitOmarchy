@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The native Ableton wrapper must be inspectable and safe without network or
-# archives: --status reports the missing files, --help pins the 12.4.7-only
-# promise, and --uninstall is a no-op when no upstream install exists.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +20,6 @@ out="$(bash "$SCRIPT" --status)"
 grep -q 'Push3-RecoveryImage-2.4.7.zip present' <<<"$out"
 grep -q 'ableton_live_suite_12.4.7_64.zip present' <<<"$out"
 
-# Downloads counts too: the script symlinks those zips instead of downloading.
 rm -f "$TMP/Push3-RecoveryImage-2.4.7.zip" "$TMP/ableton_live_suite_12.4.7_64.zip"
 mkdir -p "$HOME/Downloads"
 : > "$HOME/Downloads/Push3-RecoveryImage-2.4.7.zip"

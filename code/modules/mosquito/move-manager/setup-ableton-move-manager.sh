@@ -1,72 +1,11 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy — "mosquito Move Manager" (ableton-move-manager module)
-# =============================================================================
-# Central installer for the Ableton Move → Ableton Live → Bitwig Studio
-# workflow. Reproduces on a fresh machine:
-#
-#   1. mosquito-move-manager  (~/.local/bin/mosquito-move-manager) : workflow
-#   2. move-bundle-to-midi    (~/.local/bin/move-bundle-to-midi)   : MIDI export
-#   3. move-bundle-to-als     (~/.local/bin/move-bundle-to-als)    : .als export (beta)
-#   4. move-udev-refresh      (~/.local/bin/move-udev-refresh)    : udev helper
-#   5. move-manager-webapp    (~/.local/bin/move-manager-webapp)  : Move Manager webapp
-#                             (dedicated Chromium profile, downloads → ablbundle)
-#   5. udev rule              (/etc/udev/rules.d/99-ableton-move.rules)
-#                             : warns on disconnect only while the Move
-#                               Manager webapp is actively in use
-#   6. browser policy         (Chromium/Chrome/Edge/Brave managed dirs)
-#                             : Move Manager downloads never ask the "Keep?"
-#                               prompt (that dialog is unreliable on Hyprland)
-#   7. Projects folders       (<projects>/{ablbundle,als,bwproject,bwproject/midi,Presets})
-#   7b. Bitwig converter      (<bin-dir>/bwpreset-converter/ : convert_bw_kit.py
-#                              + template_blocks.pkl, "Convert a preset" →
-#                              Bitwig preset; output under <projects>/Presets)
-#   8. Omarchy overlay        : mosquito.move-manager (native Yes/No prompts,
-#                              used by the dispatcher's flag-driven flows
-#                              and shared with battery-management) enabled
-#   9. Omarchy menu           : ONE entry "mosquito Move Manager"
-#                              (legacy/duplicate entries are purged)
-#  10. Legacy launcher        : ~/.local/share/applications/move-session.desktop
-#                              is removed (the menu entry replaces it)
-#  11. Webapp icon            (~/.local/share/icons/hicolor/256x256/apps/
-#                              ableton-move-manager.png) : the custom Move
-#                              Manager icon for the webapp/launcher
-#  12. ydotool NOPASSWD       (/etc/sudoers.d/mosquito-move-manager-ydotoold)
-#                              : lets the TUI run ydotoold (no terminal for a
-#                                sudo prompt) so the .als opens in Bitwig
-#
-# Usage:
-#   ./setup-ableton-move-manager.sh   # interactive menu (install/uninstall/status/quit)
-#   ./setup-ableton-move-manager.sh -y        # non-interactive install (idempotent)
-#   ./setup-ableton-move-manager.sh --uninstall # removes udev rule + menu entry
-#   ./setup-ableton-move-manager.sh --status   # current state, without modifying anything
-#   ./setup-ableton-move-manager.sh -h         # help
-#
-# One-stop install/uninstall for the ableton-move-manager module:
-#   • install   -> this script (menu option 1 / -y; also triggered by the
-#                  'move-session' module of mosquitomarchy-setup.sh once wired)
-#   • uninstall -> this script --uninstall, or the module of mosquitomarchy-setup.sh
-#
-# Optional udev rule + browser policy + ydotool NOPASSWD rule require root
-# (run: sudo bash $0).
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 set -euo pipefail
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/go-build-env.bash"  # contained Go caches (no ~/go)
 
-# Wine's Mono/Gecko installers open a bare white window in the corner of
-# the screen when a prefix lacks .NET/HTML support (seen during every
-# wine install in setup-ableton.sh and the audio plugin manager). The
-# documented ok kill-switch: empty overrides for mscoree (Mono) and
-# mshtml (Gecko) — wine never spawns those helper dialogues, and each
-# script honors an user-exported override by keeping it.
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 
-# Key-wait close on every exit path (even a crash): when the script runs in a
-# terminal (e.g. Nautilus provides a pty so gui-run's exec is skipped), keep
-# the window open until a key is pressed — same behavior as the foot wrapper.
-# Inside the gui-run wrapper (GUI_RUN_EXEC=1) its own "Press Enter" takes over.
 _waited_close=0
 wait_any_key_close() {
   (( _waited_close )) && return 0
@@ -85,7 +24,6 @@ ok()   { echo -e "\033[1;32m  ✓\033[0m $*"; }
 warn() { echo -e "\033[1;33m  !\033[0m $*"; }
 err()  { echo -e "\033[1;31m  ✗\033[0m $*" >&2; }
 
-# Resolve the REAL invoking user's home even when run via `sudo bash`.
 if [[ $EUID -eq 0 && -n ${SUDO_USER:-} ]]; then
   REAL_USER="$SUDO_USER"
 else
@@ -99,10 +37,6 @@ MENU_DIR="$REAL_HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
 MENU_START="// >>> mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
 MENU_END="// <<< mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
-# Legacy markers, migrated to the current ones at the next install/remove (so
-# an install that still carries an old block never ends up with two). The
-# converter name is the immediate predecessor of ableton-move-manager; the
-# move-session one is older still.
 LEGACY_MENU_START="// >>> Omarchy_Custom_Scripts - ableton-move-converter (managed by setup-ableton-move-manager.sh)"
 LEGACY_MENU_END="// <<< Omarchy_Custom_Scripts - ableton-move-converter (managed by setup-ableton-move-manager.sh)"
 LEGACY_MENU_START2="// >>> Omarchy_Custom_Scripts - managed by setup-move-session.sh"
@@ -110,9 +44,6 @@ LEGACY_MENU_END2="// <<< Omarchy_Custom_Scripts - managed by setup-move-session.
 UDEV_SRC="$SCRIPT_DIR/99-ableton-move.rules"
 UDEV_DST="/etc/udev/rules.d/99-ableton-move.rules"
 CHROMIUM_POLICY_SRC="$SCRIPT_DIR/99-ableton-move-chromium-policy.json"
-# The web app can run in any Chromium-family browser (Extras → Web app
-# browser), so the download policy goes to every managed dir Omarchy supports;
-# otherwise switching browsers brings the "Keep?" prompt back.
 CHROMIUM_POLICY_DIRS=(
   /etc/chromium/policies/managed
   /etc/opt/chrome/policies/managed
@@ -126,15 +57,11 @@ chromium_policy_installed(){
   done
   return 1
 }
-# NOPASSWD drop-in for the ydotool direct-open path (see
-# ensure_ydotoold_nopasswd): the Go TUI runs this over pipes with no terminal,
-# so an interactive sudo password prompt can never be answered.
 SUDOERS_DST="/etc/sudoers.d/mosquito-move-manager-ydotoold"
 LEGACY_DESKTOP="$REAL_HOME/.local/share/applications/move-session.desktop"
 WEBAPP_ICON_SRC="$SCRIPT_DIR/move-manager-icon.png"
 WEBAPP_ICON_DST="$REAL_HOME/.local/share/icons/hicolor/256x256/apps/ableton-move-manager.png"
 MOVE_DIR="$REAL_HOME/Music/Ableton Move Projects"
-# Respect a custom projects folder chosen at first run of move-session.
 if [[ -f "$REAL_HOME/.config/move-session/prefs" ]]; then
   source "$REAL_HOME/.config/move-session/prefs" || true
   [[ -n ${MOVE_PROJECTS_DIR:-} ]] && MOVE_DIR="$MOVE_PROJECTS_DIR"
@@ -172,9 +99,6 @@ while (($#)); do
   shift
 done
 
-# -----------------------------------------------------------------------------
-# 0. Status (--status): read-only snapshot of the deployed state
-# -----------------------------------------------------------------------------
 do_status() {
   local b
   echo
@@ -228,9 +152,6 @@ do_status() {
   echo
 }
 
-# -----------------------------------------------------------------------------
-# 0b. Interactive menu (no flag, stdin is a terminal)
-# -----------------------------------------------------------------------------
 step_main_menu() {
   local choice installed=0
   [[ -x $BIN_DIR/mosquito-move-manager ]] && installed=1
@@ -256,16 +177,10 @@ step_main_menu() {
   esac
 }
 
-# -----------------------------------------------------------------------------
-# 0. Projects folder structure
-# -----------------------------------------------------------------------------
 touch_baseline_dirs() {
   mkdir -p "$MOVE_DIR/ablbundle" "$MOVE_DIR/als" "$MOVE_DIR/bwproject" "$MOVE_DIR/bwproject/midi" "$MOVE_DIR/Presets"
 }
 
-# -----------------------------------------------------------------------------
-# 1. Deployment of the binaries (~/.local/bin)
-# -----------------------------------------------------------------------------
 deploy_bin() {
   local name="$1" src dst
   [[ -n ${1:-} ]] || return 0
@@ -290,8 +205,6 @@ deploy_bin() {
   ok "$name deployed ($dst)"
 }
 
-# The deployed lib-move-manager-core.sh sources elevate.bash for mq_sudo, so
-# the shared helper must sit next to it in ~/.local/bin.
 deploy_elevate() {
   local src="$SCRIPT_DIR/../../../lib/elevate.bash" dst="$BIN_DIR/elevate.bash"
   if [[ ! -f $src ]]; then
@@ -307,9 +220,6 @@ deploy_elevate() {
   ok "elevate.bash deployed ($dst)"
 }
 
-# The webapp wrappers resolve their browser through this shared helper (the
-# manager module installs it too). Symlinked, so an Extras browser switch and a
-# repo update both take effect without a re-copy.
 deploy_webapp_browser(){
   local exe="$SCRIPT_DIR/../../../lib/mosquitomarchy-webapp-browser" dst="$BIN_DIR/mosquitomarchy-webapp-browser"
   if [[ ! -f $exe ]]; then
@@ -321,8 +231,6 @@ deploy_webapp_browser(){
   ok "webapp browser helper linked ($dst)"
 }
 
-# Deploys converter/resources the Python converter needs to FIND at runtime
-# (its template lookup is relative to the script: <bin-dir>/converter/…).
 deploy_converter_resources() {
   local src="$SCRIPT_DIR/converter" dst="$BIN_DIR/converter"
   [[ -d $src ]] || { warn "converter/ resources not found in $SCRIPT_DIR — .ablpresetbundle step will be limited."; return 0; }
@@ -339,11 +247,6 @@ deploy_converter_resources() {
   ok "converter resources deployed ($dst)"
 }
 
-# Deploys the Bitwig .bwpreset converter (script + its template_blocks.pkl)
-# as a self-contained module-local directory: <bin-dir>/bwpreset-converter/.
-# The converter resolves its template relative to itself, and the actions
-# lib resolves the script module-local first, then from $BIN_DIR — exactly
-# the convert-adg-to-move + converter/ pattern used above.
 deploy_bwpreset_converter() {
   local src="$SCRIPT_DIR/bwpreset-converter" dst="$BIN_DIR/bwpreset-converter"
   [[ -d $src ]] || { warn "bwpreset-converter/ not found in $SCRIPT_DIR — Bitwig .bwpreset conversion disabled."; return 0; }
@@ -365,8 +268,6 @@ deploy_bwpreset_converter() {
   ok "bwpreset-converter deployed ($dst)"
 }
 
-# Deploys the vendored move-bitwig sources (the Bitwig Move integration
-# builds + installs from this copy on the host).
 deploy_move_bitwig() {
   local src="$SCRIPT_DIR/move-bitwig" dst="$REAL_HOME/.local/share/mosquito-move-manager/move-bitwig"
   [[ -d $src ]] || { warn "move-bitwig/ not found in $SCRIPT_DIR — Bitwig Move integration skipped."; return 0; }
@@ -383,7 +284,6 @@ deploy_move_bitwig() {
   ok "move-bitwig sources deployed ($dst)"
 }
 
-# Deploys the vendored native-route script (Pikub's single-file controller).
 deploy_native_bitwig() {
   local src="$SCRIPT_DIR/native-bitwig" dst="$REAL_HOME/.local/share/mosquito-move-manager/native-bitwig"
   [[ -d $src ]] || { warn "native-bitwig/ not found in $SCRIPT_DIR — native Bitwig route skipped."; return 0; }
@@ -400,18 +300,7 @@ deploy_native_bitwig() {
   ok "native Bitwig route deployed ($dst)"
 }
 
-# -----------------------------------------------------------------------------
-# 2. Omarchy overlay for native prompts (mosquito.move-manager, shipped here)
-# -----------------------------------------------------------------------------
 configure_tracker_exclusion() {
-  # GNOME/Tracker (localsearch) indexes $HOME recursively by default and
-  # tries to extract metadata from every new file, including the MIDI
-  # exports this module writes. Its libmodplug-based MIDI parser has a real
-  # segfault bug on some files it generates (SIGSEGV in CSoundFile::ReadMID,
-  # confirmed via coredumpctl — a genuine system-library bug, nothing to do
-  # with the exported file's correctness). `ignored-directories` matches by
-  # folder name anywhere under the indexed roots, so this keeps Tracker out
-  # of the whole projects folder without touching indexing elsewhere.
   [[ $EUID -eq 0 ]] && return 0
   command -v gsettings >/dev/null 2>&1 || return 0
   local dir_name current
@@ -426,30 +315,11 @@ configure_tracker_exclusion() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# 1b. TUI build — the ONLY interface. There is no native interface and no
-# interface mode file anymore (Roadmap 3.9): every no-argument launch goes
-# through the dispatcher straight into this binary, so building it is now
-# mandatory-honest rather than optional — still non-fatal to the rest of
-# the install (udev, menu, … work independently), but until it's built the
-# manager's interactive menu simply can't launch (the flag-driven actions
-# keep working; they don't need the TUI).
-# -----------------------------------------------------------------------------
 build_and_deploy_tui() {
-  # mosquito-move-manager-tui is a compiled Go/Bubble Tea program (see
-  # tui-go/ and the shared ../tui-kit component library) — no runtime
-  # dependency on Go, only a build-time one. `go` not on PATH (or a build
-  # failure) degrades worse than it used to: there is nowhere else to fall
-  # back, so say exactly that.
   if ! command -v go >/dev/null 2>&1; then
     warn "go not found — mosquito-move-manager-tui (Go/Bubble Tea) won't be built. The TUI is the ONLY interface, so the menu can't launch until it is. Install go (e.g. via mise, or sudo pacman -S go) and re-run this installer."
     return 0
   fi
-  # Build to a temp file first, then move into place: `go build -o` refuses
-  # to overwrite a destination that isn't already a Go build output (a
-  # real, deliberate safety check) — and the old bash-script
-  # mosquito-move-manager-tui this replaces sits at that exact path on any
-  # machine that had it deployed before.
   local tmp_out
   tmp_out="$(mktemp "$BIN_DIR/.mosquito-move-manager-tui.XXXXXX")"
   if ! (cd "$SCRIPT_DIR/tui-go" && go build -o "$tmp_out" .); then
@@ -463,9 +333,6 @@ build_and_deploy_tui() {
 }
 
 ensure_confirm_plugin() {
-  # The overlay source lives in this module: no other module's install or
-  # uninstall can make Move Manager's prompts disappear. Always re-copied so a
-  # repo update is never left stale in the deployed copy.
   local PLUG_DIR="$REAL_HOME/.config/omarchy/plugins"
   local SRC_DIR="$SCRIPT_DIR/omarchy-plugins/mosquito.move-manager"
   if [[ -d $SRC_DIR ]]; then
@@ -489,21 +356,9 @@ remove_confirm_plugin() {
 }
 
 ensure_tui_float_windowrule() {
-  # Without this, mosquito-move-manager-tui's window tiles like any other
-  # window instead of floating — Omarchy's own floating-window whitelist
-  # (default/hypr/apps/system.lua) matches specific known app-ids
-  # (org.omarchy.btop, org.omarchy.terminal, …) verbatim, not a wildcard, so
-  # a custom app-id like ours is never covered by it. Same idempotent
-  # marked-block pattern as code/modules/Apps/reaper/setup-reaper.sh: strip any
-  # previously-injected block first so re-running after an edit actually
-  # updates hyprland.lua rather than being a no-op, then append the current
-  # one. The size comes from code/lib/hypr-tui.sh, the same computed rule every
-  # mosquito TUI gets.
   local CONF="$REAL_HOME/.config/hypr/hyprland.lua"
   mkdir -p "$REAL_HOME/.config/hypr"
   touch "$CONF"
-  # One size for every mosquito TUI: width from the column grid at the screen
-  # DPI, height from the opening monitor's ratio (code/lib/hypr-tui.sh).
   HYPRLAND_CONFIG="$CONF" bash "$(dirname "${BASH_SOURCE[0]}")/../../../lib/hypr-tui.sh" \
     install "org.omarchy.mosquito-move-manager-tui" "move-manager-tui-setup" \
     || { warn "could not install the Move Manager TUI float rule"; return 1; }
@@ -511,16 +366,6 @@ ensure_tui_float_windowrule() {
 }
 
 ensure_webapp_float_windowrule() {
-  # Same idea as ensure_tui_float_windowrule above, but for the Move
-  # Manager's own Chromium --app= window: it opens at a fraction of the
-  # screen's size by default (a normal *tiled* fraction) and mis-centers.
-  # Floating it, exactly like the Omarchy shell does for its own helper
-  # windows (o.window title matches in default/hypr/apps/*.lua), makes it a
-  # properly centered panel distinct from a workspace grid of terminals.
-  # Matched on class (any Chromium-based browser, which is what sets the
-  # "chrome-…" class) + title (the Move Manager page makes the window title
-  # "Move Manager" — curl move.local confirms it). Idempotent marked block,
-  # like above.
   local CONF="$REAL_HOME/.config/hypr/hyprland.lua"
   mkdir -p "$REAL_HOME/.config/hypr"
   touch "$CONF"
@@ -538,9 +383,6 @@ EOF
   ok "Hyprland float rule for the Move Manager webapp installed/updated ($CONF)"
 }
 
-# -----------------------------------------------------------------------------
-# 3. Legacy launcher removal (single entry in the Omarchy menu)
-# -----------------------------------------------------------------------------
 remove_legacy_launcher() {
   if [[ -f $LEGACY_DESKTOP ]]; then
     rm -f "$LEGACY_DESKTOP"
@@ -550,9 +392,6 @@ remove_legacy_launcher() {
   fi
 }
 
-# Stale binaries from prior names (move-session → ableton-move-converter →
-# mosquito-move-manager). Both renames kept the module directory/id as
-# "ableton-move-converter" — only the deployed executable's filename changed.
 remove_stale_binary() {
   if [[ -f "$BIN_DIR/move-session" ]]; then
     rm -f "$BIN_DIR/move-session"
@@ -562,20 +401,12 @@ remove_stale_binary() {
     rm -f "$BIN_DIR/ableton-move-converter"
     ok "Stale legacy binary removed ($BIN_DIR/ableton-move-converter, renamed to mosquito-move-manager)"
   fi
-  # The INSTALLER was deployed under the old name too, and nothing ever removed
-  # it: code/modules/mosquito/move-manager/setup-ableton-move-converter.sh (39 KB)
-  # kept sitting in ~/.local/bin next to the real one under its current name,
-  # which is both a stale duplicate and a second entry anyone could run by
-  # mistake.
   if [[ -f "$BIN_DIR/setup-ableton-move-converter.sh" ]]; then
     rm -f "$BIN_DIR/setup-ableton-move-converter.sh"
     ok "Stale legacy installer removed ($BIN_DIR/setup-ableton-move-converter.sh)"
   fi
 }
 
-# -----------------------------------------------------------------------------
-# 4. udev rule (requires root) — desktop notification when the Move is plugged
-# -----------------------------------------------------------------------------
 FIX_JSONC=$(cat << 'PYEOF'
 import json, re, sys, io
 path = sys.argv[1]
@@ -603,10 +434,6 @@ write_menu() {
   return 0
 }
 
-# The omarchy shell (launcher) runs as the real desktop user: a menu written
-# through sudo must stay owned by and readable by that user, otherwise the
-# entry is silently invisible in the launcher. Always force 0644 and, as root,
-# revert to REAL_USER (no-op as the same user or on non-POSIX-y filesystems).
 ensure_menu_readable() {
   [[ -f $MENU ]] || return 0
   chmod 644 "$MENU" 2>/dev/null || true
@@ -796,23 +623,12 @@ purge_legacy_entries() {
 }
 
 menu_block() {
-  # The Move Manager deliberately publishes NOTHING in the omarchy menu. Its
-  # launcher lives under Setup > mosquito > Move manager (declared by
-  # mosquitomarchy-setup.sh), the single place these tools are listed; the
-  # Trigger > Music copy — and the "trigger.music" parent it needed, since that
-  # submenu would otherwise be left empty — were removed at the user's request.
-  #
-  # The markers stay so this remains idempotent: an old block is replaced by
-  # nothing instead of being appended to.
   cat <<MC_EOF
 $MENU_START
 $MENU_END
 MC_EOF
 }
 
-# Locate the first managed block (new or legacy markers). Echoes "start end"
-# (line numbers) or nothing. The end marker is the first one after the start, so
-# a mutated/duplicate block is disambiguated: it is always replaced coherently.
 menu_block_range() {
   local file="$1" start="" end="" l
   for m in "$MENU_START" "$LEGACY_MENU_START" "$LEGACY_MENU_START2"; do
@@ -853,10 +669,6 @@ install_menu() {
   else
     open_line=$(grep -n '^{[[:space:]]*$' "$MENU" | head -1 | cut -d: -f1 || true)
     if grep -qF '"trigger.music.ableton-move-converter"' "$MENU"; then
-      # purge_legacy_entries runs first and is supposed to have removed this; if
-      # it is still here the purge failed (unreadable file, or a shape the
-      # brace-counting did not match). Say so instead of the old wording, which
-      # implied the entry was legitimate and only had to be left alone.
       warn "A retired trigger > music entry survived the purge in $MENU — remove it manually."
       return 0
     fi
@@ -940,10 +752,6 @@ remove_udev() {
 }
 
 install_chromium_policy() {
-  # Chromium-family managed policy: exempt the Move host from the safe-browsing
-  # "This type of file can harm your computer. Keep?" download dialog, which is
-  # unreliable on Hyprland. Installed for every supported Chromium browser the
-  # web app may be switched to.
   if [[ ! -f $CHROMIUM_POLICY_SRC ]]; then
     warn "browser policy not found ($CHROMIUM_POLICY_SRC) — the 'Keep?' prompt stays."
     return 0
@@ -960,9 +768,6 @@ install_chromium_policy() {
 }
 
 ensure_ydotool_pkg() {
-  # The .als→Bitwig direct-open path drives Bitwig with ydotool. Only the
-  # NOPASSWD rule used to be installed, so on a fresh machine ydotool was
-  # missing and that path bailed at runtime ("ydotool is required").
   if command -v ydotool >/dev/null 2>&1; then
     ok "ydotool already installed"
     return 0
@@ -976,13 +781,6 @@ ensure_ydotool_pkg() {
 }
 
 ensure_ydotoold_nopasswd() {
-  # ydotool direct-open runs from the Go TUI, whose runner has no terminal
-  # (stdin/stdout are pipes), so an interactive sudo password prompt can
-  # never be answered. Grant the invoking user NOPASSWD for exactly the root
-  # commands open_als_in_bitwig_via_ydotool calls, so ydotoold can start and
-  # Bitwig's Open dialog can be driven. Without this the ydotool path bails
-  # and Bitwig is only launched bare — its CLI cannot open a .als, so the
-  # project never loads (the "toujours rien" symptom).
   if ! command -v visudo >/dev/null 2>&1; then
     warn "visudo not found — refusing to install $SUDOERS_DST"
     return 0
@@ -992,12 +790,6 @@ ensure_ydotoold_nopasswd() {
     warn "could not create a temp file — NOPASSWD rule not installed"
     return 0
   }
-  # Restrict each rule to the exact invocation: ydotoold, the stale-socket
-  # rm, killing the daemon we started, and key injection through
-  # `env YDOTOOL_SOCKET=/tmp/.ydotool_socket ydotool key …`. /usr/bin/true is
-  # the passwordless-sudo capability probe at the top of the routine.
-  # Deliberately NOT a blanket NOPASSWD on /usr/bin/env (that would be
-  # equivalent to full passwordless root).
   cat > "$tmp" <<SUDOEOF
 # Managed by setup-ableton-move-manager.sh — ydotool direct-open for the Go
 # TUI (no terminal for a sudo password prompt). Exact commands used by
@@ -1013,12 +805,6 @@ SUDOEOF
     warn "ydotoold NOPASSWD rule failed visudo validation — removed, not installed"
     return 0
   fi
-  # Single elevated install (pkexec GUI prompt when not already root): copy the
-  # validated content into a same-filesystem temp under /etc/sudoers.d, then
-  # atomically rename it into place. Deliberately one privilege escalation so
-  # the GUI asks for the password only once. The source is passed as a path,
-  # not on stdin: commands run through the persistent root helper do not
-  # inherit the caller's stdin, so `cat > tmp` would wait forever.
   if ! mq_sudo bash -c '
       set -e
       tmp="$(mktemp /etc/sudoers.d/.mosquito-move-manager-ydotoold.XXXXXX)"
@@ -1051,11 +837,6 @@ remove_ydotoold_nopasswd() {
 }
 
 install_webapp_icon() {
-  # A custom Move Manager icon (user-provided, stored as move-manager-icon.png
-  # next to this script) for the Move Manager webapp/launcher — replaces the
-  # old device-favicon-fetching approach, see mosquito-move-manager's
-  # ensure_webapp(). Re-copied only when missing or stale so a fresh icon
-  # asset in the repo always propagates.
   if [[ ! -f $WEBAPP_ICON_SRC ]]; then
     warn "webapp icon not found ($WEBAPP_ICON_SRC) — Move Manager launcher will use a generic icon."
     return 0
@@ -1096,11 +877,6 @@ remove_chromium_policy() {
   fi
 }
 
-# -----------------------------------------------------------------------------
-# Main
-# -----------------------------------------------------------------------------
-# The Move is audio hardware: install/remove writes a udev rule and can
-# restart the interface. Status stays read-only.
 if (( ! STATUS_ONLY )); then
   if ! lm_guard_check "the Move Manager setup"; then exit 1; fi
 fi
@@ -1117,7 +893,6 @@ if [[ $REMOVE == true ]]; then
 elif (( STATUS_ONLY )); then
   do_status
 else
-  # Interactive menu when launched without a flag and stdin is a terminal.
   if (( ! YES )); then
     if [[ ! -t 0 ]]; then
       err "stdin without a TTY: a flag is required (e.g. -y, --uninstall, --status)."
@@ -1146,9 +921,6 @@ else
   deploy_bwpreset_converter
   deploy_move_bitwig
   deploy_native_bitwig
-  # The TUI is the ONLY interface now (Roadmap 3.9): the old native script
-  # and its interface mode file are stale — clean up any instance from a
-  # pre-3.9 install so nothing on-disk still references the removed modes.
   if [[ -f $BIN_DIR/mosquito-move-manager-native ]]; then
     rm -f "$BIN_DIR/mosquito-move-manager-native"
     ok "Stale native-interface script removed ($BIN_DIR/mosquito-move-manager-native)"

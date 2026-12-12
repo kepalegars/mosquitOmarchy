@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# reboot-into-windows — set the one-shot UEFI BootNext to Windows and reboot.
-# =============================================================================
-# The System menu entry starts this in a floating terminal. It shows a 15 s
-# countdown with a yes/no confirmation (timeout and "n" cancel, nothing is
-# written), then:
-#   1. writes BootNext for the "Windows Boot Manager" entry (efibootmgr),
-#   2. verifies that BootNext stuck and that the boot order is untouched,
-#   3. reboots through Omarchy's own reboot (or systemctl reboot --no-wall).
-#
-# Only BootNext is touched: the saved boot order, the active flags and the
-# firmware timeout stay as they are. The firmware consumes the variable on the
-# next boot, so the boot after that follows the normal order again.
-#
-# Usage:
-#   reboot-into-windows              # list, countdown, confirm, reboot
-#   reboot-into-windows --list       # show the Windows entry, do nothing
-#   reboot-into-windows --yes        # no countdown/prompt (non-interactive)
-#   reboot-into-windows --dry-run    # print what would be run
-#   reboot-into-windows --clear-next # drop a BootNext left armed
-# =============================================================================
 set -euo pipefail
 
 EFIBOOTMGR="${EFIBOOTMGR:-efibootmgr}"
@@ -53,8 +32,6 @@ command -v "$EFIBOOTMGR" >/dev/null 2>&1 || {
   exit 1
 }
 
-# Root via cached sudo when possible, otherwise the session polkit prompt.
-# A cached sudo that still refuses the write (rare) falls through to pkexec.
 efi_write() {
   if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
     "$EFIBOOTMGR" "$@"
@@ -66,8 +43,6 @@ efi_write() {
   pkexec "$EFIBOOTMGR" "$@"
 }
 
-# Read the firmware once. A non-UEFI machine makes efibootmgr fail; report it
-# instead of pretending the Windows entry is missing.
 if ! FIRMWARE="$("$EFIBOOTMGR" 2>&1)"; then
   err "Cannot read the UEFI boot entries:"
   printf '%s\n' "$FIRMWARE" >&2
@@ -75,9 +50,6 @@ if ! FIRMWARE="$("$EFIBOOTMGR" 2>&1)"; then
   exit 1
 fi
 
-# Prefer an active "Windows Boot Manager" (the Windows installer's own name),
-# then any active entry mentioning Windows. Format:
-#   Boot0001* Windows Boot Manager  HD(1,GPT,...)/File(\EFI\Microsoft\...)
 WIN_ID=""
 WIN_LABEL=""
 while IFS= read -r line; do
@@ -133,11 +105,6 @@ case $MODE in
     ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Confirmation with a countdown. The countdown is the cooling-off period:
-# nothing is written until it reaches zero AND the answer is "yes". A
-# timeout is a "no" (the safe answer), and n/Esc cancel immediately.
-# ---------------------------------------------------------------------------
 CONFIRMED=0
 if [[ $MODE == yes ]]; then
   CONFIRMED=1
@@ -167,10 +134,6 @@ if (( CONFIRMED == 0 )); then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Write BootNext, then verify. A write that did not stick must never reboot:
-# the machine would come back to Omarchy and the user would think it worked.
-# ---------------------------------------------------------------------------
 before_order="$(sed -n 's/^BootOrder:[[:space:]]*//p' <<< "$FIRMWARE" | head -1)"
 
 info "Arming next boot: Boot${WIN_ID}"
@@ -203,7 +166,6 @@ fi
 ok "Next boot armed: Boot${WIN_ID}. Rebooting…"
 
 if [[ -n $REBOOT_CMD ]]; then
-  # Test/advanced hook: keep it a single argv, never a shell string.
   exec $REBOOT_CMD
 elif command -v omarchy-system-reboot >/dev/null 2>&1; then
   exec omarchy-system-reboot

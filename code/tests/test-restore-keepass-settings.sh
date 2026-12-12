@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Safe restore replaces module-created KeePassXC defaults with the archived
-# settings on a fresh target, preserves pre-existing settings, and reapplies
-# the float rule after the archived Hyprland config is extracted last.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -50,8 +47,6 @@ category_run(){
     || printf '[GUI]\nModuleDefault=true\n' > "$HOME/.config/keepassxc/keepassxc.ini"
 }
 
-# Fresh target: module setup creates defaults first, but safe restore must still
-# install the selected backup settings and module-owned float rule.
 YES=1 RESTORE_DEPLOY_HYPRLAND=yes RESTORE_DEPLOY_VST=no RESTORE_DEPLOY_REAPER=no \
   RESTORE_DEPLOY_ZEN=no RESTORE_DEPLOY_KEEPASS=no RESTORE_DEPLOY_KEEPASS_SETTINGS=yes \
   RESTORE_DEPLOY_THEMES=no RESTORE_DEPLOY_OMARCHY_PLUGINS=no RESTORE_KEYBINDINGS=none \
@@ -63,7 +58,6 @@ grep -qF 'class = "(?i)^keepassxc$"' "$HOME/.config/hypr/hyprland.lua"
 ! grep -q 'tag = "+floating-window"' "$HOME/.config/hypr/hyprland.lua"
 [[ $module_runs == 1 ]]
 
-# Existing settings on a safe restore are user data and stay untouched.
 printf '[GUI]\nRestorePreference=keep-target\n' > "$HOME/.config/keepassxc/keepassxc.ini"
 YES=1 RESTORE_DEPLOY_HYPRLAND=yes RESTORE_DEPLOY_VST=no RESTORE_DEPLOY_REAPER=no \
   RESTORE_DEPLOY_ZEN=no RESTORE_DEPLOY_KEEPASS=no RESTORE_DEPLOY_KEEPASS_SETTINGS=yes \

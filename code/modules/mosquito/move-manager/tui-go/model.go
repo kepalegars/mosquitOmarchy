@@ -9,14 +9,8 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// settingsDwell is how long a Left/Right-adjusted settings value is shown as
-// "pending" before it is applied automatically. Every fresh Left/Right
-// restarts the clock (see settingsDwellMsg/cycleSetting).
 const settingsDwell = 800 * time.Millisecond
 
-// settingsDwellMsg fires when a pending settings value has been left alone
-// for settingsDwell. seq guards against stale timers: every Left/Right bumps
-// settingsDwellSeq, so an older tick whose seq no longer matches is ignored.
 type settingsDwellMsg struct {
 	row string
 	seq int
@@ -96,9 +90,7 @@ type model struct {
 	confirm            tuikit.Confirm
 	runner             tuikit.Runner
 	toast              tuikit.Toast
-	// tipInfo renders the Bitwig controller-setup tip in the Readme-style
-	// framed modal (StyleModal) on scrBitwigTipWait.
-	tipInfo tuikit.Info
+	tipInfo            tuikit.Info
 
 	pendingBundle   string // chosen in scrBundlePick, consumed by scrRoutePick
 	pendingAls      string // resolved by open-ableton-route, opened by scrBitwigOpening
@@ -107,17 +99,10 @@ type model struct {
 	managerWaiting  bool   // true once the Manager is open and scrManagerWait switched to polling
 	quit            bool
 
-	// markerMode is the last mode written to this instance's state marker
-	// ("" | "busy" | "discretion"). syncWorkMarker rewrites the file only on
-	// a transition, so it can run on every Update cheaply.
 	markerMode string
 
-	// discretion: the post-Bitwig hidden daemon state. The window is off-screen,
-	// nothing is rendered, all periodic ticks stop, and the only work left is the
-	// Bitwig-close watchdog (see discretion.go).
 	discretion bool
 
-	// Convert a preset flow state.
 	presetKind             string   // "ableton" (.adg) or "bitwig" (.bwpreset)
 	presetFiles            []string // the source preset files accumulated for this run
 	presetDir              string   // where converted presets land (presets_dir from the action)
@@ -129,51 +114,29 @@ type model struct {
 	presetNoMovePicker navPicker // "Move not connected" choices after a preset conversion
 	bitwigSawRunning   bool      // scrBitwigTipWait: saw Bitwig running once, so a later "not running" means it was closed
 
-	// Schwung menu state (filled by fetchSchwungInfo/wireSchwungMenu).
 	schwungReachable bool
 	schwungInstalled bool
 	schwungVersion   string
 	schwungLatest    string
 
-	// Bitwig Move menu state (filled by fetchBitwigMoveStatus/wireBitwigMenu).
 	bitwigInstalled   bool
 	bitwigBin         string
 	bitwigControllers bool
 	bitwigNative      bool
 	bitwigOnDevice    string
 
-	// Route-install gates: which question is on screen, which route the answer
-	// applies to, and whether a status refresh should continue the install.
 	bitwigGate           string
 	bitwigPendingInstall string
 	bitwigRecheckInstall bool
 	bitwigAfterSchwung   bool
 	bitwigTipRoute       string
 
-	// settingsPending holds a Left/Right-adjusted but not-yet-applied value
-	// per Settings row (the target: "on"/"off" or "default"/"superfile").
-	// The displayed label is overridden from it immediately; the change is
-	// applied on the dwell timer, when the cursor leaves the row, or when
-	// the screen is left. settingsDwellSeq invalidates older dwell timers.
 	settingsPending  map[string]string
 	settingsDwellSeq int
 }
 
 func initialModel() model {
 	m := model{nav: []screen{scrMain}}
-	// Every list-backed picker must hold a real list.Model from the start
-	// (not a zero value) — WindowSizeMsg can arrive before any screen has
-	// fetched its real data and called newNavPicker for real, and
-	// SetSize on a zero-value list.Model panics. Pre-populated with a
-	// "checking…" placeholder (🟡 dot) rather than left empty: status-json
-	// includes a real network probe (detect_move's ping, up to ~1.5s) that
-	// used to block the very first frame behind a blank/loading screen —
-	// the menu is now interactive from frame one, and just updates in
-	// place a moment later once the real connection status comes back.
-	// The ASCII banner on the home screen is the title; the picker header is
-	// left empty so it doesn't render a duplicate white title under it. The
-	// connection status (host + dot) is shown as a separate line under the
-	// banner instead (see view.go's main screen).
 	m.mainPicker = newNavPicker("", mainMenuItems(MoveStatus{}, true)).
 		SetHelpKeys(key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")))
 	m.settingsPicker = newNavPicker("", nil)
@@ -196,18 +159,11 @@ func (m model) Init() tea.Cmd {
 
 func (m *model) top() screen { return m.nav[len(m.nav)-1] }
 
-// isActiveWork reports whether the manager is in a step that must not be
-// treated as a replaceable visible instance: any conversion/Bitwig handoff,
-// install/uninstall, or a poll loop still in flight. A plain menu, a confirm
-// dialog, or a finished runner log the user is merely reading is NOT active,
-// so the dispatcher may still offer to replace that instance.
 func (m model) isActiveWork() bool {
 	switch m.top() {
 	case scrManagerWait:
-		// Opening the Move Manager, then polling until it is closed.
 		return m.managerWaiting || !m.runner.Done()
 	case scrPresetUpload, scrBitwigTipWait:
-		// Pure poll loops (Manager / Bitwig window).
 		return true
 	case scrConverting, scrAbletonClosing, scrBitwigOpening,
 		scrPresetConverting, scrWorkingDirRunning, scrSchwungInstalling,
@@ -218,13 +174,6 @@ func (m model) isActiveWork() bool {
 	return false
 }
 
-// syncWorkMarker keeps this instance's marker in step with its current state
-// on every Update: mode=discretion in the hidden watchdog, mode=busy while a
-// step is active, and no marker at all on a normal visible menu. The busy
-// marker is therefore set the instant a conversion starts — long before the
-// old Bitwig-handoff write — so the detector never offers to replace an
-// instance mid-operation, and is cleared again once the instance is back to a
-// replaceable menu/log.
 func (m *model) syncWorkMarker() {
 	want := ""
 	switch {
@@ -261,12 +210,8 @@ func mainMenuItems(s MoveStatus, checking bool) []tuikit.PickerItem {
 	managerDisabled := false
 	switch {
 	case checking:
-		// No "(checking…)" text: the move.local status line already shows
-		// an ORANGE dot while the check is in flight (same meaning).
 		managerDisabled = true
 	case !s.Connected:
-		// No "(unavailable)" suffix anymore — the label is the label. The
-		// row just stays non-selectable while the Move is unreachable.
 		managerDisabled = true
 	}
 	items := []tuikit.PickerItem{
@@ -275,14 +220,8 @@ func mainMenuItems(s MoveStatus, checking bool) []tuikit.PickerItem {
 		{Display: "Convert a Move set", Value: "convert"},
 		{Display: "Convert a preset", Value: "convert_preset"},
 	}
-	// Schwung acts on the Move device itself, so it stays visible but greyed
-	// out while the Move is not connected. The Bitwig routes also install and
-	// remove host-side scripts, so they stay reachable and ask for the Move
-	// themselves before an install.
 	items = append(items,
 		tuikit.PickerItem{Display: "Schwung", Value: "schwung", Disabled: !s.Connected},
-		// Reachable without the Move: the routes gate asks for it before an
-		// install, and host-side uninstalls must work while it is unplugged.
 		tuikit.PickerItem{Display: "Move as Bitwig controller", Value: "bitwig_move"},
 	)
 	items = append(items, tuikit.PickerItem{Display: "Settings", Value: "settings"})
@@ -290,10 +229,6 @@ func mainMenuItems(s MoveStatus, checking bool) []tuikit.PickerItem {
 	return items
 }
 
-// wireSchwungMenu builds the Schwung submenu from the last fetched state.
-// It also reports targets for install vs update based on what schwung-status
-// found on the device — "install" when not installed (or not answering),
-// "update" once it is.
 func (m model) wireSchwungMenu() []tuikit.PickerItem {
 	if !m.status.Connected {
 		return []tuikit.PickerItem{
@@ -328,9 +263,6 @@ func (m model) wireSchwungMenu() []tuikit.PickerItem {
 	return items
 }
 
-// wireBitwigRoutesMenu offers the two mutually exclusive controller routes,
-// each marked in place with a grey "(installed)" suffix. Bitwig loads every
-// *.control.js, so the two may never coexist — an install removes the other.
 func (m model) wireBitwigRoutesMenu() []tuikit.PickerItem {
 	schwung := tuikit.PickerItem{Display: "Schwung route — controller + Move module", Value: "schwung_route"}
 	native := tuikit.PickerItem{Display: "Native route — one Bitwig script, no Move module", Value: "native_route"}
@@ -343,11 +275,6 @@ func (m model) wireBitwigRoutesMenu() []tuikit.PickerItem {
 	return []tuikit.PickerItem{schwung, native, {Display: "Back", Value: "back"}}
 }
 
-// wireBitwigMenu builds the Schwung-route submenu from the last fetched state.
-// Both the host controller scripts (Bitwig side) and the on-device Move module
-// are offered for install AND uninstall: on-device detection needs ssh to the
-// Move, so when that is unavailable the status reads "unknown" and the menu
-// still offers both, explaining the caveat.
 func (m model) wireBitwigMenu() []tuikit.PickerItem {
 	if !m.bitwigInstalled {
 		return []tuikit.PickerItem{
@@ -381,8 +308,6 @@ func (m model) wireBitwigMenu() []tuikit.PickerItem {
 	}
 }
 
-// wireBitwigNativeMenu is the alternative route: Pikub's single script, no
-// on-device module. Bitwig loads every *.control.js, hence one route at a time.
 func (m model) wireBitwigNativeMenu() []tuikit.PickerItem {
 	statusLine := "native script: not installed"
 	if m.bitwigNative {
@@ -437,11 +362,6 @@ func settingsItems(s MoveStatus) []tuikit.PickerItem {
 	}
 }
 
-// Update wraps update so every toast gets a matching expiry timer. The
-// Set*/ClearNonCritical call sites only assign m.toast, so the generation
-// bump is detected here and ToastExpireCmd is batched onto whatever command
-// update already returned. ToastExpireMsg carries the generation it was
-// scheduled for, so an older toast's timer can never clear a newer toast.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if em, ok := msg.(tuikit.ToastExpireMsg); ok {
 		m.toast = m.toast.Expire(em.Gen)
@@ -458,10 +378,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// Discretion (hidden watchdog) mode: the only event that matters is the
-	// watched Bitwig instance closing. Every other message (keys, ticks, size
-	// changes) is dropped, without rendering or re-arming anything, so a
-	// hidden manager costs no CPU.
 	if _, ok := msg.(bitwigClosedMsg); ok {
 		removeDiscretionMarker(os.Getpid())
 		m.quit = true
@@ -487,24 +403,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		if msg.String() == "backspace" && m.top() != scrAddress {
-			// TextInput owns Backspace on the address screen; elsewhere it is back.
 			msg = tea.KeyMsg{Type: tea.KeyEsc}
 		}
 		if msg.String() == "ctrl+c" {
-			// Top level: quit immediately, no confirm needed — same as
-			// esc there. Any deeper screen: ctrl+c backs out one level,
-			// exactly like esc, so it can never leave a half-drawn
-			// sub-screen behind (the single persistent Program is never
-			// interrupted mid-render the way repeated `gum` subprocesses
-			// could be).
 			if len(m.nav) == 1 {
 				m.quit = true
 				return m, tea.Quit
 			}
 			if m.top() == scrSettings {
-				// Leaving Settings commits any pending Left/Right value
-				// before the screen is popped (a value that needs a confirm
-				// pushes that confirm instead).
 				cmd := m.applyAllPending()
 				if m.top() == scrSettings {
 					m.pop()
@@ -516,18 +422,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tuikit.ThemeTickMsg:
-		// Live theme following: re-stamp every package-level color/style
-		// var from the active Omarchy palette, then schedule the next
-		// poll. A theme switched while the manager is open takes effect
-		// on the next rendered frame (see tui-kit/theme.go).
 		tuikit.ApplyTheme()
 		return m, tuikit.ThemeWatchCmd()
 
 	case statusMsg:
 		if msg.skip {
-			// Retry once, immediately — an empty result on the very
-			// first load (before any menu has ever been built) must
-			// not leave the picker permanently blank.
 			return m, fetchStatus()
 		}
 		m.loading = false
@@ -536,12 +435,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.status = msg.status
-		// A pending settings value whose target the server now reports is
-		// settled: drop the override so the row shows the applied value.
 		m.settleSettingsPending()
-		// Post-preset "Move not connected" screen: a refresh that now finds
-		// the Move moves straight on to the "open the Manager?" confirm;
-		// otherwise say so and stay put.
 		if m.top() == scrPresetNoMove {
 			if msg.status.Connected {
 				m.replace(scrPresetUploadConfirm)
@@ -550,10 +444,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toast, _ = m.toast.SetWarn("Move still not connected")
 			return m, nil
 		}
-		// Preserve the cursor across the rebuild: "Refresh connection
-		// status" re-creates the home picker with the current state's
-		// labels and, without re-selecting, threw the cursor back to
-		// the top of the list at the end of the refresh. Never reset it.
 		idx := m.mainPicker.Index()
 		items := mainMenuItems(msg.status, false)
 		if idx > len(items)-1 {
@@ -568,8 +458,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.top() == scrSettings {
 			m.rebuildSettingsPicker()
 		}
-		// A route install asked for the Move, the user said it was plugged
-		// in: refresh the route state too, then continue from bitwigMoveStatusMsg.
 		if m.bitwigRecheckInstall {
 			if msg.status.Connected {
 				m.loading = true
@@ -607,9 +495,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.running {
 			if m.top() == scrAbletonConflictConfirm {
-				// A "Re-check" found Ableton still open: refresh the same
-				// prompt in place (do NOT push a second copy of it) and tell
-				// the user why nothing moved forward.
 				m.toast, _ = m.toast.SetWarn("Ableton is still open")
 				return m, m.enterCmd()
 			}
@@ -699,8 +584,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.presetDir = msg.presetsDir
 		m.presetPickDir = msg.defaultDir
 		m.presetBwPickDir = msg.bwDefaultDir
-		// When the flow is mid-pick with the superfile pref, this fetch was
-		// armed just to learn the start directory — go pick with it now.
 		if m.top() == scrConvertPresetPicking {
 			pickAction, pickDir := "pick-adg", m.presetPickDir
 			if m.presetKind == "bitwig" {
@@ -745,8 +628,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case scrBitwigNativeMenu:
 			m.bitwigNativePicker = newNavPicker("", m.wireBitwigNativeMenu()).SetSize(m.contentSize())
 		}
-		// The connect gate's second half: now that both the Move and the
-		// route state are fresh, the install can decide its next question.
 		if m.bitwigRecheckInstall {
 			m.bitwigRecheckInstall = false
 			return m.requestBitwigInstall(m.bitwigPendingInstall)
@@ -758,8 +639,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toast, _ = m.toast.SetWarn("bitwig check failed")
 			return m, m.enterCmd()
 		}
-		// auto-return: only after we saw it running once (a stale first
-		// tick must not read as "closed right away")
 		if m.bitwigSawRunning && !msg.running && m.top() == scrBitwigTipWait {
 			m.bitwigSawRunning = false
 			m.toast, _ = m.toast.SetOK("Bitwig closed — back to the menu")
@@ -772,13 +651,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, bitwigRunningCmd()
 
 	case tuikit.RunnerLineMsg, tuikit.RunnerDoneMsg:
-		// Keep the runner's own state in step (scrolling viewport, done
-		// flag) — the completion of a runner is a real state change the
-		// top screen must react to (auto-advance to the next step, "open
-		// in Bitwig?", retry prompts), not just a log to sit on. Line
-		// messages only ever concern the runner's viewport; the done
-		// message is then dispatched to the top screen, whose handlers
-		// can read runner.Done()/Output() thanks to the update above.
 		var cmd tea.Cmd
 		m.runner, cmd = m.runner.Update(msg)
 		if _, ok := msg.(tuikit.RunnerLineMsg); ok {
@@ -790,18 +662,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m.updateScreen(msg)
 }
 
-// headerFor renders the main menu's title line the same way the bash
-// version did: "mosquito Move Manager — <host> <dot>". checking=true (only
-// ever true for the very first frame, before the connection check most of
-// startConvert/status-json's work does has had a chance to come back) shows
-// a neutral "still looking" dot instead of a possibly-wrong red one.
 func headerFor(s MoveStatus, checking bool) string {
 	dot := "🔴"
 	switch {
 	case checking:
-		// ORANGE while the refresh fetch is in flight (the user's rule:
-		// the status dot turns orange during the refresh so the state of
-		// the connection check is visible at a glance).
 		dot = "🟠"
 	case s.Connected:
 		dot = "🟢"

@@ -2,9 +2,6 @@ package main
 
 import "testing"
 
-// The loading indicator is a blinking square, not a spinner. It must toggle
-// between the solid square and an invisible (space) frame without changing
-// the row's width, and stop once the check has landed.
 func TestLoadingSquareBlinks(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain}

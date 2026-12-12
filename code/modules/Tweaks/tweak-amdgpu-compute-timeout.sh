@@ -1,48 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - AMDGPU: 90 s watchdog for heavy compute
-# =============================================================================
-# CAUSE
-#   amdgpu ships a 2000 ms watchdog per ring on this kernel. On an integrated
-#   GPU one heavy Vulkan/OpenCL compute submission can legitimately run longer
-#   than that (SpektraFilm's spectral upsampling in DaVinci Resolve is what
-#   exposed it here). The kernel then logs
-#     amdgpu: ring comp_1.x.x timeout
-#   resets the compute queue, and the application gets VK_ERROR_DEVICE_LOST
-#   even though the GPU and the shader are fine.
-#
-# WHAT THIS DOES
-#   Adds one marked KERNEL_CMDLINE line to Omarchy's Limine config:
-#     amdgpu.lockup_timeout=2000,90000,2000,2000
-#   The four values are GFX, Compute, SDMA, Video. Only the compute watchdog is
-#   raised (2 s -> 90 s); graphics, DMA and video keep 2 s.
-#   It then runs limine-update so the next boot entry carries the parameter.
-#
-# SCOPE AND RISK
-#   This is GPU-WIDE, not per-application and not SpektraFilm-only: every
-#   process that submits work to this AMD GPU's compute rings gets the longer
-#   watchdog. If a compute job really hangs, the desktop or that application
-#   can stay frozen for up to 90 s before the kernel resets the queue instead
-#   of about 2 s. It does not make a broken shader or driver complete; it only
-#   stops a slow-but-valid job from being killed early. It is a workaround for
-#   a watchdog that is too short, not a fix for a GPU hang.
-#
-# WHEN IT APPLIES
-#   Only on a FULL REBOOT. amdgpu is loaded from the initramfs at boot and the
-#   parameter is read-only at runtime, so logging out, restarting the graphical
-#   session or `systemctl soft-reboot` does not reload it. Removing the
-#   parameter also needs a reboot.
-#   Check after the reboot:
-#     cat /sys/module/amdgpu/parameters/lockup_timeout
-#     # 2000,90000,2000,2000
-#
-# Usage:
-#   ./tweak-amdgpu-compute-timeout.sh            # apply (idempotent)
-#   ./tweak-amdgpu-compute-timeout.sh --status   # read-only report
-#   ./tweak-amdgpu-compute-timeout.sh --remove   # remove the managed block
-#   ./tweak-amdgpu-compute-timeout.sh -y         # accepted, no prompt
-#   ./tweak-amdgpu-compute-timeout.sh -h
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/elevate.bash"
 set -euo pipefail
@@ -71,8 +27,6 @@ case "${1:-}" in
   *) err "Unknown option: $1 (supported: -y --status --remove)"; exit 2 ;;
 esac
 
-# Emit the config without our marked block. `limine-mkinitcpio` sources this
-# file with bash, so bash -n is the validation that matters.
 render_without_block(){
   [[ -f $CONF ]] || return 0
   awk -v b="$MARK_BEGIN" -v e="$MARK_END" '

@@ -27,11 +27,6 @@ except ImportError:
 
 PLUGIN_ID = "mosquito.jamjamjam"
 
-# Capture tools. PipeWire 1.6 does NOT expose sink monitors as nodes, so
-# `pw-record --target <sink>.monitor` silently records silence (verified on
-# this machine: peak 0 vs. the real signal). `parec` (pulse) reaches the
-# monitor directly as a pulse source and captures the *pre-volume* mix, so it
-# works whatever the output volume/mute/output device. Prefer it for monitors.
 HAVE_PAREC = shutil.which("parec") is not None
 HAVE_PWRECORD = shutil.which("pw-record") is not None
 
@@ -43,33 +38,22 @@ CHROMAGRAM_RATE = 10
 BPM_MIN = 50
 BPM_MAX = 200
 
-# Chord-progression accumulation (ChordSeq: sliding sequence + loop detection)
-# is set aside for now: its detection was not reliable enough. The code is kept
-# intact so it can be re-enabled by flipping this flag. While False the backend
-# only reports the real-time chord estimate and no progression/loop.
 PROGRESSION_ENABLED = False
 
 NOTE_NAMES_SHARP = ("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
 NOTE_NAMES_FLAT = ("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
 
-# Detection gates. Below the silence floor the analyzer reports no signal and
-# never invents a key/chord/BPM from the noise floor; a chord also has to be
-# tonally peaked and clearly separated from the runner-up template.
 SILENCE_RMS = 0.004
 QUIET_CHUNKS_TO_MUTE = 2
 CHORD_PEAK_MIN = 0.16
 CHORD_MARGIN = 1.05
 KEY_PEAK_MIN = 0.12
 
-# Chroma extraction: each pitch class sums the spectrum at its own fundamentals
-# across octaves (harmonic 2 is the same pitch class, so it reinforces without
-# leaking energy onto the fifth/third the way higher harmonics would).
 CHROMA_HARMONICS = 2
 CHROMA_HARMONIC_DECAY = 0.5
-CHROMA_WIDTH = 0.022  # Gaussian half-width as a fraction of the frequency
-CHROMA_POWER = 0.65  # compress dynamic range before matching
+CHROMA_WIDTH = 0.022
+CHROMA_POWER = 0.65
 
-# Chord interval templates, in semitones from root (most specific first).
 CHORD_TEMPLATES = (
     ((0, 4, 7, 11), "maj7"),
     ((0, 4, 7, 10), "7"),
@@ -88,10 +72,6 @@ CHORD_TEMPLATES = (
     ((0, 2, 4, 7), "add9"),
 )
 
-# Krumhansl-Schmuckler key profiles. Guarded so a machine without numpy can
-# still IMPORT the backend: the tuner is pure Python and must keep working,
-# and a module-level `np.array` is what turned "numpy missing" into a bare
-# NameError crash loop (backend restarted every 3 s, tuner dropdown empty).
 KS_MAJOR = np.array([
     6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
 ]) if HAVE_NUMPY else ()
@@ -117,9 +97,6 @@ def identify_chord(notes, naming: str = "flats") -> str:
         return ""
     names = NOTE_NAMES_FLAT if naming == "flats" else NOTE_NAMES_SHARP
     pc_set = set(pcs)
-    # Check all (root, template) pairs; iterate roots in chromatic order so the
-    # lowest root (most natural musical root) wins when multiple matches exist
-    # (e.g. C sus4 vs F sus2 for pitch classes {0, 5, 7}).
     for root in sorted(pcs):
         for intervals, suffix in CHORD_TEMPLATES:
             if len(intervals) != len(pcs):
@@ -153,9 +130,6 @@ DEFAULT_CONFIG = {
     "clickCustom": False,
     "customDown": "",
     "customUp": "",
-    # Persisted tuner input (PipeWire node name). Without the key here,
-    # load_config() dropped it on every restart: the dropdown looked saved
-    # but came back on "System default".
     "tunerInput": "",
 }
 
@@ -276,9 +250,6 @@ def friendly_node_name(name: str) -> str:
     if label.endswith("_source"):
         label = label[: -len("_source")]
     label = re.sub(r"^alsa_(input|output)\.", "", label)
-    # Only a LEADING `pci-<addr>.` is an address. Matching it anywhere would eat
-    # the device's own "pci-0000_64_00.4-usb-..." style token mid-name and leave
-    # the label saying "6. Mic1_".
     label = re.sub(r"^(alsa|v4l2)_(input|output)\.", "", label)
     label = re.sub(r"^pci-[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}\.\d+[.-]", "", label)
     label = label.replace("__", " ").replace("HiFi", "")
@@ -326,7 +297,6 @@ def default_audio_nodes() -> tuple[str, str]:
         monitor = first_sink + ".monitor"
     if not input_target and first_source:
         input_target = first_source
-    # Last resort: scan pw-dump for the default sink's monitor / an audio input.
     nodes = pw_dump_nodes()
     if not monitor:
         for node in nodes:
@@ -384,10 +354,10 @@ class AecSource:
     tuner never becomes slower because of it.
     """
 
-    TAPS = 320               # FIR tail ≈ 6.7 ms at 48 kHz
-    MU = 0.08                # NLMS step
-    CORR_GATE = 0.18         # below this agreement: bypass the subtraction
-    SEARCH = 0.05            # delay estimation spans ±50 ms
+    TAPS = 320
+    MU = 0.08
+    CORR_GATE = 0.18
+    SEARCH = 0.05
     EPS = 1e-6
 
     def __init__(self, inner, sample_rate: int):
@@ -409,7 +379,6 @@ class AecSource:
             self.w[:] = 0.0
         self.delay_checked = 0.0
 
-    # ── inlets ────────────────────────────────────────────────────
     def feed_loop(self, data: bytes) -> None:
         """Playback side: the loopback recorder feeds this."""
         if not data or not self.enabled:
@@ -444,7 +413,6 @@ class AecSource:
         out = np.clip(clean, -1.0, 1.0)
         self.inner.feed((out * 32768.0).astype("<i2").tobytes())
 
-    # ── core ──────────────────────────────────────────────────────
     def _delay_refresh_due(self) -> bool:
         return (time.time() - self.delay_checked) >= 0.25
 
@@ -483,11 +451,8 @@ class AecSource:
             return None
         if self._delay_refresh_due() or self.delay == 0:
             if not self._delay_estimate(mic, span):
-                # Not correlated enough — the mic does not hear the PC.
                 self.w *= 0.97
                 return None
-        # Pull the aligned loopback (already prefixed with the TAPS tail so
-        # the last len(mic) dots line up with the mic).
         start = len(self.loop) - len(mic) - self.delay
         if start - (self.TAPS - 1) < 0:
             return None
@@ -495,28 +460,22 @@ class AecSource:
                         dtype=np.float32)
         if len(hist) < self.TAPS:
             return None
-        # Sliding windows: row i = loop[i..i+TAPS-1]; the inner FIR dot fits
-        # y[i] for the aligned mic[i].
         X = np.lib.stride_tricks.sliding_window_view(hist, self.TAPS)
         X = X[:len(mic)]
         if len(X) != len(mic):
             return None
         y = X @ self.w
         res = mic - y
-        seg = X[:, -1]  # the aligned loopback sample that pairs with mic[i]
+        seg = X[:, -1]
         seg_std = float(np.std(seg))
         if seg_std < 1e-5:
             return None
         corr = float(np.dot(mic, seg) / (len(mic) * mic_std * seg_std + self.EPS))
         self.last_corr = corr
         if abs(corr) < self.CORR_GATE:
-            # Not the PC's fault — the mic is hearing SOMETHING ELSE (the
-            # guitar); do NOT subtract anything from it.
             self.w *= 0.97
             self.subtracting = False
             return None
-        # Block-NLMS update, VECTORIZED: weight gradient = Σ_n res[n]·X[n]
-        # with the per-sample normalisation (X@X / TAPS) folded in.
         denom = (X * X).sum(axis=1) / self.TAPS + self.EPS
         self.w += self.MU * (X.T @ (res / denom))
         norm = float(np.dot(self.w, self.w))
@@ -526,23 +485,7 @@ class AecSource:
         return mic - y
 
 
-# ── Pitch detection ──────────────────────────────────────────────────────────
-#
-# These constants and this detector are Pitchfork's, taken verbatim from
-# plugins/io.github.kemezz.pitchfork/scripts/pitch-detect.py
-#   MIT License, Copyright (c) 2026 Hyeongjin
-#
-# Not "based on" — the same two-stage YIN, the same thresholds, the same window.
 # It is copied rather than rewritten because a tuner is judged on what it hears,
-# and two implementations of YIN are two different tuners: the previous numpy
-# version measured 6 ms per frame against this one's 7 ms, but the difference
-# that mattered was never the speed, it was that the two disagreed on real
-# material.
-#
-# RATE is the native one. At 48 kHz this feed decimates by 3 to reach 16 kHz,
-# which is why the capture stays at 48 kHz: the recorder, the AEC reference and
-# the chord analysis all need it, and resampling the tuner separately would add
-# a stage for no gain.
 TUNER_RATE = 16000
 TUNER_WINDOW = 2048
 TUNER_DECIM = 3
@@ -648,11 +591,6 @@ class Tuner:
 
     def __init__(self, ring_seconds: float = 0.5, naming: str = "flats"):
         self.ring_seconds = ring_seconds
-        # The note NAME follows the same flats/sharps setting as chord naming.
-        # It did not: the note was read out of NOTE_NAMES_FLAT directly, so
-        # choosing SHARPS in the settings changed every chord and the fretboard
-        # and left the tuner still reading D-flat for what the rest of the
-        # plugin was calling D-sharp.
         self.naming = naming
         self._detector = PitchDetector()
         self._frames: list[float] = []
@@ -678,11 +616,6 @@ class Tuner:
         if len(frames) < SAMPLE_RATE // 20:
             self.current = {"active": False, "freq": 0.0, "note": "", "octave": 0, "cents": 0.0}
             return self.current
-        # Pitchfork's own window, at its own rate. The capture stays at
-        # SAMPLE_RATE; the newest TUNER_WINDOW * step samples of it are what the
-        # detector sees, taken every `step`th sample. The two rates differ by
-        # exactly TUNER_DECIM, so every third sample IS the 16 kHz signal and no
-        # resampler is needed to obtain it.
         step = SAMPLE_RATE // TUNER_RATE
         frame = frames[-(TUNER_WINDOW * step):]
         if len(frame) < TUNER_WINDOW * step:
@@ -731,10 +664,6 @@ class AudioBuffer:
     def take(self, min_frames: int) -> list[float] | None:
         if len(self._frames) < min_frames:
             return None
-        # Analyze the MOST RECENT window. The previous version returned the
-        # OLDEST min_frames and only advanced by one hop per call, so the
-        # analyzer kept re-hearing ~2 s-stale audio (and never caught up).
-        # feed() already caps the buffer at 8 s, so no trimming is needed here.
         return list(self._frames[-min_frames:])
 
     def last(self, seconds: float) -> list[float]:
@@ -790,10 +719,6 @@ class ChordSeq:
             expected = self.cycle[self.cycle_pos % len(self.cycle)]
             if chord == expected:
                 self.cycle_pos = (self.cycle_pos + 1) % len(self.cycle)
-                # The loop is only *confirmed* once a second chord of the
-                # cycle has matched after activation: a bare repeat-back to
-                # the first chord is not a loop yet, and a sequence that
-                # stops changing right after must not keep its badge.
                 self.loop_matches += 1
                 return
             self.loop_active = False
@@ -811,7 +736,6 @@ class ChordSeq:
             return
         self.cycle.append(chord)
         if len(self.cycle) >= self.capacity:
-            # No loop emerged from this window; restart cycle tracking.
             self.cycle = [chord]
 
     def loop_snapshot(self) -> dict:
@@ -855,12 +779,8 @@ class AudioAnalyzer:
         self.key = ""
         self.key_confidence = 0.0
         self.bpm = 0.0
-        # Manual overrides freeze the matching detector: setting a BPM or key
-        # by hand stops that analysis until a reset clears the lock.
         self.bpm_locked = False
         self.key_locked = False
-        # BPM stabilization: the readout only starts publishing a non-zero bpm
-        # after 10 seconds of consistent analysis (median history not noisy).
         self._bpm_started_at: float = 0.0
         self.current_chord = ""
         self.current_chord_notes: list[str] = []
@@ -875,8 +795,6 @@ class AudioAnalyzer:
         self._bass_map: np.ndarray | None = None
         self._map_len = 0
         self.beats_per_bar = 4
-        # Song-change detection: a sustained key/chroma shift means the source
-        # moved to a different song, so the UIs offer to reset the analysis.
         self.song_changed = False
         self._session_chroma: np.ndarray | None = None
         self._session_key = ""
@@ -884,11 +802,7 @@ class AudioAnalyzer:
         self._pending_key = ""
         self._key_hold = 0
         self._key_low_streak = 0
-        # True once a key has held for three confident analyses (≥ 0.2): the
-        # plugin only draws the fretboard when a key is confidently in mind.
         self.key_stable = False
-        # Silence tracking: while the capture hears only noise the backend
-        # reports noSignal so the UIs can show "can't find the chord".
         self.no_signal = True
         self._quiet_chunks = 0
         self._rms = 0.0
@@ -912,16 +826,12 @@ class AudioAnalyzer:
             self._quiet_chunks += 1
         else:
             self._quiet_chunks = 0
-        # UI flag is debounced: a single quiet chunk during a phrase should not
-        # flash "no signal". Detection itself is gated on the current chunk, so
-        # a quiet chunk never produces a chord.
         self.no_signal = self._quiet_chunks >= QUIET_CHUNKS_TO_MUTE
         if quiet_now:
             self.current_chord = ""
             self.current_chord_notes = []
         else:
             self._hop_count += 1
-            # Key, BPM and chord all come from the SAME 2 s chunk.
             self._update_chroma_from_fft(frames)
             self._update_key(frames)
             self._update_bpm(frames)
@@ -931,7 +841,6 @@ class AudioAnalyzer:
                 self.current_chord = chord
                 self._chord_time = now
             elif now - self._chord_time > 1.5:
-                # Hold the last chord briefly so a gap doesn't flicker to none.
                 self.current_chord = ""
             if self.last_chroma is not None:
                 self._track_song_change(self.last_chroma)
@@ -1015,7 +924,7 @@ class AudioAnalyzer:
         gap = score - candidates[1][0]
         confidence = max(0.0, min(1.0, gap * 4.0))
         name = f"{note_name(root, self.naming)}{mode}"
-        KEY_CONF_THRESHOLD = 0.2  # below this, the Krumhansl score is too noisy
+        KEY_CONF_THRESHOLD = 0.2
         if name == self._pending_key:
             self._key_hold += 1
         else:
@@ -1028,10 +937,6 @@ class AudioAnalyzer:
                 self.key_stable = self._key_hold >= 3
                 self._key_low_streak = 0
         else:
-            # The candidate is weak: do not overwrite a confident key.
-            # If the existing key has been "low confidence" for several
-            # analyses in a row, drop it (the song drifted, the mic got
-            # noisy, …). The plugin tells the UI to offer a reset.
             if self.key and gap < 0.05:
                 self._key_low_streak += 1
                 if self._key_low_streak >= 3:
@@ -1076,7 +981,7 @@ class AudioAnalyzer:
         if max_lag <= min_lag:
             return
         best_lag = 0
-        best_corr = 0.12  # require a real periodic peak
+        best_corr = 0.12
         correlations: dict[int, float] = {}
         for lag in range(min_lag, max_lag + 1):
             left = env[:-lag]
@@ -1091,9 +996,6 @@ class AudioAnalyzer:
                 best_lag = lag
         if best_lag == 0:
             return
-        # Refine the integer lag: at ~47 fps one lag is ~5 BPM around 120, so
-        # the raw peak gives a quantized tempo. Fit a parabola through the
-        # neighbouring correlations to estimate the true peak position.
         lag = float(best_lag)
         left = correlations.get(best_lag - 1)
         right = correlations.get(best_lag + 1)
@@ -1108,21 +1010,14 @@ class AudioAnalyzer:
         while bpm > 175.0:
             bpm /= 2.0
         self._bpm_history.append(bpm)
-        # Keep a longer history than the median window so the "first valid
-        # bpm" age can be tracked across the BPM_MAX of ~12 entries (≈6 s of
-        # analysis). We mirror the time series in `_bpm_started_at`.
         self._bpm_history = self._bpm_history[-32:]
         if self._bpm_started_at == 0.0:
             self._bpm_started_at = time.monotonic()
-        # BPM must hold for 10 seconds of continuous analysis before being
-        # published — before that the readout stays at 0 (the frontend shows
-        # a "finding tempo…" hint).
         stable_for = time.monotonic() - self._bpm_started_at
         if stable_for < 10.0:
             self.bpm = 0.0
         else:
             self.bpm = float(np.median(self._bpm_history))
-        # Time signature: does the bar repeat every 4 beats or every 3?
         three = correlations.get(best_lag * 3)
         four = correlations.get(best_lag * 4)
         if three is not None and four is not None and abs(three - four) > 0.015:
@@ -1153,7 +1048,6 @@ class AudioAnalyzer:
             self._change_votes = max(0, self._change_votes - 1)
         if self._change_votes >= 3:
             self.song_changed = True
-        # Drift the reference slowly so a gradual modulation is not a false hit.
         self._session_chroma = self._session_chroma * 0.98 + chroma * 0.02
 
     def _detect_chord(self) -> str:
@@ -1166,15 +1060,11 @@ class AudioAnalyzer:
             self.current_chord_notes = []
             return ""
         chroma = chroma / total
-        # Tonal gate: a real chord concentrates energy on a few pitch classes;
-        # broadband noise spreads it almost evenly, so reject a flat chroma.
         if float(np.max(chroma)) < CHORD_PEAK_MIN:
             self.current_chord_notes = []
             return ""
         shaped = np.power(chroma, CHROMA_POWER)
         shaped = shaped / (float(np.sum(shaped)) or 1.0)
-        # Bass note (low octaves only) resolves slash chords / inversions and
-        # the C6-vs-Am7 ambiguity.
         bass_pc = -1
         if self.last_bass_chroma is not None:
             bass_total = float(np.sum(self.last_bass_chroma))
@@ -1189,10 +1079,6 @@ class AudioAnalyzer:
                 tones = [(root + interval) % 12 for interval in intervals]
                 inside = float(sum(shaped[t] for t in tones))
                 outside = 1.0 - inside
-                # Prefer the smallest chord that actually explains the notes:
-                # every extra template tone costs, and a "missing" tone (one
-                # far weaker than the strongest pitch) costs more -- this is
-                # what stops a plain triad from being read as a maj7/6.
                 missing = sum(1 for t in tones if shaped[t] < 0.35 * maxc)
                 score = (inside - 0.55 * outside
                          - 0.20 * maxc * len(tones)
@@ -1207,8 +1093,6 @@ class AudioAnalyzer:
         if best_score <= 0.0:
             self.current_chord_notes = []
             return ""
-        # Reject ambiguous matches: if the runner-up template is nearly as good,
-        # there is no real chord (a single note or a noisy spectrum).
         if second_score > 0.0 and best_score < second_score * CHORD_MARGIN:
             self.current_chord_notes = []
             return ""
@@ -1242,9 +1126,6 @@ class AudioAnalyzer:
         self._onset_values = []
         self._bpm_history = []
         self._quiet_chunks = 0
-        # Empty the audio window too: without this the very next analysis pass
-        # re-detects the still-playing audio within ~0.15 s and the cleared
-        # cards look like the reset did nothing.
         self.buffer.clear()
 
 
@@ -1336,8 +1217,6 @@ class ClickTrack:
             self.metronome_bpm = max(40.0, min(240.0, float(bpm)))
             self.metronome_beats = max(1, int(beats))
             if self.metronome_enabled and not was_enabled:
-                # Start on a downbeat; tempo updates while running keep the
-                # current phase so the pulse does not jump.
                 self.metronome_phase = 0.0
                 self.metronome_beat = 0
         self._wake.set()
@@ -1479,7 +1358,6 @@ class AudioRecorder:
         monitor = self.kind == "monitor"
         if self.target:
             if monitor and HAVE_PAREC:
-                # parec reaches sink monitors (pw-record cannot on PipeWire 1.6).
                 return ["parec", "-d", self.target, "--format=s16le",
                         "--rate", str(SAMPLE_RATE), "--channels=1"]
             if HAVE_PWRECORD:
@@ -1489,7 +1367,6 @@ class AudioRecorder:
                 return ["parec", "-d", self.target, "--format=s16le",
                         "--rate", str(SAMPLE_RATE), "--channels=1"]
             return None
-        # No explicit target: the default source (microphone).
         if HAVE_PWRECORD:
             return ["pw-record", "--raw", "--format", "s16", "--rate", str(SAMPLE_RATE),
                     "--channels", "1", "--latency", "96ms", "-"]
@@ -1529,8 +1406,6 @@ class AudioRecorder:
                 self.running = False
                 return
             if not chunk:
-                # The capture process ended (device vanished, tool error);
-                # mark it stopped so the supervisor can restart it.
                 self.running = False
                 return
             self.analyzer.feed(chunk)
@@ -1616,14 +1491,8 @@ class AudioAnalyzerBackend:
         self.analyzer = AudioAnalyzer(self.naming)
         self.recorder = AudioRecorder(self.analyzer)
         self.click = ClickTrack()
-        # self.naming, not a `naming` parameter: this is read straight from the
-        # saved config so the tuner starts on the naming the user chose, rather
-        # than the flats default and silently disagreeing with every chord.
         self.tuner = Tuner(naming=self.naming) if tuner else None
         self.tuner_recorder: AudioRecorder | None = None
-        # AEC (mic↔PC-audio echo subtraction for the tuner): created only
-        # when the settings toggle is ON (aecEnabled), and REBUILT when the
-        # default sink monitor changes (the loopback must follow the output).
         self.aec_source: AecSource | None = None
         self.aec_recorder: AudioRecorder | None = None
         self.running = True
@@ -1631,15 +1500,10 @@ class AudioAnalyzerBackend:
         self.last_chord_throttle = 0.0
         self.analysis_timer = 0.0
         self.capture_target = ""
-        # Last mtime must START at the CURRENT file (a leftover commands.json
-        # from a previous session — e.g. a stale {"op":"setMetronome"} — must
-        # NOT re-trigger on backend start. The mtime of the fresh file only).
         try:
             self.last_command_file_mtime = Path(self.command_file).stat().st_mtime
         except OSError:
             self.last_command_file_mtime = 0.0
-        # System audio (monitor of the default sink) is the analysis source;
-        # the default source (microphone) always feeds the tuner.
         self.monitor_target, self.input_target = default_audio_nodes()
         self.recorder.target = self.monitor_target
         self.capture_target = self.monitor_target or "@DEFAULT_SOURCE@"
@@ -1647,33 +1511,18 @@ class AudioAnalyzerBackend:
         self.hold = False
         self.paused = False
         self.analysis_locked = False
-        # When False, opening the panel only enables the tuner; the analyzer
-        # waits for an explicit start (resetAnalysis/startAnalysis or hold).
         self.auto_analyze = bool(self.config.get("autoAnalyze", True))
         self.analysis_suspended = not self.auto_analyze
-        # MANUAL overrides (right-click a KEY/BPM card): pinned values that
-        # SURVIVE until a reset ('r'/resetAnalysis) clears them back to the
-        # detector's live state.
         self.manual_key = ""
         self.manual_bpm = 0.0
         self.manual_time_signature = ""
-        # UI-configurable settings from config.json (chord box, AEC hint,
-        # metronome click). Applied onto the click track / published in snapshot.
         self.show_chord_box = bool(self.config.get("showChordBox", False))
         self.aec_enabled = bool(self.config.get("aecEnabled", False))
-        # An empty value means "follow the system default", which is also what a
-        # config without the key means -- so a machine whose default source moves
-        # keeps working, and an unplugged interface can be escaped from.
         self.tuner_input = str(self.config.get("tunerInput", ""))
         self._apply_click_config()
         self.input_source = "pc"
         self.metronome_enabled = False
-        # 90-second persistence: when the Panel is closed and reopened quickly
-        # (restart of the backend), the last written state snapshot is
-        # re-read if it is fresh enough so the analysis data is not lost.
         self._restore_recent_state(max_age=90.0)
-        # Accumulated-progression bookkeeping: a second analysis appends to the
-        # existing sequence; if the key moved, the UIs advise a reset.
         self.needs_reset = False
         self._progression_key = ""
         self.mic_available = True
@@ -1685,9 +1534,6 @@ class AudioAnalyzerBackend:
         self._auto_start()
 
     def _auto_start(self):
-        # PRIVACY GUARD: the tuner's mic capture must NEVER run while the
-        # panel is closed — set up the tuner WITHOUT starting its capture.
-        # _sync_capture() starts/stops it against the panel-visible/hold gate.
         self._restart_tuner()
 
     def _restart_tuner(self):
@@ -1702,8 +1548,6 @@ class AudioAnalyzerBackend:
         """
         if self.tuner is None:
             return
-        # The tuner's own device, NOT the analyzer's: the analyzer follows the
-        # PC/MIC source toggle, and picking a tuner input must not silence it.
         target = self.tuner_input or self.input_target or ""
         analyzer = self.tuner
         self.aec_source = None
@@ -1716,14 +1560,10 @@ class AudioAnalyzerBackend:
                 self.tuner_recorder.stop()
             self.tuner_recorder = AudioRecorder(analyzer, target=target, kind="source")
         else:
-            # A running capture keeps the OLD device until it is restarted:
-            # updating `.target` on a live parec/pw-record changes nothing.
             if self.tuner_recorder.running:
                 self.tuner_recorder.stop()
             self.tuner_recorder.target = target
             self.tuner_recorder.kind = "source"
-        # The loopback recorder mirrors the microphone one (same gate in
-        # _sync_capture, so it is never living while the plugin is closed).
         if self.aec_source is not None:
             if self.aec_recorder is None:
                 self.aec_recorder = AudioRecorder(
@@ -1736,32 +1576,16 @@ class AudioAnalyzerBackend:
         elif self.aec_recorder is not None:
             self.aec_recorder.stop()
             self.aec_recorder = None
-        # Restart only when the panel/hold gate allows capture; _sync_capture()
-        # enforces that, so a stopped tuner stays stopped (privacy).
         self._sync_capture()
 
-    # A source the user picked explicitly, overriding the default source. Empty
-    # means "follow the system default", which is what makes the plugin behave
-    # the same on a machine where PipeWire moves the default around.
     tuner_input: str = ""
 
     def _apply_target(self) -> None:
-        # The ANALYSIS source only. The tuner's device is _restart_tuner()'s
-        # job: pointing this recorder at the picked tuner input used to make
-        # "choose my interface for the tuner" silence the key/BPM/chord
-        # analysis and leave the tuner on the default mic — both wrong.
         if self.input_source == "pc":
-            # Pre-volume monitor of the DEFAULT sink: follows whatever output
-            # device is active (internal/HDMI/Bluetooth/jack) and stays audible
-            # to the analyzer even when the output is muted or at 0 volume.
             self.recorder.target = self.monitor_target or ""
             self.recorder.kind = "monitor"
             self.capture_target = self.monitor_target or "@DEFAULT_SOURCE@"
         else:
-            # Mic mode, no explicit tuner input: the system default source.
-            # Same selection model Pitchfork uses — the default entry is always
-            # present and always first, so there is a way back from a device
-            # that has since been unplugged.
             target = self.input_target or ""
             self.recorder.target = target
             self.recorder.kind = "source"
@@ -1788,8 +1612,6 @@ class AudioAnalyzerBackend:
         self.dirty = True
 
     def _sync_capture(self) -> None:
-        # Analysis runs while the panel is open or a hold is active, unless the
-        # user turned auto-analysis off and has not started it explicitly.
         desired = (not self.paused) and (not self.analysis_locked) and (
             not self.analysis_suspended
         ) and (self.panel_visible or self.hold)
@@ -1801,10 +1623,6 @@ class AudioAnalyzerBackend:
             self.recorder.stop()
             self.dirty = True
 
-        # PRIVACY GUARD: the microphone (tuner) is captured ONLY while the
-        # plugin is actually in use (panel open or analysis hold active). The
-        # mic must NEVER run while nothing is open. The tuner keeps working
-        # even when the chord/analysis path is paused or suspended.
         tuner_desired = (not self.analysis_locked) and (
             self.panel_visible or self.hold
         ) and (self.tuner is not None)
@@ -1814,8 +1632,6 @@ class AudioAnalyzerBackend:
         elif not tuner_desired and self.tuner_recorder is not None and self.tuner_recorder.running:
             self.tuner_recorder.stop()
             self.dirty = True
-        # The AEC loopback (sink monitor) lives with the mic: same privacy
-        # rule (never capturing while the plugin is closed).
         if tuner_desired and self.aec_recorder is not None and not self.aec_recorder.running:
             self.aec_recorder.start()
             self.dirty = True
@@ -1874,8 +1690,6 @@ class AudioAnalyzerBackend:
                 "key": self.manual_key or self.analyzer.key,
                 "keyConfidence": (1.0 if self.manual_key else round(self.analyzer.key_confidence, 3)),
                 "keyStable": bool(self.manual_key) or self.analyzer.key_stable,
-                # Show the tempo the metronome is actually playing even before
-                # any analysis exists; live analysis takes over once it has a value.
                 "bpm": (round(self.manual_bpm, 1) if self.manual_bpm
                         else (round(self.analyzer.bpm, 1) if self.analyzer.bpm
                               else (round(self.click.metronome_bpm, 1)
@@ -1921,8 +1735,6 @@ class AudioAnalyzerBackend:
                 self.analyzer.reset()
             return {}
         if op == "resetAnalysis":
-            # A reset wipes the MANUAL overrides too: the cards go back to the
-            # detector's live state (the only way to leave a manual entry).
             self.manual_key = ""
             self.manual_bpm = 0.0
             self.manual_time_signature = ""
@@ -1937,16 +1749,11 @@ class AudioAnalyzerBackend:
             self.dirty = True
             return {}
         if op == "setManualKey":
-            # Right-click on the KEY card: pin a key manually (e.g. "F#m").
-            # Persists until reset. Empty string clears the override.
             self.manual_key = str(request.get("key", "")).strip()
             self.analyzer.key_locked = bool(self.manual_key)
             self.dirty = True
             return {"key": self.manual_key}
         if op == "setManualBpm":
-            # Right-click on the BPM card: pin a tempo and/or meter manually
-            # ("120", "6/8", "140bpm 4/4"...). Persists until reset. Empty
-            # input clears both overrides.
             raw = request.get("bpm", "")
             if raw in (None, "", 0, 0.0):
                 self.manual_bpm = 0.0
@@ -2005,9 +1812,6 @@ class AudioAnalyzerBackend:
                 self.analysis_locked = False
                 self.analysis_suspended = False
             if active and not self.hold:
-                # Accumulate across holds (no reset). If a progression already
-                # exists under a different key, advise a reset instead of
-                # silently mixing two tonalities.
                 has_data = bool(self.analyzer.sequence.items or self.analyzer.sequence.current)
                 if has_data and self._progression_key and self.analyzer.key \
                         and self.analyzer.key != self._progression_key:
@@ -2019,24 +1823,14 @@ class AudioAnalyzerBackend:
             self.dirty = True
             return {}
         if op == "listInputs":
-            # Capture sources, NOT the sinks. A `.monitor` source records what a
-            # sink is playing rather than what an instrument sends, so listing
-            # everything would offer "System default (whatever the speakers are
-            # playing)" as a microphone.
             entries = []
             for node in pw_dump_nodes():
-                # pw_dump_nodes yields the raw node PROPS, so the keys are
-                # node.name / media.class -- not name / type. Filtering on the
-                # wrong keys silently returns nothing, which looks exactly like
-                # "no inputs available".
                 name = str(node.get("node.name") or "")
                 media = str(node.get("media.class") or "")
                 if not name or name == "quickshell":
                     continue
                 if "Stream" in media or "Sink" in media:
                     continue
-                # Audio sources only: a V4L2 webcam is Video/Source and has no
-                # audio, so offering it as a tuner input is a dead entry.
                 if "Audio" not in media or "Source" not in media:
                     continue
                 if name.endswith(".monitor"):
@@ -2052,13 +1846,8 @@ class AudioAnalyzerBackend:
             chosen = str(request.get("name", ""))
             if chosen != self.tuner_input:
                 self.tuner_input = chosen
-                # Persisted, so the choice survives a restart. The STORED value
-                # is the raw node name; the label shown in the panel is only ever
-                # a prettified view of it.
                 self.config["tunerInput"] = chosen
                 save_config(self.config)
-                # Repoints and restarts the TUNER capture only; the analysis
-                # recorder keeps following the PC/MIC source toggle.
                 self._restart_tuner()
                 self.dirty = True
             return {}
@@ -2092,9 +1881,6 @@ class AudioAnalyzerBackend:
                 self.config["noteNaming"] = naming
                 self.naming = naming
                 self.analyzer.naming = naming
-                # The tuner carries its own copy of the setting. It was not
-                # updated here, so switching to sharps renamed the chords and
-                # the fretboard and left the tuner alone.
                 if self.tuner is not None:
                     self.tuner.naming = naming
                 changed = True
@@ -2136,8 +1922,6 @@ class AudioAnalyzerBackend:
                 self.dirty = True
             return {"config": dict(self.config)}
         if op == "importClick":
-            # Open a native file dialog (zenity/portal) and use the chosen
-            # .wav as the down (which=down) or up (which=up) click sample.
             which = str(request.get("which", "down"))
             if which not in ("down", "up"):
                 raise ValueError("which must be down or up")
@@ -2184,8 +1968,6 @@ class AudioAnalyzerBackend:
             if self.metronome_enabled and bpm_now > 0:
                 self.click.set_metronome(
                     True, bpm_now, self.active_beats_per_bar())
-            # Stop hunting once the key is confidently established; a manual
-            # start (or a global hold) resumes/restarts it.
             if not self.analysis_locked and not self.hold and self.panel_visible \
                     and self.analyzer.key_stable and self.analyzer.key_confidence >= 0.2:
                 self.analysis_locked = True
@@ -2195,9 +1977,6 @@ class AudioAnalyzerBackend:
         """Refresh the microphone tuner independently of the analyzer recorder."""
         if self.tuner is None or self.tuner_recorder is None or not self.tuner_recorder.running:
             return
-        # The pitch detector spins on muted (silence) input and would show a
-        # moving needle with no audible note: surface a muted/absent mic as
-        # "no note" instead of a stale active reading.
         if not self.mic_available or self.mic_muted:
             if self.tuner_result.get("active"):
                 self.tuner_result = {"active": False, "freq": 0.0, "note": "", "octave": 0, "cents": 0.0}
@@ -2249,10 +2028,6 @@ class AudioAnalyzerBackend:
             self._apply_target()
         self.paused = bool(data.get("paused", False))
         self.hold = bool(data.get("hold", False))
-        # The METRONOME state is deliberately NOT restored on reload: a
-        # simple toolbar/shell restart must never re-enable the click on its
-        # own (the user flips it in the plugin directly). It stays off until
-        # the user toggles it again in a fresh session.
         self._sync_capture()
         self.dirty = True
         return True
@@ -2283,8 +2058,6 @@ class AudioAnalyzerBackend:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            # Stale / unreadable file:.consume it (truncate) so a LOCKED
-            # command file cannot be replayed again and again.
             try:
                 path.write_text("")
                 self.last_command_file_mtime = path.stat().st_mtime
@@ -2298,10 +2071,7 @@ class AudioAnalyzerBackend:
             "setPaused", "togglePaused", "setConfig", "startAnalysis", "toggleAnalysis", "importClick",
             "setManualKey", "setManualBpm",
         }
-        # CONSUMED = CLEARED: the command file is a one-shot TRANSPORT. Once a
         # command is read, the file must be emptied, otherwise a session's
-        # leftover "setMetronome=true" re-applies every reload (the exact
-        # 'BPM active at shell launch' bug the user hit).
         try:
             path.write_text("")
             self.last_command_file_mtime = path.stat().st_mtime
@@ -2349,9 +2119,6 @@ def run() -> int:
         last_nodes = 0.0
         while backend.running:
             now = time.monotonic()
-            # Follow default-device changes (internal ↔ HDMI ↔ Bluetooth ↔
-            # jack) and restart a capture that died, so analysis survives
-            # output switches and never silently listens to a stale device.
             if now - last_nodes >= 3.0:
                 backend._refresh_audio_nodes()
                 backend._sync_capture()
@@ -2359,19 +2126,6 @@ def run() -> int:
             if backend.recorder.running and now - last_analysis >= 1.0:
                 backend.run_analysis_pass()
                 last_analysis = now
-            # The microphone tuner updates on its own clock, regardless of the
-            # analyzer recorder (so it works while the panel/TUI is idle).
-            #
-            # Fast while someone is actually reading it. At the old fixed 0.5 s
-            # the note could sit unchanged for half a second between two hops of
-            # the needle, which is what "the note stays fixed too long" looks
-            # like: the reading lags the string by up to two hops.
-            #
-            # Measured at ~10 ms per pass over a 128 ms window (bench), so 0.15 s
-            # is 6.7 passes a second — about 6.6% of one core WHILE VISIBLE, and
-            # only then. Idle returns to 0.5 s (2%), where nobody is watching a
-            # needle. Anything faster was measured and is not worth the CPU:
-            # 0.12 s already costs 8.3%.
             want_fast = backend.panel_visible or backend.hold
             if now - last_tuner >= (0.15 if want_fast else 0.5):
                 backend.run_tuner_pass()

@@ -40,22 +40,10 @@ STATE_DIR = os.path.expanduser(
 )
 STATE_FILE = os.path.join(STATE_DIR, "clipboard.json")
 READY_FILE = os.path.join(STATE_DIR, "agent-ready")
-# An 8 MB ceiling. The clipboard travels as JSON over a loopback-forwarded
-# socket, and a stray "select 200 MB of video" in the guest should not turn
-# into an 8 MB body multiplied by every request.
 MAX_BYTES = 8 * 1024 * 1024
-# How often the host clipboard is sampled for changes.
-#
-# Polling, not `wl-paste --watch`. --watch takes a COMMAND argument and runs it
-# on each change (it does not stream to stdout), so using it as a change feed
-# means one subprocess per copy anyway — plus the watcher's state would then
-# live in a process that cannot see the bridge's revision counter. Reading
-# wl-paste on a timer costs a few milliseconds four times a second and has no
-# moving parts.
 POLL_SECONDS = 0.25
 
 log_lock = threading.Lock()
-# The last wl-copy process, kept only so it can be reaped. Never waited on.
 _last_copy = None
 
 
@@ -107,14 +95,6 @@ def write_clipboard(text):
         return False
     global _last_copy
     try:
-        # Deliberately not communicate(): it waits for EOF on the pipes AND for
-        # the process to exit, and wl-copy's daemon child keeps running for as
-        # long as the content is current — so waiting hangs forever. Write, close
-        # stdin, and let it own the selection.
-        #
-        # The previous instance is polled, never waited on, so reaps the shell
-        # without blocking. Only one daemon survives at a time anyway: taking the
-        # selection retires the one before it.
         if _last_copy is not None:
             _last_copy.poll()
         _last_copy = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE)

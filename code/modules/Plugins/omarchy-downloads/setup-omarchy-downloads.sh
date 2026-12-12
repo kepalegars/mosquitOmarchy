@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Install Omarchy Downloads and manage its SUPER+ALT+D shortcut.
 set -euo pipefail
 
 REMOVE=0

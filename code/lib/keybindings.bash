@@ -1,22 +1,3 @@
-# lib/keybindings.bash — mosquitOmarchy-managed SUPER keybindings.
-#
-# The keybindings manager used to be a standalone interactive script; it is now
-# PART of mosquitOmarchy (the TUI's Keybindings screen + these primitives).
-# Everything managed lives in ONE marker block of ~/.config/hypr/bindings.lua:
-#
-#   -- >>> mosquitOmarchy_Keybindings
-#   ...
-#   -- <<< mosquitOmarchy_Keybindings
-#
-# Primitives (all non-interactive, reload is the CALLER's decision):
-#   kb_load_ours                     parse the marker block into KB_OURS/KB_OWN_ORDER
-#   kb_ensure <combo> <label> <cmd> <type>   idempotent add/replace (sets KB_CHANGED)
-#   kb_remove <combo>…               remove listed combos (drops empty markers)
-#   kb_reset                         remove the WHOLE managed block
-#   kb_reload                        hyprctl reload + configerrors report
-#   kb_free_keys                     print still-free "SUPER + X" combos
-#   kb_bound_elsewhere <combo>       describe a binding outside our block (or nothing)
-#   kb_count                         number of managed bindings
 
 KB_CONF="${KB_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua}"
 KB_DEF_DIR="${KB_DEF_DIR:-/usr/share/omarchy/default/hypr/bindings}"
@@ -25,9 +6,6 @@ KB_END='-- <<< mosquitOmarchy_Keybindings'
 KB_LEGACY_BEGIN='-- >>> Omarchy_Custom_Scripts_Keys'
 KB_LEGACY_END='-- <<< Omarchy_Custom_Scripts_Keys'
 KB_CHANGED=0
-# Set by kb_bound_elsewhere (globals, not stdout: command substitution would
-# lose them): the conflicting owner, and whether our hl.unbind can remove it.
-# Bindings declared after our block cannot be removed.
 KB_CONFLICT_WHERE=""
 KB_CONFLICT_OVERRIDABLE=0
 declare -A KB_OURS=()   # combo → "label|cmd|type"
@@ -64,7 +42,6 @@ kb_load_ours(){
 }
 
 kb_friendly_default(){ # combo → the Omarchy default label it would replace, if any
-  # -F: a combo's "+" is literal, not a regex quantifier.
   rg -N -i -F "o.bind(\"$1\"" "$KB_DEF_DIR"/*.lua 2>/dev/null \
     | sed -n 's/.*o\.bind("[^"]*", *"\([^"]*\)".*/\1/p' | head -1 || true
   return 0
@@ -74,9 +51,6 @@ kb_bound_elsewhere(){ # <combo> — sets KB_CONFLICT_WHERE / KB_CONFLICT_OVERRID
   local combo="$1" file line label
   KB_CONFLICT_WHERE=""
   KB_CONFLICT_OVERRIDABLE=0
-  # Every hypr Lua config can bind a combo (hyprland.lua holds the VM focus
-  # shortcut, plugins add their own), not just bindings.lua. Skip commented
-  # examples and our own marker block: only an OUTSIDE binding conflicts.
   for file in "$(dirname "$KB_CONF")"/*.lua; do
     [[ -f "$file" ]] || continue
     if [[ "$file" == "$KB_CONF" ]]; then
@@ -89,8 +63,6 @@ kb_bound_elsewhere(){ # <combo> — sets KB_CONFLICT_WHERE / KB_CONFLICT_OVERRID
     fi
     if [[ -n "$line" ]]; then
       if [[ "$file" == "$KB_CONF" ]]; then
-        # A bind in the same file is overridable only when it sits BEFORE our
-        # marker block: our hl.unbind runs there, not at the end of the file.
         local bind_ln begin_ln
         bind_ln="$(grep -n -F "$line" "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)"
         begin_ln="$(grep -n -F -- "$KB_BEGIN" "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)"
@@ -106,8 +78,6 @@ kb_bound_elsewhere(){ # <combo> — sets KB_CONFLICT_WHERE / KB_CONFLICT_OVERRID
       return 0
     fi
   done
-  # Our own managed binding counts as used too: rebinding SUPER + ALT + M to
-  # something else must warn, not silently replace the mosquitOmarchy opener.
   kb_load_ours
   local k
   for k in "${!KB_OURS[@]}"; do
@@ -249,8 +219,6 @@ kb_reload(){
 }
 
 kb_free_keys(){
-  # Same sources as the "already bound" check (every hypr *.lua, defaults and
-  # our own block), gathered in ONE pass — per-combo checks took ~5 s here.
   local taken
   taken="$( {
     local file

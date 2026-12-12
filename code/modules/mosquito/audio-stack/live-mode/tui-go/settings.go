@@ -9,77 +9,28 @@ import (
 	"strings"
 )
 
-// Settings persisted by the Live Manager — they configure everything the
-// next activation applies. The file is shell-sourceable (KEY="value"), the
-// exact format live-mode and its watchdog read back via source.
-
-// knownApps is the default close-at-start set. The chooser itself lists what
-// is actually installed (installedApps); these names only seed the default
-// selection and keep settings written by older versions meaningful. Superwhisper
-// is the one background app a session actually needs out of the way: it holds
-// the microphone and its virtual device while you are playing.
 var knownApps = []string{"Superwhisper"}
 
 type Settings struct {
-	ThermalLimitC int      // 95|90|85|80|75 (°C)
-	CloseApps     bool     // offer closing background apps at start
-	CloseAppsList []string // subset of knownApps (configured app names)
-	RoutingTool   bool     // park the scratchpad audio apps on activation
-	// PatchbayApp fills the patchbay slot: mixbay+qpwgraph (both together,
-	// the default), mixbay (the mosquito USB audio bay alone), qpwgraph
-	// (the PipeWire graph alone) or mosquito-patchbay (the future native
-	// routing surface). live-mode treats it as a preference: a choice that
-	// is not installed falls through to whatever is.
-	PatchbayApp   string
-	NoGaps        bool // disable window gaps during the session
-	SilenceNotifs bool // DND during the session
-	SwitchTheme   bool // switch to the Live theme on activation
-	// ProfilePrompt gates the power panel: with it on, choosing a power
-	// profile during a live session asks first, because the watchdog reverts it
-	// seconds later and silently. power-saver is refused either
-	// way, and that refusal is not a setting.
-	ProfilePrompt bool
-	// FencePackages pins the machine by holding pacman's database lock for the
-	// session. It is OFF by default, and that default is the point: the fence
-	// used to be unconditional, and every package operation on the machine then
-	// failed with "unable to lock database" for as long as the session lasted.
-	// Live mode installs nothing, so the lock protected nothing. It is here for
-	// the times you WANT the machine pinned, never imposed.
-	FencePackages bool
-	// RelaunchApps starts again the apps the session closed, when the session
-	// ends. OFF by default: closing is the point, and reopening an app the
-	// user closed for a reason must be asked for once, not assumed.
-	RelaunchApps bool
-	// DisablePasswordlessSudo revokes broad `NOPASSWD: ALL` drop-ins at
-	// activation and never restores them. ON by default: a live session is a
-	// good moment to stop leaving root reachable without a password.
+	ThermalLimitC           int      // 95|90|85|80|75 (°C)
+	CloseApps               bool     // offer closing background apps at start
+	CloseAppsList           []string // subset of knownApps (configured app names)
+	RoutingTool             bool     // park the scratchpad audio apps on activation
+	PatchbayApp             string
+	NoGaps                  bool // disable window gaps during the session
+	SilenceNotifs           bool // DND during the session
+	SwitchTheme             bool // switch to the Live theme on activation
+	ProfilePrompt           bool
+	FencePackages           bool
+	RelaunchApps            bool
 	DisablePasswordlessSudo bool
-	// PipewireAutolock starts the PipeWire settings widget locked during live
-	// mode. ON by default; turning it off leaves the values editable and the
-	// user can still lock them with L.
-	PipewireAutolock bool
-	// LockOutputVolume keeps a managed interface's output volume exclusive to
-	// Mixbay (hardware & UI) for the whole session. ON by default; it overrides
-	// Mixbay's own free/exclusive preference, and needs Levels Guard to block
-	// the native surfaces.
-	LockOutputVolume bool
-	// AggregateLock freezes Mixbay's aggregate devices for the session: no new
-	// recipe, activation, deactivation or deletion. ON by default because all
-	// members of an active aggregate would cut at once.
-	AggregateLock bool
-	// MoveAudio releases the Ableton Move's USB audio interface when the
-	// session starts. ON by default, and the default is the useful one: the
-	// Move is fixed at 44.1 kHz, so a desk that pinned it would drag the whole
-	// graph (and the Live session) to 44.1 kHz. Releasing it puts the previous
-	// devices and rate back; it is never re-selected on deactivation — that is
-	// the Move watcher's job, not a session's side effect.
-	MoveAudio bool
-	// GuardAudio blocks the commands that would cut or rewrite the audio
-	// graph mid-session: udev triggers/rule writes, PipeWire/WirePlumber/
-	// service restarts, audio-module unloads, audio-stack package changes and
-	// full system upgrades. ON by default; only an explicit "no" turns it off.
-	// The refusal lives in live-mode-guard.bash, shared with mq_sudo.
-	GuardAudio bool
+	PipewireAutolock        bool
+	LockOutputVolume        bool
+	PinAudioDefaults        bool
+	MuteSystemSounds        bool
+	AggregateLock           bool
+	MoveAudio               bool
+	GuardAudio              bool
 }
 
 func defaultSettings() Settings {
@@ -98,6 +49,8 @@ func defaultSettings() Settings {
 		DisablePasswordlessSudo: true,
 		PipewireAutolock:        true,
 		LockOutputVolume:        true,
+		PinAudioDefaults:        true,
+		MuteSystemSounds:        false,
 		AggregateLock:           true,
 		MoveAudio:               true,
 		GuardAudio:              true,
@@ -127,10 +80,6 @@ func loadSettings() Settings {
 		s.CloseApps = v != "no"
 	}
 	if v, ok := kv["CLOSE_APPS_LIST"]; ok {
-		// Keep every saved name, including apps that are not installed right
-		// now: they stay silent in the chooser and come back ticked when the
-		// app is reinstalled. Filtering against a hardcoded list used to erase
-		// them for good.
 		s.CloseAppsList = parseAppList(v)
 	}
 	if v, ok := kv["ROUTING_TOOL"]; ok {
@@ -153,17 +102,12 @@ func loadSettings() Settings {
 	if v, ok := kv["POWER_PROFILE_PROMPT"]; ok {
 		s.ProfilePrompt = v != "no"
 	}
-	// Matched on "yes" rather than "!= no": an unknown or empty value must
-	// leave the fence OFF. Defaulting this setting to ON because the file says
-	// nothing is the exact mistake the fence already made once.
 	if v, ok := kv["FENCE_PACKAGES"]; ok && v == "yes" {
 		s.FencePackages = true
 	}
-	// Same "only an explicit yes" rule: reopening apps is opt-in.
 	if v, ok := kv["RELAUNCH_APPS"]; ok && v == "yes" {
 		s.RelaunchApps = true
 	}
-	// On by default: absence means yes, only an explicit "no" turns them off.
 	if v, ok := kv["DISABLE_PASSWORDLESS_SUDO"]; ok {
 		s.DisablePasswordlessSudo = v != "no"
 	}
@@ -173,13 +117,18 @@ func loadSettings() Settings {
 	if v, ok := kv["LOCK_OUTPUT_VOLUME"]; ok {
 		s.LockOutputVolume = v != "no"
 	}
+	if v, ok := kv["PIN_AUDIO_DEFAULTS"]; ok {
+		s.PinAudioDefaults = v != "no"
+	}
+	if v, ok := kv["MUTE_SYSTEM_SOUNDS"]; ok && v == "yes" {
+		s.MuteSystemSounds = true
+	}
 	if v, ok := kv["AGGREGATE_LOCK"]; ok {
 		s.AggregateLock = v != "no"
 	}
 	if v, ok := kv["MOVE_AUDIO"]; ok {
 		s.MoveAudio = v != "no"
 	}
-	// On by default: absence means yes, only an explicit "no" turns it off.
 	if v, ok := kv["GUARD_AUDIO"]; ok {
 		s.GuardAudio = v != "no"
 	}
@@ -209,6 +158,8 @@ func saveSettings(s Settings) error {
 		"DISABLE_PASSWORDLESS_SUDO=\"" + boolVal(s.DisablePasswordlessSudo) + "\"\n" +
 		"PIPEWIRE_AUTOLOCK=\"" + boolVal(s.PipewireAutolock) + "\"\n" +
 		"LOCK_OUTPUT_VOLUME=\"" + boolVal(s.LockOutputVolume) + "\"\n" +
+		"PIN_AUDIO_DEFAULTS=\"" + boolVal(s.PinAudioDefaults) + "\"\n" +
+		"MUTE_SYSTEM_SOUNDS=\"" + boolVal(s.MuteSystemSounds) + "\"\n" +
 		"AGGREGATE_LOCK=\"" + boolVal(s.AggregateLock) + "\"\n" +
 		"MOVE_AUDIO=\"" + boolVal(s.MoveAudio) + "\"\n" +
 		"GUARD_AUDIO=\"" + boolVal(s.GuardAudio) + "\"\n"
@@ -224,8 +175,6 @@ func hasApp(list []string, name string) bool {
 	return false
 }
 
-// Patchbay choice values. PatchbayBoth is the default: mosquito mixbay as
-// the session desk tool plus qpwgraph as the PipeWire graph, parked together.
 const (
 	PatchbayBoth   = "mixbay+qpwgraph"
 	PatchbayMixbay = "mixbay"
@@ -233,9 +182,6 @@ const (
 	PatchbayNative = "mosquito-patchbay"
 )
 
-// patchbayApps is what Left/Right cycle through on the patchbay row, in
-// display order. mosquito-patchbay (the future native surface) is a valid
-// stored value but not offered until it exists.
 var patchbayApps = []string{PatchbayBoth, PatchbayMixbay, PatchbayGraph}
 
 func validPatchbayApp(v string) bool {
@@ -246,8 +192,6 @@ func validPatchbayApp(v string) bool {
 	return false
 }
 
-// patchbayLabel is the display form of a stored choice: the combo reads
-// "mixbay + qpwgraph" on screen while the file keeps the shell-safe value.
 func patchbayLabel(v string) string {
 	if v == PatchbayBoth {
 		return "mixbay + qpwgraph"
@@ -255,13 +199,8 @@ func patchbayLabel(v string) string {
 	return v
 }
 
-// lookPath is exec.LookPath behind a variable so tests can stub the machine
-// without touching PATH.
 var lookPath = exec.LookPath
 
-// levelsGuardInstalled says whether the Levels Guard helper is on this machine.
-// Without it nothing blocks the native volume surfaces, so the live lock row
-// is greyed out instead of promising a lock it cannot enforce.
 var levelsGuardInstalled = queryLevelsGuardInstalled
 
 func queryLevelsGuardInstalled() bool {
@@ -276,9 +215,6 @@ func queryLevelsGuardInstalled() bool {
 	return false
 }
 
-// moveAudioInstalled says whether Mixbay's Move profile (move-audio) is on this
-// machine. Without it there is nothing to release, so the row is greyed instead
-// of claiming a session action nothing can perform.
 var moveAudioInstalled = queryMoveAudioInstalled
 
 func queryMoveAudioInstalled() bool {
@@ -310,9 +246,6 @@ func haveQpwgraph() bool {
 	return err == nil
 }
 
-// patchbayLocked reports whether the scratchpad audio rows must stay
-// greyed out: neither mixbay nor qpwgraph is on this machine, so there is
-// nothing a session could park. Installing either one re-enables them.
 func patchbayLocked() bool {
 	return !haveMixbay() && !haveQpwgraph()
 }
@@ -326,8 +259,6 @@ func nextPatchbayApp(cur string) string {
 	return patchbayApps[0]
 }
 
-// parseAppList accepts both settings formats: the old space-separated list and
-// the current "|"-separated one, which allows app names containing spaces.
 func parseAppList(v string) []string {
 	raw := strings.Fields(v)
 	if strings.Contains(v, "|") {
@@ -346,15 +277,10 @@ func parseAppList(v string) []string {
 	return out
 }
 
-// joinFields writes names with a "|" delimiter so "Visual Studio Code" stays
-// one entry. Commas/colons occur in real app names; "|" does not.
 func joinFields(list []string) string {
 	return strings.Join(list, "|")
 }
 
-// installedApps lists the applications shown in the Omarchy app menu: every
-// visible [Desktop Entry] of Type=Application in the XDG application dirs.
-// Hidden/NoDisplay entries are skipped, which is exactly what the menu does.
 func installedApps() []string {
 	dirs := []string{}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -393,9 +319,6 @@ func installedApps() []string {
 	return apps
 }
 
-// desktopAppName returns an app's menu name when the entry is a visible
-// application. Only the [Desktop Entry] section counts; the localized Name[xx]
-// keys are ignored on purpose so the stored name does not change with locale.
 func desktopAppName(path string) (string, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -10,11 +10,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// newSettingsPicker builds the Settings picker with the universal
-// left/right = toggle help hint, overlaying any not-yet-applied pending
-// value so the label moves the instant an arrow is pressed. Kept in one
-// place so the status-refresh rebuild (model.go) and the screen entry
-// (enterCmd) always match.
 func (m model) newSettingsPicker() navPicker {
 	return newNavPicker("Settings", m.settingsItemsWithPending()).
 		SetHelpKeys(
@@ -23,8 +18,6 @@ func (m model) newSettingsPicker() navPicker {
 		)
 }
 
-// settingsItemsWithPending overlays the pending Left/Right target on the
-// Settings rows (see cycleSetting/applySettingPending).
 func (m model) settingsItemsWithPending() []tuikit.PickerItem {
 	items := settingsItems(m.status)
 	for i := range items {
@@ -57,9 +50,6 @@ func onOffLabel(on bool) string {
 	return "Off"
 }
 
-// settingTargetMatchesStatus reports whether a pending row's target is now
-// what the server reports — the signal to drop the override so the row shows
-// the applied value.
 func (m model) settingTargetMatchesStatus(row, target string) bool {
 	switch row {
 	case "hide_converted":
@@ -80,11 +70,6 @@ func (m *model) settleSettingsPending() {
 	}
 }
 
-// applySettingPending runs the same action Enter uses for one pending row,
-// keeping the cursor on the row (the status refresh re-selects it). It is a
-// no-op when the target already matches the server, and it pushes the
-// Superfile install confirm when switching to a not-yet-installed Superfile
-// is what the pending value asks for.
 func (m *model) applySettingPending(row string) tea.Cmd {
 	target, ok := m.settingsPending[row]
 	if !ok {
@@ -128,9 +113,6 @@ func (m *model) applyAllPending() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// applyAllPendingExcept applies every pending row except the one the user is
-// acting on with Enter: that row's own Enter handler is the apply, so its
-// pending mark is simply dropped to avoid a double toggle.
 func (m *model) applyAllPendingExcept(except string) tea.Cmd {
 	delete(m.settingsPending, except)
 	var cmds []tea.Cmd
@@ -142,17 +124,12 @@ func (m *model) applyAllPendingExcept(except string) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// rebuildSettingsPicker re-creates the Settings picker preserving the cursor
-// (the status refresh after a pending apply lands here).
 func (m *model) rebuildSettingsPicker() {
 	sidx := m.settingsPicker.Index()
 	m.settingsPicker = m.newSettingsPicker().SetSize(m.contentSize())
 	m.settingsPicker = m.settingsPicker.SelectIndex(sidx)
 }
 
-// cycleSetting steps the row under the cursor, shows the new value as a
-// pending label without applying it, and arms the dwell timer that applies
-// it if the user leaves the value alone.
 func (m *model) cycleSetting() (tea.Model, tea.Cmd) {
 	row := m.settingsPicker.SelectedValue()
 	if m.settingsPending == nil {
@@ -200,10 +177,6 @@ func boolTarget(on bool) string {
 	return "off"
 }
 
-// enterCmd prepares (and, where the screen needs remote data, fetches) the
-// screen currently on top of the nav stack. Called whenever the stack
-// changes — pushing a new screen or popping back to a previous one, since
-// a previous screen's data (status, bundle list) may be stale by then.
 func (m *model) enterCmd() tea.Cmd {
 	switch m.top() {
 	case scrMain:
@@ -264,9 +237,6 @@ func (m *model) enterCmd() tea.Cmd {
 			{Display: "An Ableton Live preset (.adg)", Value: "ableton"},
 			{Display: "A Bitwig preset (.bwpreset)", Value: "bitwig"},
 		}).SetSize(m.contentSize())
-		// Background fetch of the flow facts (output folder, picker start
-		// dir) — the picker stays answerable, nothing waits on it; the only
-		// consumer of the dir is the superfile pick, which needs it later.
 		return fetchPresetStatus()
 	case scrConvertPresetPicking:
 		m.loading = true
@@ -275,9 +245,6 @@ func (m *model) enterCmd() tea.Cmd {
 			pickAction, pickDir = "pick-bwpreset", m.presetBwPickDir
 		}
 		if m.status.FilePicker == "superfile" && m.status.SuperfileInstalled {
-			// Needs the preset start dir; when the background fetch already
-			// answered, pick straight away, else fetch then pick (the
-			// presetStatusMsg handler drives the embedded superfile).
 			if pickDir != "" {
 				return pickViaSuperfileEmbedded(pickAction, pickDir)
 			}
@@ -352,22 +319,15 @@ func (m *model) enterCmd() tea.Cmd {
 			"Cancel", "Remove")
 		return nil
 	case scrBitwigTipConfirm:
-		// A true gate: the instruction body lives on the tip screen and is
-		// only shown after an explicit Yes — never dumped into the question.
 		m.confirm = tuikit.NewConfirm(
 			"Open Bitwig to set up the controller in Settings?",
 			"No", "Yes")
 		return nil
 	case scrBitwigTipWait:
 		m.bitwigSawRunning = false
-		// The tip body is a Readme-style framed modal (StyleModal via
-		// tuikit.Info), not bare lines — same bounded, wrapping frame the
-		// audio manager's Readme uses.
 		m.tipInfo = tuikit.NewInfo(bitwigTipText(m.bitwigTipRoute, false)).SetSize(m.contentSize())
 		return bitwigRunningCmd()
 	case scrBitwigGuide:
-		// Same instructions as the post-install prompt, without the
-		// "wait for Bitwig to close" poll: this one is read-only.
 		m.tipInfo = tuikit.NewInfo(bitwigTipText(m.bitwigTipRoute, true)).SetSize(m.contentSize())
 		return nil
 	case scrQuitConfirm:
@@ -377,8 +337,6 @@ func (m *model) enterCmd() tea.Cmd {
 		scrPresetConverting, scrSchwungInstalling, scrSchwungUninstalling,
 		scrBitwigInstalling, scrBitwigUninstalling, scrBitwigModuleUninstalling,
 		scrBitwigNativeUninstalling:
-		// Started explicitly by the handler that pushed this screen
-		// (it already knows which command to run) — nothing to do here.
 		return nil
 	}
 	return nil
@@ -388,18 +346,12 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.top() {
 
 	case scrMain:
-		// r is the reserved home-page refresh: the row used to sit in the
-		// menu, where it also showed up as a normal option.
 		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "r" {
 			m.loading = true
 			return m, fetchStatus()
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
 			if res.Canceled {
-				// Esc on the home screen asks the same quit-confirmation
-				// as the explicit "Close" menu item — the user's standing
-				// rule: esc at home must CONFIRM before closing, never
-				// silently exit (and never skip the dialog either way).
 				m.push(scrQuitConfirm)
 				return m, m.enterCmd()
 			}
@@ -411,8 +363,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case scrSettings:
 		if dm, ok := msg.(settingsDwellMsg); ok {
-			// Dwell elapsed: apply the pending value of the row the user
-			// stopped on (stale timers are dropped).
 			if m.top() != scrSettings || dm.seq != m.settingsDwellSeq {
 				return m, nil
 			}
@@ -420,22 +370,16 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
 			if res.Canceled || res.Value == "back" {
-				// Leaving the screen commits every pending value first.
 				cmd := m.applyAllPending()
 				if m.top() == scrSettings {
 					m.pop()
 				}
 				return m, tea.Batch(cmd, m.enterCmd())
 			}
-			// Enter acts on this row directly (its handler is the apply):
-			// commit the other pending rows, drop this one's mark.
 			applyCmd := m.applyAllPendingExcept(res.Value)
 			mm, cmd := m.handleSettingsChoice(res.Value)
 			return mm, tea.Batch(applyCmd, cmd)
 		}
-		// Left/Right shows the next value as a pending label without
-		// applying it; the value is applied on the dwell timer / blur /
-		// leave (the status refresh re-selects the same row).
 		if _, ok := msg.(tuikit.PickerSortMsg); ok {
 			return m.cycleSetting()
 		}
@@ -445,7 +389,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		after := m.settingsPicker.SelectedValue()
 		var applyCmd tea.Cmd
 		if before != "" && before != after {
-			// Cursor moved to a different row: apply what was left behind.
 			applyCmd = m.applySettingPending(before)
 		}
 		return m, tea.Batch(cmd, applyCmd)
@@ -530,9 +473,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrConvertPresetPicking:
-		// No interactive component here: scrConvertPresetPicking's enterCmd
-		// armed the pick (superfile embedded or the default pick-adg action)
-		// and pathMsg/presetStatusMsg carries the result through.
 		if km, ok := msg.(tea.KeyMsg); ok {
 			if km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l" || km.String() == "ctrl+c" {
 				m.presetFiles = nil
@@ -555,8 +495,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.replace(scrConvertPresetPicking)
 				return m, m.enterCmd()
 			}
-			// "Convert now" — .adg (Ableton) or .bwpreset (Bitwig), both
-			// streamed into the runner viewport.
 			action, title := "convert-preset", "Converting preset"
 			if m.presetKind == "bitwig" {
 				action, title = "convert-bwpreset", "Converting Bitwig preset"
@@ -577,15 +515,10 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrPresetUploadConfirm:
 		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
 			if res.Canceled || !res.Yes {
-				// "Cancel" → straight back to the calling (main) menu.
 				m.presetUploadSawRunning = false
 				m.nav = []screen{scrMain}
 				return m, m.enterCmd()
 			}
-			// Open the Manager webapp (normally — no forced tiling/floating)
-			// and keep this screen up showing the converted preset's path(s)
-			// and what to do with them. Poll so that when the Manager is
-			// closed we refocus this window and return to the menu.
 			m.replace(scrPresetUpload)
 			m.presetUploadSawRunning = false
 			return m, tea.Batch(openMoveManagerCmd(), managerPollCmd())
@@ -602,9 +535,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			(km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l" || km.String() == "ctrl+c") {
 			m.presetUploadSawRunning = false
 			m.nav = []screen{scrMain}
-			// The user dismissed the upload screen while the Manager is
-			// (possibly) still open — bring this window back up so the menu
-			// is usable above it.
 			return m, tea.Batch(m.enterCmd(), runSilent("raise-own-window"))
 		}
 		return m, nil
@@ -662,9 +592,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pop() // back to the Schwung menu
 			if m.bitwigAfterSchwung {
-				// The Schwung route install asked for Schwung first: re-ask
-				// the remaining gates (the other route may need replacing)
-				// now that Schwung is present.
 				m.bitwigAfterSchwung = false
 				m.schwungInstalled = true
 				route := m.bitwigPendingInstall
@@ -776,13 +703,10 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.enterCmd()
 			}
 			if !res.Yes {
-				// "Skip": install the controller without Schwung; the module
-				// step needs it, so that part will report the failure.
 				return m.startBitwigInstall(m.bitwigPendingInstall)
 			}
 			switch gate {
 			case "connect":
-				// Keep the pending route: the status answer below continues it.
 				m.bitwigRecheckInstall = true
 				return m, fetchStatus()
 			case "schwung":
@@ -870,9 +794,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pop()
 				return m, m.enterCmd()
 			}
-			// Leave the confirm before the runner takes over, or a
-			// successful run's own pop would land back on this prompt and
-			// leave it stuck on screen until the user pressed "Keep".
 			m.pop()
 			m.push(scrBitwigUninstalling)
 			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
@@ -1006,10 +927,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l") {
-			// Esc: cancel the runner (if still running) AND pop back to
-			// the previous screen immediately — never sit on a half-drawn
-			// waiting view the user has already dismissed.
-			// Enter: only meaningful once done; otherwise let the run finish.
 			if (km.String() == "esc" || km.String() == "h" || km.String() == "q") && !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -1055,10 +972,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrAbletonConflictConfirm:
 		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
 			if res.Extra {
-				// Re-check: re-run the conflict query WITHOUT leaving the
-				// prompt. abletonConflictMsg re-shows this same prompt when
-				// Ableton is still open, or proceeds to the conversion if
-				// the user closed it in the meantime.
 				m.loading = true
 				return m, checkAbletonConflictCmd()
 			}
@@ -1080,19 +993,12 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrAbletonClosing:
 		if done, ok := msg.(tuikit.RunnerDoneMsg); ok {
 			if done.Err != nil {
-				// The automatic close waited MAX_WAIT_ABLETON and gave up:
-				// the decision "close it yourself and continue, or stop"
-				// is Go's to make (the script's ui_confirm is stubbed).
 				m.push(scrAbletonCloseRetryConfirm)
 				return m, m.enterCmd()
 			}
 			return m.startAbletonConversion()
 		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l") {
-			// Esc: cancel the close-wait AND pop back to main immediately
-			// so the user is never trapped on a waiting screen they've
-			// already dismissed. Enter does nothing while the wait runs;
-			// once done it leaves the log.
 			if (km.String() == "esc" || km.String() == "h" || km.String() == "q") && !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -1110,26 +1016,11 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case scrBitwigOpening:
 		if done, ok := msg.(tuikit.RunnerDoneMsg); ok {
 			if done.Err == nil {
-				// Bitwig now has the project (the .als was handed over,
-				// including the ydotool routine). The manager does NOT quit:
-				// it goes into hidden discretion mode, its window already
-				// off-screen, and waits for Bitwig to close — then exits and
-				// cleans up. The watched PID comes from the action's
-				// BITWIG_PID= sentinel.
 				return m.enterDiscretion(extractBitwigPID(m.runner.Output()))
 			}
-			// Opening failed: the action re-showed the window so the error on
-			// this log screen is readable. The runner is done, so the
-			// state-driven marker drops to "no marker" on the next Update and
-			// this visible instance is detected as conflicting again. Stay
-			// here, esc/enter leaves.
 			return m, nil
 		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l") {
-			// Esc: cancel the Bitwig open AND quit the TUI — there's
-			// nothing useful left on this screen once the user has
-			// dismissed it, so don't strand them on a half-drawn wait.
-			// Enter does nothing while the open runs; once done, quit.
 			if (km.String() == "esc" || km.String() == "h" || km.String() == "q") && !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -1148,10 +1039,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleRunnerDone(done)
 		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l") {
-			// Esc: cancel/abort the conversion AND pop back to main
-			// immediately so the user is never trapped on a running screen
-			// they've already dismissed. Enter does nothing while the run
-			// is in flight; once done it leaves the log.
 			if (km.String() == "esc" || km.String() == "h" || km.String() == "q") && !m.runner.Done() {
 				m.runner.Cancel()
 			}
@@ -1174,9 +1061,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if km, ok := msg.(tea.KeyMsg); ok {
 			if km.String() == "esc" || km.String() == "h" || km.String() == "q" || km.String() == "enter" || km.String() == "l" {
-				// Esc: cancel the runner (if running) AND pop back
-				// immediately. Enter: only meaningful once the manager is
-				// up (managerWaiting) or the runner is done.
 				if (km.String() == "esc" || km.String() == "h" || km.String() == "q") && !m.managerWaiting && !m.runner.Done() {
 					m.runner.Cancel()
 				}
@@ -1198,9 +1082,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case scrManagerDownloadConfirm:
 		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
-			// Either way, go back to waiting for the Manager. "Close &
-			// continue" also fires the close; the poll loop then spots
-			// running=false and drops into the bundle picker.
 			m.pop()
 			if res.Yes {
 				return m, tea.Batch(managerPollCmd(), runSilent("close-manager"))
@@ -1218,8 +1099,6 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toast, _ = m.toast.SetWarn("canceled — Ableton is still open")
 				return m, m.enterCmd()
 			}
-			// Back onto scrAbletonClosing, restart the close runner so a
-			// manual close can round-trip into startAbletonConversion.
 			m.pop()
 			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
 			var cmd tea.Cmd
@@ -1307,7 +1186,6 @@ func (m model) handleSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case "switch_file_picker":
 		if m.status.FilePicker == "superfile" {
-			// Turning it off is always safe -- no install to undo.
 			return m, setFilePickerAndRefetch("default")
 		}
 		if m.status.SuperfileInstalled {
@@ -1331,10 +1209,6 @@ func (m model) startConvert(route string) (tea.Model, tea.Cmd) {
 		m.runner, cmd = m.runner.Start("Exporting to MIDI", actionsBin(), "export-midi", m.pendingBundle)
 		return m, cmd
 	}
-	// .als (beta) route: like MIDI, no Ableton involved, but its runner ends
-	// with an ALS_PATH= sentinel that scrConverting's done-handler picks up
-	// to ask "open in Bitwig?" — the same primary-decision screen as the
-	// Ableton route.
 	if route == "als" {
 		m.replace(scrConverting)
 		m.runner = tuikit.NewRunner().SetSize(m.contentSize())
@@ -1342,20 +1216,10 @@ func (m model) startConvert(route string) (tea.Model, tea.Cmd) {
 		m.runner, cmd = m.runner.Start("Converting to .als (beta)", actionsBin(), "export-als", m.pendingBundle)
 		return m, cmd
 	}
-	// Bitwig route: "is Ableton already open?" is a PRIMARY decision Go
-	// must make itself (see lib-move-manager-core.sh's open_ableton_route
-	// comment) -- check first, rather than starting the conversion runner
-	// straight away.
 	m.loading = true
 	return m, checkAbletonConflictCmd()
 }
 
-// startConversionCmd launches the Bitwig-route conversion runner, returning
-// the updated model (a VALUE receiver that only returned the command would
-// leave the host's runner pointing at the PREVIOUS conversion, so its output
-// and its Cancel() wiring would be reused — the "project conversion
-// shows the preset-conversion log" bug). The model is returned so the fresh
-// runner actually lands on the host.
 func (m model) startConversionCmd() (tea.Model, tea.Cmd) {
 	m.runner = tuikit.NewRunner().SetSize(m.contentSize())
 	var cmd tea.Cmd
@@ -1363,10 +1227,6 @@ func (m model) startConversionCmd() (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// startAbletonConversion actually starts the Ableton->Bitwig runner, once
-// any conflict has already been resolved (or there wasn't one). The runner
-// launches Ableton, tells the user where to save, waits (no automation) for
-// them to save and close it, then detects the .als and opens it in Bitwig.
 func (m model) startAbletonConversion() (tea.Model, tea.Cmd) {
 	m.nav = []screen{scrMain, scrConverting}
 	m.pendingRoute = "bitwig"
@@ -1384,9 +1244,6 @@ func (m model) handleRunnerDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd) 
 		if done.Err != nil {
 			return m, nil // stay, showing why the opener failed; esc leaves
 		}
-		// The Move Manager webapp is up — switch from the short "opening"
-		// runner to the read-only poll loop (scrManagerWaitView). The wait
-		// itself is Go's to make; the actions script can't prompt here.
 		m.managerWaiting = true
 		m.managerPrompted = ""
 		return m, managerPollCmd()
@@ -1398,18 +1255,9 @@ func (m model) handleRunnerDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd) 
 }
 
 func (m model) handleConvertDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd) {
-	// Only open-ableton-route (the Bitwig route) ever prints this sentinel;
 	// export-midi's output never will, so this is a no-op there. A non-empty
-	// path means Ableton closed and a new .als was found: open it in Bitwig
-	// immediately — there is no confirm screen anymore (the sole remaining
-	// Bitwig-open decision is the ydotool setting, applied inside
-	// finish_bitwig_open). The sentinel is checked BEFORE the error so a
-	// phase that printed a path and then exited non-zero still proceeds.
 	if alsPath, found := extractAlsPath(m.runner.Output()); found && alsPath != "" {
 		m.pendingAls = alsPath
-		// The Bitwig handoff / final step has begun. The state-driven marker
-		// records this instance as "busy" from the scrBitwigOpening screen the
-		// instant the runner below starts — before this step can be disturbed.
 		m.push(scrBitwigOpening)
 		m.runner = tuikit.NewRunner().SetSize(m.contentSize())
 		var cmd tea.Cmd
@@ -1417,10 +1265,6 @@ func (m model) handleConvertDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd)
 		return m, cmd
 	}
 	if m.pendingRoute == "bitwig" {
-		// Ableton closed but nothing new appeared in the als working folder.
-		// Exit 2 is the "clean close, no .als" case and gets the dedicated
-		// screen; any other failure (exit 1 = the window never appeared) is
-		// a launch problem, so keep the retry prompt.
 		if done.Err != nil && runnerExitCode(done.Err) != 2 {
 			m.push(scrConvertRetryConfirm)
 			return m, m.enterCmd()
@@ -1434,12 +1278,6 @@ func (m model) handleConvertDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd)
 	return m, nil // nothing to open in Bitwig -- stay showing the log; esc/enter to leave
 }
 
-// handlePresetUploadPoll drives the post-preset "import it in the Move
-// Manager" screen: it waits until the Manager window has been seen running at
-// least once, then — when it disappears (the user closed it) — refocuses this
-// terminal (so the foot/TUI window comes back to the foreground) and returns
-// to the calling menu. Ignoring the `newest` bundle is deliberate: this flow
-// is about importing a converted preset, not downloading a set.
 func (m model) handlePresetUploadPoll(p managerPollResultMsg) (tea.Model, tea.Cmd) {
 	if p.err != nil {
 		return m, managerPollCmd() // transient (Manager may still be launching)
@@ -1449,8 +1287,6 @@ func (m model) handlePresetUploadPoll(p managerPollResultMsg) (tea.Model, tea.Cm
 		return m, managerPollCmd()
 	}
 	if !m.presetUploadSawRunning {
-		// The webapp hasn't appeared yet — don't mistake launch latency for
-		// the user having already closed it.
 		return m, managerPollCmd()
 	}
 	m.presetUploadSawRunning = false
@@ -1465,18 +1301,12 @@ func (m model) handleManagerPoll(p managerPollResultMsg) (tea.Model, tea.Cmd) {
 		return m, managerPollCmd() // transient (manager may not be up yet) — keep polling
 	}
 	if !p.running {
-		// The Manager window closed: deposit any set downloaded in the
-		// auto-download folders, then drop straight into the bundle picker —
-		// the natural next step of the old open-manager-and-wait flow.
 		m.managerWaiting = false
 		m.loading = true
 		m.replace(scrBundlePick)
 		return m, finishManagerAndList()
 	}
 	if p.newest != "" && p.newest != m.managerPrompted {
-		// A set finished downloading while we waited. Report it (raise our
-		// own floating window so the prompt is visible above the Move
-		// Manager) and let Go own the "close it and continue?" decision.
 		m.managerPrompted = p.newest
 		m.confirm = tuikit.NewConfirm(
 			filepath.Base(p.newest)+" finished downloading on the Move — close the Manager and continue?",
@@ -1501,11 +1331,6 @@ func (m model) handleSchwungChoice(v string) (tea.Model, tea.Cmd) {
 		m.runner, cmd = m.runner.Start(title, actionsBin(), "schwung-install")
 		return m, cmd
 	case "open":
-		// Same dedicated-profile webapp behaviour as the Move Manager webapp
-		// (its launcher installs on first use; never touches this script's
-		// own process — the "must not open/close mosquito" rule). Just
-		// reports it back as a toast, no wait screen: schwung is managed on
-		// the device itself, there's nothing host-side left to poll for.
 		return m, openSchwungManagerCmd()
 	case "uninstall":
 		m.push(scrSchwungUninstallConfirm)
@@ -1514,12 +1339,6 @@ func (m model) handleSchwungChoice(v string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// bitwigTipText is the controller-setup instruction shown inside the framed
-// tip modal. It leads with the essential path — Bitwig → Settings →
-// Controllers → Add Controller → vendor Ableton, controller Move — then the
-// MIDI port hint and the restart note. The guide (read-only, opened from the
-// menu) adds the USB note and drops the "close Bitwig" line, which only makes
-// sense for the post-install wait.
 func bitwigTipText(route string, guide bool) string {
 	controller := "Move"
 	if route == "native" {
@@ -1571,9 +1390,6 @@ func (m model) handleBitwigNativeChoice(v string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// requestBitwigInstall asks what an install needs before it starts — a
-// connected Move, Schwung for its route, and replacing the other route.
-// Uninstall is never gated.
 func (m model) requestBitwigInstall(route string) (tea.Model, tea.Cmd) {
 	m.bitwigPendingInstall = route
 	gate := ""
@@ -1629,16 +1445,10 @@ func (m model) handleBitwigChoice(v string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handlePresetConvertDone finalizes a "Convert a preset" run. The converter
-// exits 0 even when a bundle was skipped (samples missing on disk) — that's
-// a partial success by design and reads as OK here, with the run's output
-// still visible on the log before esc returns home.
 func (m model) handlePresetConvertDone(done tuikit.RunnerDoneMsg) (tea.Model, tea.Cmd) {
 	if done.Err != nil {
 		return m, nil // stay on the log; esc/enter leave
 	}
-	// Capture what the converter actually produced before the runner state
-	// is reset — the post-conversion screen shows these paths.
 	m.presetOutputs = presetOutputPaths(m.runner.Output())
 	if len(m.presetOutputs) == 0 && m.presetDir != "" {
 		m.presetOutputs = []string{m.presetDir}
@@ -1650,9 +1460,6 @@ func (m model) handlePresetConvertDone(done tuikit.RunnerDoneMsg) (tea.Model, te
 	m.presetFiles = nil
 	m.nav = []screen{scrMain}
 	m.toast, _ = m.toast.SetOK(msg)
-	// Next step depends on whether the Move is connected: with it, offer to
-	// open the Move Manager and show where the preset is to upload; without
-	// it, say so and offer refresh / back to the main menu.
 	if m.status.Connected {
 		m.push(scrPresetUploadConfirm)
 	} else {

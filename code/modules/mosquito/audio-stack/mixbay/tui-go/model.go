@@ -1,14 +1,3 @@
-// Interactive TUI — Bubble Tea over the shared tui-kit.
-//
-// Layout mirrors evotui (vanzaho/audient-evo-py): a device picker, a CONTROLS
-// page (input gains/mutes/48V, output volumes/mutes) and a loopback MIXER
-// page with a MIX bus selector, fronted by section headings. Differences from
-// evotui: tui-kit components (Picker, Confirm, Info, Toast, CursorMemory,
-// live Omarchy theme), immediate-apply Left/Right (no curses sliders), EVO 8
-// first (4 inputs, 2 output pairs, 2 mix buses), and every device in
-// drivers.Registry() instead of EVO-only. Only capability-advertised rows
-// are ever offered: an ALSA box never shows a gain slider for an analog
-// knob, and EVO 8 never shows a monitor-blend slider it does not have.
 package main
 
 import (
@@ -67,84 +56,52 @@ type model struct {
 	toast   tuikit.Toast
 	cursor  *tuikit.CursorMemory
 
-	// text is the small modal name prompt (patchbay save). textAct runs with
-	// the submitted value after the prompt closes.
 	text    tuikit.TextInput
 	textAct func(string) tea.Cmd
 
-	// numBuf is an in-progress numeric dB entry, started by typing a digit
-	// on a volume/gain/mixer row: Enter applies it, Esc cancels. evotui's
-	// dial buffer, without the curses.
 	numBuf   string
 	numRow   string
 	numTitle string
 
-	// confirm carries one pending destructive/simple action.
 	confirmTitle string
 	confirmAct   func() tea.Cmd
-	// confirmLog is set when the confirm's Yes button opens a setup transcript
-	// instead of running confirmAct.
-	confirmLog string
+	confirmLog   string
 
-	// evo is the faithful evotui-style state for the EVO 4 / EVO 8 screens.
 	evo evoUI
 
-	// patchbay is loaded on demand only: no polling, no auto-apply.
 	patchbay patchbayView
 
-	// aggregate is the named virtual-device screen. Its status is refreshed on
-	// entry and on demand, never polled in the background.
 	aggregate aggregateView
 
-	// foundation is the Settings → Audio foundation card list/default.
 	foundation        foundationState
 	foundationLoading bool
 
-	// add-interface scan (Settings → Add an audio interface).
 	scanCards   []scanCard
 	scanLoading bool
 
-	// hotplug is the "a supported card was just connected" path: a PipeWire
-	// event, not a timer. key is the last connected set and offered keeps one
-	// prompt per profile per session. pending defers the check while a dialog
-	// owns the keyboard; pendingInstallID / pendingCardID come from a
-	// notification click and wait for that same dialog to close.
 	hotplugKey       string
 	hotplugPending   bool
 	pendingInstallID string
 	pendingCardID    string
 	offeredProfiles  map[string]bool
 
-	// library is Settings → Audio interface profiles. The index is cached in
-	// memory for the session; upstream/ is the only folder an import writes.
-	libraryIndex    profiles.Index
-	libraryUpstream map[string]profiles.Card
-	libraryLoading  bool
-	libraryErr      string
-	libraryChecked  map[string]bool
-	libraryManual   bool
-	libraryTab      int
-	// libraryFilter is the F search zone shared by both tabs: the text is
-	// kept when switching tabs, and cleared when the zone closes.
+	libraryIndex      profiles.Index
+	libraryUpstream   map[string]profiles.Card
+	libraryLoading    bool
+	libraryErr        string
+	libraryChecked    map[string]bool
+	libraryManual     bool
+	libraryTab        int
 	libraryFilterOpen bool
 	libraryFilterText string
 	dupPrompted       map[string]bool
-	// profileChecking drives the blinking square on Settings → Audio interface
-	// profiles; profileBlink is its on/off frame (see evoDotBlinkMsg).
-	// profileChecked is "the repo was already checked this session": entering
-	// Settings checks once, r refreshes on demand.
-	profileChecking bool
-	profileChecked  bool
-	profileBlink    int
+	profileChecking   bool
+	profileChecked    bool
+	profileBlink      int
 
-	// preset is the card's UI preset ("evo8", "ugm192", "auto"…). It chooses
-	// the input model; blocks is the card's ui.blocks composition and is
-	// authoritative for which pages that model draws.
 	preset string
 	blocks []string
 
-	// meter captures the EVO USB streams while an EVO panel is visible, even
-	// when the terminal loses focus. Freezing is a pure UI decision.
 	meter         *meters.Engine
 	meterStarting bool
 	meterSnap     meters.Snapshot
@@ -153,13 +110,8 @@ type model struct {
 	clip          *meters.ClipTracker
 	meterFrozen   bool
 
-	// focused is the terminal's focus state (DECSET 1004 via WithReportFocus).
-	// Terminals that do not report focus keep the initial true: polling then
-	// simply never pauses, which is the safe fallback.
 	focused bool
-	// session owns live/online/freeze/staleness for the current device.
 	session liveSession
-	// pollGen kills stale tick chains when focus changes.
 	pollGen int
 
 	quit bool
@@ -182,7 +134,6 @@ func (m model) Init() tea.Cmd {
 		fetchStatus(m.deviceID), tuikit.ThemeWatchCmd(), evoDotBlinkTick(),
 		evoPollTick(m.pollGen), trackConnectionsCmd(), cardEventCmd(), cardSignalCmd(),
 	}
-	// A notification clicked while Mixbay was closed left its request here.
 	if id := takePendingInstall(); id != "" {
 		cmds = append(cmds, func() tea.Msg { return installRequestMsg{id: id} })
 	}
@@ -192,10 +143,6 @@ func (m model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// trackConnectionsCmd writes every currently connected USB interface to the
-// connection log before the "Only used" list reads it. Without it the list
-// only knew about cards seen by the beta scan, so a card used since the last
-// scan never appeared.
 type connectionsTrackedMsg struct{}
 
 func trackConnectionsCmd() tea.Cmd {
@@ -205,8 +152,6 @@ func trackConnectionsCmd() tea.Cmd {
 	}
 }
 
-// openCard jumps straight to an installed card's control page, whether Mixbay
-// was opened by the notification click or already running on another screen.
 func (m model) openCard(id string) (tea.Model, tea.Cmd) {
 	if _, _, err := profiles.Effective(id); err != nil {
 		m.toast, _ = m.toast.SetWarn(id + " is not installed")
@@ -233,8 +178,6 @@ func (m model) openCard(id string) (tea.Model, tea.Cmd) {
 }
 func (m model) top() screen { return m.nav[len(m.nav)-1] }
 
-// modalOpen reports a dialog that owns the keyboard. The hotplug watcher waits
-// for it to close instead of stacking a prompt on top.
 func (m model) modalOpen() bool {
 	switch m.top() {
 	case scrConfirm, scrInfo, scrInput:
@@ -269,48 +212,21 @@ func (m model) contentSize() (int, int) {
 	return w, h
 }
 
-// uiPrefs is the tiny interface-side preferences file (NOT device state):
-// ~/.config/mosquitomixbay/ui.json.
 type uiPrefs struct {
-	// ShowOnlineOnly is the old boolean; kept only to migrate an existing
-	// ui.json into Listed. New code writes Listed.
-	ShowOnlineOnly bool `json:"show_online_only,omitempty"`
-	// Listed is "only_connected", "all_supported" or "only_used".
-	Listed string `json:"listed,omitempty"`
-	// ArtistMixOff keeps OUT 1|2 and OUT 3|4 unified (one mirrored mix).
-	ArtistMixOff bool `json:"artist_mix_off"`
-	// AllowNativeVolume is the "Audio interface output volume controls" row:
-	// true is "free" (media keys and other surfaces may move the hardware
-	// volume); false is "hardware & UI exclusive" (Mixbay owns it).
-	AllowNativeVolume bool `json:"allow_native_volume"`
-	// AllowAggregateVolume is the aggregate twin of AllowNativeVolume. Levels
-	// Guard uses it for the aggregates it was told to manage; without the guard
-	// aggregate volume is always free and the row only explains why.
-	AllowAggregateVolume bool `json:"allow_aggregate_volume"`
-	// LaunchAtStartup and LaunchInScratchpad default to true on a fresh
-	// install (the foundation/startup helper reads the same file).
-	LaunchAtStartup    bool `json:"launch_at_startup"`
-	LaunchInScratchpad bool `json:"launch_in_scratchpad"`
-	// HandleExternalWindows lets Mixbay park itself (and focus the mixer) when
-	// it opens an external GUI. Default true.
-	HandleExternalWindows bool `json:"handle_external_windows"`
-	// DetectCards and NotifyCards gate the supported-card watcher. Their
-	// stored value is kept while watcher_mode is off, so turning the watcher
-	// back on restores the previous choices instead of resetting them.
-	DetectCards bool `json:"detect_cards"`
-	NotifyCards bool `json:"notify_cards"`
-	// NotifyDisconnected is its own switch: going away is less interesting
-	// than a missing profile for many users, but still on by default.
-	NotifyDisconnected bool `json:"notify_disconnected"`
-	// NotifySticky keeps a watcher notice on screen until it is dismissed.
-	// Off by default: a notice closes itself after six seconds.
-	NotifySticky bool `json:"notify_sticky"`
-	// WatcherMode is "always", "only_open" or "off". "off" forces the two
-	// rows above to read off (and be inert) without touching their values.
-	WatcherMode string `json:"watcher_mode"`
-	// DefaultUI maps a card id to the opener id "Open UI & Use it" launches
-	// (web, gtk, qt). Chosen on the card's Controls page.
-	DefaultUI map[string]string `json:"default_ui,omitempty"`
+	ShowOnlineOnly        bool              `json:"show_online_only,omitempty"`
+	Listed                string            `json:"listed,omitempty"`
+	ArtistMixOff          bool              `json:"artist_mix_off"`
+	AllowNativeVolume     bool              `json:"allow_native_volume"`
+	AllowAggregateVolume  bool              `json:"allow_aggregate_volume"`
+	LaunchAtStartup       bool              `json:"launch_at_startup"`
+	LaunchInScratchpad    bool              `json:"launch_in_scratchpad"`
+	HandleExternalWindows bool              `json:"handle_external_windows"`
+	DetectCards           bool              `json:"detect_cards"`
+	NotifyCards           bool              `json:"notify_cards"`
+	NotifyDisconnected    bool              `json:"notify_disconnected"`
+	NotifySticky          bool              `json:"notify_sticky"`
+	WatcherMode           string            `json:"watcher_mode"`
+	DefaultUI             map[string]string `json:"default_ui,omitempty"`
 }
 
 const (
@@ -345,8 +261,6 @@ func nextWatcher(v string) string {
 	}
 }
 
-// watcherOff / detects / notifies are the EFFECTIVE values the UI and the
-// watcher use; the stored booleans are the user's choices to restore.
 func (p uiPrefs) watcherOff() bool { return p.WatcherMode == watcherOff }
 func (p uiPrefs) detects() bool    { return !p.watcherOff() && p.DetectCards }
 func (p uiPrefs) notifies() bool   { return p.detects() && p.NotifyCards }
@@ -421,8 +335,6 @@ func loadUIPrefs() uiPrefs {
 	if _, ok := raw["notify_disconnected"]; !ok {
 		p.NotifyDisconnected = true
 	}
-	// "hardware & UI exclusive" is opt-in: media keys stay free unless the
-	// user (or Live Mode) locks them.
 	if _, ok := raw["allow_native_volume"]; !ok {
 		p.AllowNativeVolume = true
 	}
@@ -441,23 +353,13 @@ func saveUIPrefs(p uiPrefs) error {
 	return profiles.WriteFileAtomic(uiPrefsFile(), data)
 }
 
-// --- data fetching -----------------------------------------------------
-
 type statusMsg struct {
-	// dev is the device the reply was requested for. A slow reply from the
-	// device we just left must not overwrite the new device's status (that
-	// mismatch is what crashed the EVO mixer).
 	dev    string
 	status drivers.Status
 	err    error
-	// quiet marks a background poll: its errors must not raise toasts.
-	quiet bool
-	// gen is session.dataGen at request time; a reply older than the latest
-	// write is dropped instead of flashing a stale value.
-	gen int
-	// demo marks the explicit DEMO fallback of Status(). It can seed a demo
-	// session but must never demote a live one.
-	demo bool
+	quiet  bool
+	gen    int
+	demo   bool
 }
 
 func fetchStatus(dev string) tea.Cmd {
@@ -471,9 +373,6 @@ func fetchStatus(dev string) tea.Cmd {
 	}
 }
 
-// evoPollEvery is the hardware read cadence while the EVO screen is focused.
-// One Status() is ~14 GET_CUR on the EVO protocol: negligible at 2 Hz, and
-// immediate enough that a physical knob/button shows up before the eye moves.
 const evoPollEvery = 500 * time.Millisecond
 
 type evoPollMsg struct{ gen int }
@@ -492,15 +391,11 @@ func pollStatus(dev string, gen int) tea.Cmd {
 			st, err := lr.Read()
 			return statusMsg{dev: dev, status: st, err: err, quiet: true, gen: gen}
 		}
-		// Non-EVO drivers have no live seam yet; they are not polled today.
 		st, err := d.Status()
 		return statusMsg{dev: dev, status: st, err: err, quiet: true, gen: gen, demo: st.Backend == drivers.BackendDemo}
 	}
 }
 
-// shouldPoll reads the hardware only when its values are on screen and the app
-// owns the keyboard. Other backends are left alone: their Status() shells out
-// to amixer and is too heavy for a 2 Hz poll.
 func (m model) shouldPoll() bool {
 	if !m.focused {
 		return false
@@ -537,20 +432,12 @@ func applyCmdMode(dev string, liveOnly bool, fn func(drivers.Driver) error, what
 	}
 }
 
-// applyCmd writes through the live/write policy of the current session: once
-// hardware has answered, a vanished interface must fail instead of silently
-// updating the DEMO state.
 func (m model) applyCmd(dev string, fn func(drivers.Driver) error, what string) tea.Cmd {
 	return applyCmdMode(dev, m.session.live, fn, what)
 }
 
-// --- picker builders -----------------------------------------------------
-
 func (m *model) syncPicker() {
 	cw, ch := m.contentSize()
-	// A settings change (or a status poll) rebuilds the list, and a fresh
-	// Picker starts on row 0. Keep the cursor where the user left it; an
-	// unknown value leaves the selection alone.
 	sel := m.picker.SelectedValue()
 	switch m.top() {
 	case scrDevices:
@@ -615,8 +502,6 @@ func (m model) deviceItems() []tuikit.PickerItem {
 				badge = "online-beta"
 			}
 		}
-		// Only the badge is greyed: the interface name and the row stay fully
-		// selectable. DimPrefix splits the padded name from "[badge]".
 		name := fmt.Sprintf("%-26s ", spec.Display)
 		items = append(items, tuikit.PickerItem{
 			Display:   name + "[" + badge + "]",
@@ -625,8 +510,6 @@ func (m model) deviceItems() []tuikit.PickerItem {
 			Value:     spec.ID,
 		})
 	}
-	// The nav rows below always exist, so an empty card list must say why
-	// instead of looking like a rendering bug. Disabled: grey, skipped.
 	if len(items) == 0 {
 		items = append(items, tuikit.PickerItem{Display: "No interfaces connected", Disabled: true})
 	}
@@ -646,9 +529,6 @@ func (m model) deviceItems() []tuikit.PickerItem {
 var levelsGuardEnabled = queryLevelsGuardEnabled
 
 func queryLevelsGuardEnabled() bool {
-	// The media-key helper is the surface this option actually controls:
-	// accept a partial install (helper + Hypr block) even when the cloned
-	// panel plugin is not enabled yet.
 	if home, err := os.UserHomeDir(); err == nil {
 		if _, err := os.Stat(filepath.Join(home, ".local", "bin", "levels-guard")); err == nil {
 			return true
@@ -678,9 +558,6 @@ func queryLevelsGuardEnabled() bool {
 	return false
 }
 
-// liveVolumeLock reports whether a live session currently reserves the output
-// volume for hardware & UI: Live Mode's LOCK_OUTPUT_VOLUME (on unless "no")
-// while ~/.local/state/live-mode/active exists. It overrides Mixbay's row.
 func liveVolumeLock() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -703,9 +580,6 @@ func liveVolumeLock() bool {
 }
 
 func (m model) settingsItems() []tuikit.PickerItem {
-	// Without Levels Guard nothing blocks the native surfaces, so control is
-	// always free and the row only explains why it cannot change. A live
-	// session with Live Mode's output lock greys the row on the forced value.
 	guard := levelsGuardEnabled()
 	lock := liveVolumeLock() && guard
 	native := tuikit.PickerItem{
@@ -720,22 +594,16 @@ func (m model) settingsItems() []tuikit.PickerItem {
 		native.Disabled = true
 		native.Suffix = "  (always free without Levels Guard)"
 	}
-	// The square mirrors mosquitomarchy: it blinks while a repo check runs and
-	// stays solid while an installed card has a newer version to download.
 	profilesRow := tuikit.PickerItem{Display: "Audio interface profiles", Value: "profiles"}
 	if m.profileChecking {
 		profilesRow.TrailingBadge = tuikit.LoadingGlyph(m.profileBlink)
 	} else if updates, installs := m.repoNews(); updates+installs > 0 {
 		profilesRow.TrailingBadge = "■"
 	}
-	// The watcher switch owns the two rows below it: off greys them and shows
-	// off, while their stored choices wait for the switch to come back.
 	detect := tuikit.PickerItem{Display: "Detect plugged interfaces: " + onOff(m.ui.detects()), Value: "detect_cards"}
 	notify := tuikit.PickerItem{Display: "Notify when an interface is connected: " + onOff(m.ui.notifies()), Value: "notify_cards"}
 	notifyGone := tuikit.PickerItem{Display: "Notify when an interface is disconnected: " + onOff(m.ui.notifiesDisconnected()), Value: "notify_disconnected"}
 	sticky := tuikit.PickerItem{Display: "Keep notifications on screen: " + onOff(m.ui.NotifySticky), Value: "notify_sticky"}
-	// The aggregate twin follows the volume row exactly: Levels Guard must be
-	// installed, and Live Mode's output lock can force the value.
 	aggregateNative := tuikit.PickerItem{
 		Display: "Aggregate output volume controls: " + volumeControlLabel(!lock && (!guard || m.ui.AllowAggregateVolume)),
 		Value:   "allow_aggregate_volume",
@@ -775,17 +643,12 @@ func (m model) settingsItems() []tuikit.PickerItem {
 		notify,
 		notifyGone,
 		sticky,
-		// Only the Levels Guard volume control survives here. Creation is the
-		// `n` shortcut on the aggregate list; no extra toggles.
 		{Display: "Aggregate devices", Heading: true, Section: true},
 		aggregateNative,
 		{Display: "Back", Value: "back"},
 	}...)
 }
 
-// settingsNotice explains what is lost when Levels Guard was never installed.
-// A partial install is the watcher's job (repair notice), so this only speaks
-// when both the helper and the plugin are gone.
 func settingsNotice(guard bool) []tuikit.PickerItem {
 	if guard {
 		return nil
@@ -817,17 +680,11 @@ func dbFmt(v float64) string {
 	return fmt.Sprintf("%+.1fdB", v)
 }
 
-// hasControls reports whether a card exposes any TUI control row. A card
-// with none is driven entirely from its own mixer (RME → oscmix).
 func hasControls(st drivers.Status) bool {
 	c := st.Spec.Caps
 	return c.Gain || c.Phantom || c.Volume || c.Mute || st.Monitor != nil
 }
 
-// controlItems builds the CONTROLS page: INPUTS section (gain/mute/48V),
-// OUTPUTS section (volume/mute), then the page actions. Only rows the
-// device's Caps advertise are emitted. uis are the UIs the profile can open;
-// chosen is the one "Open UI & Use it" will launch.
 func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.PickerItem {
 	caps := st.Spec.Caps
 	var items []tuikit.PickerItem
@@ -878,9 +735,6 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 			Value:   "monitor",
 		})
 	}
-	// A card with no TUI controls gets its actions directly: no heading, no
-	// indent. The action list IS the interface (RME cards open the oscmix
-	// mixer; the card itself has nothing to set here).
 	indent := "  "
 	if !hasControls {
 		indent = ""
@@ -920,8 +774,6 @@ func controlItems(st drivers.Status, uis []cardUI, chosen string) []tuikit.Picke
 	return items
 }
 
-// mixerItems builds the loopback MIXER page for one mix bus: the bus
-// selector first, then every source route (volume + pan), then back.
 func mixerItems(st drivers.Status, bus int) []tuikit.PickerItem {
 	items := []tuikit.PickerItem{
 		{Display: fmt.Sprintf("MIX bus: %s  (←/→ switch bus)", drivers.BusLabelFor(st.Spec, bus)), Value: "bus"},
@@ -938,8 +790,6 @@ func mixerItems(st drivers.Status, bus int) []tuikit.PickerItem {
 	return items
 }
 
-// --- update ------------------------------------------------------------
-
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if em, ok := msg.(tuikit.ToastExpireMsg); ok {
 		m.toast = m.toast.Expire(em.Gen)
@@ -948,8 +798,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.toast.Gen()
 	next, cmd := m.update(msg)
 	m = next.(model)
-	// Requests that arrived while a dialog owned the keyboard run as soon as
-	// it closes, instead of stacking a second prompt or being dropped.
 	if !m.modalOpen() {
 		if id := m.pendingInstallID; id != "" {
 			m.pendingInstallID = ""
@@ -1000,16 +848,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.evo.dotLit = !m.evo.dotLit
 		m.evo.caretOn = !m.evo.caretOn
 		if m.profileChecking {
-			// Same clock as the online dot: the square blinks while a repo
-			// check runs, then settles solid if something needs attention.
 			m.profileBlink++
 			m.syncPicker()
 		}
 		return m, evoDotBlinkTick()
 
 	case connectionsTrackedMsg:
-		// The connection log now lists every card in use; the "Only used"
-		// list and the foundation default picker rebuild from it.
 		m.syncPicker()
 		return m, nil
 
@@ -1049,9 +893,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.toast, _ = m.toast.SetOK(msg.what)
 		m.syncPicker()
-		// Downloaded cards that need their own integration (oscmix, evo-raw,
-		// douze) run them now, one at a time in the real terminal. The audio
-		// foundation waits until the card has been connected once.
 		var focus tea.Cmd
 		if msg.focusID != "" {
 			focus = cardOpenCmd(msg.focusID)
@@ -1082,8 +923,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.toast, _ = m.toast.SetOK("Uninstalled " + strings.Join(msg.ids, ", "))
 		}
-		// The selected interface may be gone now: fall back to the first
-		// installed card instead of leaving the app pointed at a dead id.
 		for _, id := range msg.ids {
 			if id != m.deviceID {
 				continue
@@ -1118,7 +957,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case tea.BlurMsg:
-		// No hardware reads while another window owns the keyboard.
 		m.focused = false
 		m.pollGen++
 		return m, nil
@@ -1135,13 +973,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case cardsChangedMsg:
 		if msg.retry {
-			// PipeWire is not up yet, or restarted: retry slowly, never spin.
 			return m, tea.Tick(3*time.Second, func(time.Time) tea.Msg { return cardsChangedMsg{} })
 		}
 		cmds := []tea.Cmd{cardEventCmd()}
-		// The home page reads Probe() when it is built, so a plug or an unplug
-		// only shows (badge, "connected only" list) if the list is rebuilt
-		// now: no manual "r" needed.
 		if m.top() == scrDevices {
 			m.syncPicker()
 		}
@@ -1155,7 +989,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case cardRequestedMsg:
-		// The notification click found Mixbay already running.
 		cmds := []tea.Cmd{cardSignalCmd()}
 		if m.top() == scrDevices {
 			m.syncPicker()
@@ -1193,7 +1026,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.modalOpen() {
-			// Re-run once the dialog is gone: the offer is still valid.
 			m.hotplugPending = true
 			return m, nil
 		}
@@ -1217,15 +1049,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case statusMsg:
-		// Drop a reply for a device we have already navigated away from.
 		if msg.dev != "" && msg.dev != m.deviceID {
 			return m, nil
 		}
 		if !msg.quiet {
 			m.loading = false
 		}
-		// Quiet errors (offline polls) go through the session: it decides
-		// whether to freeze. User-visible errors keep the toast.
 		if msg.err != nil && !msg.quiet {
 			m.toast, _ = m.toast.SetErr(msg.err.Error())
 			return m, nil
@@ -1236,21 +1065,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		oldStatus := m.status
 		m.status = st
-		// Preset routing is local-file driven; do not re-read it on every
-		// 2 Hz poll, only when the device changes or the user refreshes.
 		if !msg.quiet || oldStatus.Spec.ID != st.Spec.ID {
 			m.bindPreset()
 		}
-		// (Re)bind the EVO renderer to THIS status's spec. Selecting a new
-		// device leaves evo.spec empty until its real status arrives, so the
-		// mixer can never iterate an old spec's section list over a new
-		// device's layout.
 		if m.controlModel() == modelGrid {
 			switch {
 			case m.evo.spec.ID == "":
 				m.evoEnter()
-				// A fast Tab while the status was loading can already have
-				// pushed the mixer; keep the screen and the nav stack in step.
 				if m.top() == scrMixer {
 					m.evo.setWindow(evoWinMixer)
 				}
@@ -1259,16 +1080,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.quiet {
-			// Polls must not rebuild the picker 2x/s; only user-visible
-			// refreshes resync it. Hardware changes get a short ramp instead
-			// of a 500 ms jump.
 			if m.startEvoRamps(oldStatus, st) {
 				return m, evoAnimTick(m.evo.animGen)
 			}
 			return m, nil
 		}
-		// A user-visible refresh follows a local write or a re-selection:
-		// show the hardware value immediately, no ramp.
 		m.evo.clearAnims()
 		idx := m.picker.Index()
 		m.syncPicker()
@@ -1317,7 +1133,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case applyMsg:
-		// Any completed write invalidates polls that started before it.
 		m.session.wrote()
 		if msg.err != nil {
 			if m.controlModel() == modelGrid && (m.top() == scrControls || m.top() == scrMixer) {
@@ -1399,16 +1214,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pop()
 		}
 		m.syncPicker()
-		// Go straight into the guided harness: discover channels, walk the
-		// controls, confirm, then return to the main menu.
 		return m, reverseHarnessCmd(harnessArgs{
 			Name: msg.name, Match: msg.match, USB: msg.usb,
 			Inputs: msg.inputs, Outputs: msg.outputs, Guided: true,
 		})
 
 	case reverseHarnessMsg:
-		// The harness has its own final confirmation. Either way, the user is
-		// back at the main menu, not left on the Add/Settings page.
 		m.nav = []screen{scrDevices}
 		m.deviceID = defaultDevice()
 		m.syncPicker()
@@ -1429,8 +1240,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setupResult(msg)
 
 	case tuikit.InfoCopiedMsg:
-		// A copy is silent; a keypress that looks like it did nothing is
-		// indistinguishable from one that failed.
 		if msg.Err != nil {
 			m.toast, _ = m.toast.SetErr("copy failed: " + msg.Err.Error())
 			return m, nil
@@ -1442,7 +1251,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.aggregate.loading = false
 		m.aggregate.err = ""
 		m.aggregate.info, m.aggregate.presets = msg.info, msg.presets
-		// A late reload must not replace the filtered graph of the detail page.
 		if m.aggregate.detail == nil {
 			m.aggregate.graph = msg.graph
 		}
@@ -1458,7 +1266,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case aggregateActionMsg:
 		if msg.err == nil && m.top() == scrAggregateDetail {
-			// The detail page was only the preview for this action.
 			m.closeAggregateDetail()
 			m.pop()
 		}
@@ -1467,8 +1274,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			switch msg.what {
 			case "save":
-				// The name prompt and the picker are both done: land on the
-				// list so the new recipe can be activated right away.
 				m.resetAggregateDraft()
 				if m.top() == scrAggregatePick {
 					m.pop()
@@ -1549,9 +1354,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, u.evoStatus("deleted "+msg.name, false)
 
 	case tuikit.PickerResultMsg:
-		// q cancels through the kit picker on every list screen (esc/h are
-		// handled explicitly in updateKey). Without a global handler the
-		// Canceled message was dropped, so q appeared to do nothing.
 		if msg.Canceled {
 			if m.top() == scrDevices {
 				m.evoQuitConfirm()
@@ -1580,7 +1382,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	// Picker navigation (up/down) on list screens.
 	if m.top() == scrDevices || m.top() == scrControls || m.top() == scrMixer || m.top() == scrSettings || m.top() == scrAggregate || m.top() == scrFoundation || m.top() == scrFoundationDefault || m.top() == scrAddInterface || m.top() == scrLibrary {
 		var cmd tea.Cmd
 		m.picker, cmd = m.picker.Update(msg)
@@ -1636,8 +1437,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.pop()
 		return m, nil
 	}
-	// Modal screens must consume their own keys before any list-screen
-	// shortcut sees them.
 	if m.top() == scrConfirm {
 		var cmd tea.Cmd
 		m.confirm, cmd = m.confirm.Update(msg)
@@ -1655,7 +1454,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.top() == scrLibrary {
 		return m.libraryKey(msg)
 	}
-	// A composed card owns its keys through the model its blocks selected.
 	switch m.controlModel() {
 	case modelGrid:
 		if m.top() == scrControls || m.top() == scrMixer {
@@ -1683,8 +1481,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case scrDevices:
 		switch k {
 		case "r":
-			// Re-probe every interface and rebuild the list in place. The repo
-			// check belongs to Settings (once) and to its r shortcut.
 			m.syncPicker()
 			m.toast, _ = m.toast.SetOK("Connection status refreshed")
 			return m, trackConnectionsCmd()
@@ -1699,12 +1495,9 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if m.picker.SelectedValue() == "settings" {
-				// ui.json can change behind the TUI (Live Mode's volume
-				// takeover): re-read it so Settings shows the stored truth.
 				m.ui = loadUIPrefs()
 				m.push(scrSettings)
 				m.syncPicker()
-				// One repo check per session, on the first Settings visit.
 				if !m.profileChecked {
 					m.profileChecked = true
 					m.profileChecking = true
@@ -1727,12 +1520,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.deviceID = m.picker.SelectedValue()
 			m.loading = true
 			m.bindPreset()
-			// A deliberate (re)selection starts a fresh session: a device can
-			// be picked in DEMO mode even if it was online earlier.
 			m.session.selectDevice()
-			// Do NOT keep rendering the previous interface while the new one
-			// loads. Selecting Quantum after EVO used to leave the EVO status
-			// (and its OUT levels) on screen until the user restarted Mixbay.
 			m.status = drivers.Status{}
 			if m.meter != nil {
 				m.meter.Stop()
@@ -1743,9 +1531,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.meterPeakIn, m.meterPeakOut = [evoMaxMeterChannels]float64{}, [evoMaxMeterChannels]float64{}
 			m.resetClip()
 			m.meterFrozen = false
-			// Unbind the previous device's spec: evoEnter() here would copy
-			// the STALE status.Spec (the interface we just left) into the
-			// renderer. The fresh statusMsg binds the real spec instead.
 			m.evo.spec = drivers.Spec{}
 			m.evo.setWindow(evoWinControls)
 			m.push(scrControls)
@@ -1864,7 +1649,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "enter", "l":
 			return m, m.activateMixer(m.picker.SelectedValue())
 		case "[", "]":
-			// adjust the selected source's volume (evotui [ ] rule)
 			return m, m.nudgeMixer(m.picker.SelectedValue(), map[string]string{"[": "left", "]": "right"}[k])
 		case "{", "}":
 			return m, m.nudgeMixer(m.picker.SelectedValue(), map[string]string{"{": ",", "}": "."}[k])
@@ -1880,8 +1664,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case scrInfo:
-		// Info is the log screen: scrolling and `c` (copy) must reach the
-		// component, not pop it. Only the "continue" keys leave.
 		if k == "esc" || k == "h" || k == "enter" || k == "l" || k == "backspace" || k == "q" {
 			m.pop()
 			return m, nil
@@ -1924,8 +1706,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if !m.ui.watcherOff() {
 					m.ui.DetectCards = !m.ui.DetectCards
 					if m.ui.DetectCards {
-						// Turning detection on with a card already plugged
-						// should not wait for the next plug event.
 						post = hotplugCheckCmd()
 					}
 				}
@@ -2035,9 +1815,6 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if c.Installed {
 					action, label = "remove", "Remove"
 				}
-				// The foundation waits for a first connection: a card that was
-				// only downloaded has nothing to match yet, and its setup
-				// already ran at download time.
 				if action == "apply" && !m.foundationConnected(c.ID) {
 					m.toast, _ = m.toast.SetWarn(c.Name + " has not been connected yet — plug it in once, then install its foundation.")
 					return m, nil
@@ -2107,13 +1884,10 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	// Default: picker navigation.
 	var cmd tea.Cmd
 	m.picker, cmd = m.picker.Update(msg)
 	return m, cmd
 }
-
-// --- numeric entry (evotui dial buffer) ----------------------------------
 
 func numericRowKind(val string) string {
 	switch {
@@ -2126,9 +1900,6 @@ func numericRowKind(val string) string {
 	return ""
 }
 
-// startNumeric begins a dB dial entry when a digit (or -/.) is typed on an
-// adjustable row. Enter (handled by the caller through finishNumeric)
-// applies it; Esc cancels.
 func (m *model) startNumeric(k, val string) bool {
 	if len(k) != 1 {
 		return false
@@ -2190,13 +1961,10 @@ func (m *model) finishNumeric() tea.Cmd {
 	return nil
 }
 
-// --- control actions ---------------------------------------------------
-
 func (m *model) drv() (drivers.Driver, error) { return drivers.Open(m.deviceID) }
 
 func (m *model) activateControl(val string) tea.Cmd {
 	dev := m.deviceID
-	// A finished dial entry applies on Enter.
 	if m.numBuf != "" && val == m.numTitle {
 		return m.finishNumeric()
 	}
@@ -2381,8 +2149,6 @@ func (m *model) nudgeMixer(val, key string) tea.Cmd {
 	return nil
 }
 
-// activateMixer handles Enter on the mixer page: bus row cycles the bus,
-// back leaves, a finished dial entry applies.
 func (m *model) activateMixer(val string) tea.Cmd {
 	if m.numBuf != "" && val == m.numTitle {
 		return m.finishNumeric()

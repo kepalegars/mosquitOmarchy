@@ -1,29 +1,4 @@
 #!/usr/bin/env bash
-# setup-septabee-menu.sh — Septabee integration: Omarchy menu entry + icon.
-# =============================================================================
-# Septabee is a retro studio DAW / music app (AUR package "septabee",
-# upstream prebuilt binaries from https://septabee.nekoweb.org). Its package
-# ships a binary and a system .desktop but no icon.
-#
-# This script (called by its setup-<name>.sh entry after the AUR install, standalone too):
-#   1. Installs the icon       ~/.local/share/icons/hicolor/256x256/apps/septabee.png
-#      (repo asset code/modules/TUIs/septabee-logo.png -> splash the icon).
-#   2. Installs a user-level .desktop override (~/.local/share/applications/)
-#      that keeps the packaged Exec but adds the Icon (user entries take
-#      precedence over /usr/share ones — idempotent, faithful to upstream).
-#   3. Adds the "trigger.music.septabee" entry to
-#      ~/.config/omarchy/extensions/omarchy-menu.jsonc (independent marked
-#      block, under the existing "trigger.music" group), with JSONC comma
-#      repair + validity check (same technique as
-#      setup-keyboard-backlight-menu.sh).
-#
-# Usage:
-#   ./setup-septabee-menu.sh            # applies (idempotent)
-#   ./setup-septabee-menu.sh --remove   # removes the entry + icon + launcher
-#
-# NOTE: if an Omarchy update overwrites omarchy-menu.jsonc, rerunning this
-# script (or the TUIs entry) is enough to re-apply the entry.
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,9 +19,6 @@ BLOCK_END="// <<< mosquitOmarchy - septabee (managed by setup-septabee-menu.sh)"
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true
 
-# -----------------------------------------------------------------------------
-# 1. Icon
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == true ]]; then
   rm -f "$ICON_DST"
   if [[ -f "$DESKTOP_DST" ]]; then
@@ -92,9 +64,6 @@ fi
 command -v gtk-update-icon-cache >/dev/null 2>&1 \
   && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
 
-# -----------------------------------------------------------------------------
-# 2. Python utility: repairs the commas of a JSONC file (idempotent)
-# -----------------------------------------------------------------------------
 FIX_JSONC=$(cat << 'PYEOF'
 import re, json, sys
 
@@ -160,9 +129,6 @@ PYEOF
 validate_menu() { python3 -c "$FIX_JSONC" validate "$MENU"; }
 write_menu() { python3 -c "$FIX_JSONC" write "$MENU"; }
 
-# -----------------------------------------------------------------------------
-# 3. "Trigger > Music > SEPTABEE" entry in the Omarchy menu
-# -----------------------------------------------------------------------------
 read_block() {
   cat <<BLOCK_EOF
 $BLOCK_START
@@ -194,9 +160,6 @@ if [[ $REMOVE == true ]]; then
   else
     ok "No SEPTABEE block in the menu, nothing to do."
   fi
-  # A previous entry that our block used to follow can keep a trailing comma
-  # (legal only while another entry follows it) — strip it so the menu stays
-  # valid even after removal, then run the usual repair + validation.
   root_line=$(grep -n "^}" "$MENU" 2>/dev/null | cut -d: -f1 | tail -1 || true)
   if [[ -n $root_line ]]; then
     last_close=$(awk -v r="$root_line" 'NR < r && /^[ \t]*\}[ \t]*,?[ \t]*$/ { ln=NR } END { print ln }' "$MENU")
@@ -251,7 +214,6 @@ else
 fi
 rm -f "$BLOCK_TMP"
 
-# Automatic comma repair + validity check
 if ! write_menu >/dev/null; then
   warn "Could not repair the JSON automatically."
   warn "Fix $MENU manually then rerun this script."
@@ -261,9 +223,6 @@ fi
 ok "Menu configured: Trigger > Music > SEPTABEE"
 echo "  (omarchy-menu.jsonc is reloaded automatically; otherwise: omarchy restart shell)"
 
-# -----------------------------------------------------------------------------
-# Summary
-# -----------------------------------------------------------------------------
 echo ""
 info "Setup complete. Summary:"
 echo "  • Omarchy menu  -> Trigger > Music > SEPTABEE"

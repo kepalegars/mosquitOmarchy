@@ -11,13 +11,9 @@ BarWidget {
   readonly property var service: bar && bar.shell ? bar.shell.serviceFor(moduleName) : null
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
   readonly property bool holdAnalyzing: service ? service.hold === true : false
-  // Capture runs while the panel is open or the hold is active; any of those
-  // means the plugin is listening, so the fork blinks.
   readonly property bool listening: service ? (service.hold === true || (service.recording === true && service.paused !== true)) : false
   property bool blinkOn: false
 
-  // While jamjamjam listens, the fork alternates white/red. Reset when it stops
-  // so it always comes back to a steady white mark.
   Timer {
     interval: 420
     repeat: true
@@ -46,20 +42,13 @@ BarWidget {
     target.service = root.service
   }
 
-  // Same square slot as the other bar icons, in either orientation.
   implicitWidth: root.barSize
-  // The BAR's height, not the button's implicit height. The button sizes itself
-  // around its 20px icon box, so taking the widget's height from it made this one
-  // taller than its neighbours in the same row and the fork sat high.
   implicitHeight: root.barSize
 
   onBarChanged: injectPanel()
   onSettingsChanged: injectPanel()
   onServiceChanged: injectPanel()
 
-  // ShellIpc, not a bare IpcHandler: Omarchy 4.6 answers plugin calls over its
-  // own socket, and the registry keeps one live copy per target (this widget
-  // exists once per monitor). qs ipc still reaches it as before.
   ShellIpc {
     target: root.moduleName + ".panel"
     function open(): string { root.open(); return "ok" }
@@ -95,21 +84,14 @@ BarWidget {
       else root.toggle()
     }
 
-    // The 14px box is only the centring/ring anchor; the 16px fork overflows
-    // it slightly, which keeps the mark optically centred in the bar slot.
     Item {
       anchors.centerIn: parent
       width: Style.space(14)
       height: Style.space(14)
 
-      // Theme bar foreground at rest, like the other bar icons (the bar is
-      // wallpaper-adaptive, so a fixed white disappears on light wallpapers);
-      // white/red blink while the plugin is listening.
       NoteGlyph {
         id: noteGlyph
         anchors.centerIn: parent
-        // 16px matches the other bar icons. The old 20px fork filled the row
-        // and read as a larger, unrelated mark.
         width: Style.space(16)
         height: Style.space(16)
         color: root.listening && root.blinkOn
@@ -117,8 +99,6 @@ BarWidget {
           : (root.bar ? root.bar.barForeground : Color.foreground)
       }
 
-      // Analysis indicator: a pulsing ring while a global analysis hold is
-      // active, so the hold is visible from the bar.
       Rectangle {
         id: analyzeRing
         anchors.fill: parent
@@ -128,8 +108,6 @@ BarWidget {
         border.color: Color.urgent
         border.width: 1
         visible: root.holdAnalyzing
-        // Pulses by thickness, never by opacity, so the ring always reads as
-        // the solid theme red instead of fading to a pale wash.
         SequentialAnimation on border.width {
           running: analyzeRing.visible
           loops: Animation.Infinite

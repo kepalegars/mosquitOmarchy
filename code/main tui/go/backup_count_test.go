@@ -12,10 +12,6 @@ import (
 
 var selectedCountRE = regexp.MustCompile(`Packages, Themes & tweaks: (\d+) selected`)
 
-// backupCountShown reads the "N selected" figure off the Backup options screen.
-// Read from the picker's own rows, not from the rendered view: Info and the
-// option list render a viewport, so a short terminal would scroll the count out
-// of view and the assertion would be testing the terminal size instead.
 func backupCountShown(t *testing.T, m model) string {
 	t.Helper()
 	for _, it := range m.backupOptPicker.items {
@@ -44,9 +40,6 @@ func backupCountModel() model {
 	return m
 }
 
-// TestEscFromRestoreListShowsTheBackupPage pins the reported bug: Esc on the
-// restore list changed the title but left the archive rows in the body, because
-// the Backup page's picker was never rebuilt.
 func TestEscFromRestoreListShowsTheBackupPage(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrBackup, scrBackupRestore}
@@ -62,9 +55,6 @@ func TestEscFromRestoreListShowsTheBackupPage(t *testing.T) {
 	}
 }
 
-// TestRestoreOptionsRouting covers the new per-archive page: full is the
-// default, switching to safe swaps the notice, and the choices reach the
-// backend as flags.
 func TestRestoreOptionsRouting(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrBackup, scrBackupRestore}
@@ -151,8 +141,6 @@ func TestClickingUnencryptedArchiveShowsLoading(t *testing.T) {
 	}
 }
 
-// TestSplitInstallStages pins the ordered prompt+install contract: ordinary
-// modules first, then DaVinci, then Guitar Pro, and Ableton last.
 func TestSplitInstallStages(t *testing.T) {
 	plan := []string{"apps\treaper\tdavinci-resolve\tguitarpro\tableton-wires-wl\tableton-wires-x11\tableton-native\tzen"}
 	first, stages := splitInstallStages(plan)
@@ -173,9 +161,6 @@ func TestSplitInstallStages(t *testing.T) {
 	}
 }
 
-// TestBackupListAlignsParentheses pins the restore list's layout: the
-// "(size, date)" block lives in Suffix, starts at the same character on every
-// row, and is not part of the marqueed filename.
 func TestBackupListAlignsParentheses(t *testing.T) {
 	m := initialModel()
 	m.backupRecs = []BackupRec{
@@ -200,14 +185,6 @@ func TestBackupListAlignsParentheses(t *testing.T) {
 	}
 }
 
-// TestBackupCountRefreshesOnLeavingTheSubmenu pins when the "N selected" figure
-// changes.
-//
-// It must NOT move while you are picking inside the sub-menu, and it must be
-// right by the time you are back on the options screen. A figure that updates on
-// every keystroke in a list you are still editing is answering a question you
-// have not finished asking, and it is distracting on a list where every row is a
-// toggle.
 func TestBackupCountRefreshesOnLeavingTheSubmenu(t *testing.T) {
 	m := backupCountModel()
 	if got := backupCountShown(t, m); got != "1" {
@@ -222,7 +199,6 @@ func TestBackupCountRefreshesOnLeavingTheSubmenu(t *testing.T) {
 		t.Fatalf("opening the sub-menu changed the figure to %q", got)
 	}
 
-	// Arrows move the cursor. They must not move the number.
 	for _, k := range []tea.KeyMsg{{Type: tea.KeyDown}, {Type: tea.KeyUp}} {
 		m, _ = m.update(k)
 		if got := backupCountShown(t, m); got != "1" {
@@ -230,13 +206,11 @@ func TestBackupCountRefreshesOnLeavingTheSubmenu(t *testing.T) {
 		}
 	}
 
-	// Tick one more app while still inside.
 	m, _ = m.update(tuikit.PickerToggleMsg{Value: "item:apps:APP vlc"})
 	if got := backupCountShown(t, m); got != "1" {
 		t.Fatalf("ticking a row changed the figure to %q before leaving the sub-menu", got)
 	}
 
-	// Leaving is the moment it catches up.
 	m, _ = m.update(tuikit.PickerResultMsg{Value: ""})
 	if m.top() != scrBackupOptions {
 		t.Fatalf("did not return to the options screen, top is %v", m.top())
@@ -246,36 +220,17 @@ func TestBackupCountRefreshesOnLeavingTheSubmenu(t *testing.T) {
 	}
 }
 
-// TestBackupCountRefreshesOnEscape is the regression that mattered.
-//
-// ESC — how people actually leave a sub-screen — arrives as
-// PickerResultMsg{Canceled: true}, which screenPicked answers BEFORE its switch
-// on the screen. So the handler that rebuilds the Backup options picker was
-// unreachable from that path and the "N selected" figure kept whatever it said
-// when the screen was built. It caught up only when an unrelated key in the
-// options screen happened to rebuild the picker.
-//
-// The first version of this test drove the exit with an empty Value instead of
-// Canceled, so it exercised the working path, passed, and hid the bug for as
-// long as nobody pressed escape.
 func TestBackupCountRefreshesOnEscape(t *testing.T) {
 	m := backupCountModel()
 	m, _ = m.update(tuikit.PickerResultMsg{Value: "apps"})
 	if m.top() != scrBackupApps {
 		t.Fatalf("the sub-menu did not open, top is %v", m.top())
 	}
-	// Tick the second row, so the truth becomes 2 while the options picker still
-	// says 1 from when it was built.
-	//
-	// Ending on a figure that HAPPENS to equal the stale one would make this
-	// test pass against the broken code, which is how a regression test ends up
-	// asserting nothing: the number has to differ, or it proves nothing.
 	m, _ = m.update(tuikit.PickerToggleMsg{Value: "item:apps:APP vlc"})
 	if got := backupCountShown(t, m); got != "1" {
 		t.Fatalf("inside the sub-menu the options figure is still the stale 1, got %q", got)
 	}
 
-	// ESC, not Enter: Canceled takes the early return in screenPicked.
 	m, _ = m.update(tuikit.PickerResultMsg{Canceled: true})
 	if m.top() != scrBackupOptions {
 		t.Fatalf("esc did not return to the options screen, top is %v", m.top())
@@ -285,8 +240,6 @@ func TestBackupCountRefreshesOnEscape(t *testing.T) {
 	}
 }
 
-// TestKeybindingsAndHyprlandAreDirectBackupRows pins the placement the user
-// asked for: both are on Backup options, not in the app-specific sub-menu.
 func TestKeybindingsAndHyprlandAreDirectBackupRows(t *testing.T) {
 	m := initialModel()
 	m.backupOpts = BackupOpts{VST: "list", Keybindings: "custom", Hyprland: true, HasKeep: true}
@@ -437,7 +390,6 @@ func TestBeginBackupWritesUncheckedPreinstalls(t *testing.T) {
 	m.backupChecked = map[string]bool{
 		setupValue("apps", "reaper"):                   true,
 		setupValue("preinstalls", "preinstall:aether"): true,
-		// pinta stays unticked, so a restore removes it.
 	}
 	m, _ = m.beginBackup()
 	if m.backupSelFile == "" {
@@ -476,12 +428,7 @@ func TestBeginBackupFollowsAppSelection(t *testing.T) {
 	}
 }
 
-// TestBackupResetToInstalledPicksPresentRows pins the R key: the backup
-// selection must go back to exactly the rows present on this machine, after a
-// confirmation, discarding whatever was ticked by hand.
 func TestBackupResetToInstalledPicksPresentRows(t *testing.T) {
-	// saveBackupSelection shells out to the real backend; keep it away from the
-	// user's own selection file.
 	t.Setenv("BACKUP_SEL_FILE", t.TempDir()+"/selection.json")
 	m := initialModel()
 	m.nav = []screen{scrMain, scrBackup, scrBackupOptions, scrBackupApps}
@@ -492,7 +439,6 @@ func TestBackupResetToInstalledPicksPresentRows(t *testing.T) {
 		{Folder: "apps", Key: "vlc", Label: "vlc", Present: false},
 	}
 	m.backupPresent = map[string]bool{setupValue("apps", "reaper"): true}
-	// Something the user ticked by hand that is NOT installed.
 	m.backupChecked = map[string]bool{setupValue("apps", "vlc"): true}
 	m.backupAppsPicker = m.rebuildBackupApps()
 
@@ -512,10 +458,6 @@ func TestBackupResetToInstalledPicksPresentRows(t *testing.T) {
 	}
 }
 
-// TestRestoreAppsSelection covers the restore-content picker: everything is
-// ticked from the start, the options row says "all" until a row is unticked,
-// and the written selection is install.list-shaped so the backend can replay
-// exactly the ticked apps.
 func TestRestoreAppsSelection(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -578,11 +520,6 @@ func TestRestoreAppsSelection(t *testing.T) {
 	}
 }
 
-// TestMixbayBackupAndRestoreOptions pins the MixBay integration:
-//   - the Backup app-settings row exists only while mixbay is selected;
-//   - it defaults ON and reaches the backend as --mixbay=yes;
-//   - restore offers the section when the archive carries it, and the
-//     latest-versions toggle sits right after the restore mode.
 func TestMixbayBackupAndRestoreOptions(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

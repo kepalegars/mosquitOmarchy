@@ -11,14 +11,10 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/patchbay"
 )
 
-// runCommand is a variable so tests exercise the engine without a live
-// PipeWire daemon.
 var runCommand = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).Output()
 }
 
-// Available reports whether the tools the engine needs exist. Activation writes
-// a PipeWire drop-in and restarts the user services, so systemctl is required too.
 func Available() bool {
 	_, cli := exec.LookPath("pw-cli")
 	_, dump := exec.LookPath("pw-dump")
@@ -26,8 +22,6 @@ func Available() bool {
 	return cli == nil && dump == nil && systemctl == nil
 }
 
-// Info is the one payload the TUI, the CLI, pipewire-settings and live mode
-// read. No surface keeps its own copy of the state.
 type Info struct {
 	Available bool     `json:"available"`
 	Active    string   `json:"active,omitempty"`
@@ -55,8 +49,6 @@ func positions(m Member) string {
 	return "[ " + strings.Join(parts, " ") + " ]"
 }
 
-// matches builds the multi-key selector for one member. node.name is kept as
-// the last key: on a profile/UCM change the other keys still identify the interface.
 func matches(m Member) string {
 	var keys []string
 	if m.Device != "" {
@@ -74,8 +66,6 @@ func matches(m Member) string {
 
 func streamRule(m Member, rate int) string {
 	props := []string{"audio.position = " + positions(m)}
-	// A member with a shared hardware clock must not be resampled; the default
-	// is PipeWire's adaptive resampler, which is what drift correction means.
 	if m.Drift {
 		q := m.Quality
 		if q <= 0 {
@@ -92,7 +82,6 @@ func streamRule(m Member, rate int) string {
         actions = { create-stream = { %s } } }`, matches(m), strings.Join(props, " "))
 }
 
-// moduleArgs renders one combine-stream block's args. mode is sink or source.
 func moduleArgs(p Preset, name, description, mode string, members []Member, rate int) string {
 	var rules []string
 	for _, m := range members {
@@ -127,8 +116,6 @@ func graphRate() int {
 	return n
 }
 
-// snapshotLinks remembers the links combine-stream created, so Repair can put
-// back exactly those instead of guessing combine-stream's port names.
 func snapshotLinks(p Preset) []patchbay.Link {
 	g, err := patchbay.Snapshot()
 	if err != nil {
@@ -143,9 +130,6 @@ func snapshotLinks(p Preset) []patchbay.Link {
 	return links
 }
 
-// Activate writes the combine-stream drop-in and restarts PipeWire, then waits
-// for the virtual nodes. Any failure puts the previous config back: a partial
-// or invalid graph is worse than no aggregate.
 func Activate(p Preset, bypassLock bool) error {
 	if !bypassLock {
 		if err := EnsureWritable(); err != nil {
@@ -158,8 +142,6 @@ func Activate(p Preset, bypassLock bool) error {
 	if !p.Applies() {
 		return fmt.Errorf("interfaces changed — reload the preset before activating it")
 	}
-	// One aggregate at a time. Re-applying the same recipe is allowed and
-	// rewrites the drop-in, which is also how a stale file gets replaced.
 	if active, _ := ActiveName(); active != "" && active != p.Name {
 		return fmt.Errorf("an aggregate is already active: %s (deactivate it first)", active)
 	}
@@ -198,9 +180,6 @@ func Activate(p Preset, bypassLock bool) error {
 	return nil
 }
 
-// Deactivate removes the drop-in and restarts PipeWire. The file is removed
-// before active.json so a crash can never leave a loaded aggregate that Mixbay
-// no longer knows about.
 func Deactivate(bypassLock bool) error {
 	if !bypassLock {
 		if err := EnsureWritable(); err != nil {
@@ -219,7 +198,6 @@ func Deactivate(bypassLock bool) error {
 		return err
 	}
 	if err := restartPipeWire(); err != nil {
-		// Put the aggregate back rather than leave a half-removed graph.
 		_ = writeAtomic(dropinPath(), previous)
 		_ = restartPipeWire()
 		return err
@@ -237,16 +215,12 @@ func Deactivate(bypassLock bool) error {
 	return nil
 }
 
-// Restore is what the user service calls at login. It does not consult the live
-// lock: the lock protects interactive changes, not session startup. The drop-in
-// is regenerated from the recipe, so a deleted or edited file heals itself.
 func Restore() error {
 	name, err := ActiveName()
 	if err != nil {
 		return err
 	}
 	if name == "" {
-		// No active recipe: a leftover drop-in would be a phantom aggregate.
 		if dropinExists() {
 			_ = os.Remove(dropinPath())
 			return restartPipeWire()
@@ -283,9 +257,6 @@ func Restore() error {
 	return writeRuntime(runtimeState{Name: p.Name, Links: snapshotLinks(p)})
 }
 
-// Repair re-adds links that an external graph editor removed. It never
-// disconnects anything, so it cannot fight the user beyond restoring the
-// aggregate the user explicitly activated.
 func Repair() (int, error) {
 	rt, err := readRuntime()
 	if err != nil || len(rt.Links) == 0 {
@@ -308,7 +279,6 @@ func Repair() (int, error) {
 	return added, nil
 }
 
-// Status reports the one view of the aggregate used by every surface.
 func Status() (Info, error) {
 	st := Info{
 		Available: Available(),

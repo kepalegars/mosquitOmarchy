@@ -11,7 +11,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// addonRec is one addon folder under code/main tui/addons/.
 type addonRec struct {
 	Name        string `json:"name"`
 	Category    string `json:"category"`
@@ -35,9 +34,6 @@ func fetchAddonsCmd() tea.Cmd {
 	}
 }
 
-// addonCategories groups the rows in the same logical order the TUI uses for
-// Setup, then alphabetically for custom families. Empty families never enter
-// the map, so no empty folder is rendered.
 func (m model) addonCategories() ([]string, map[string][]addonRec) {
 	byCat := map[string][]addonRec{}
 	for _, a := range m.addons {
@@ -71,17 +67,11 @@ func (m model) addonCategories() ([]string, map[string][]addonRec) {
 	return cats, byCat
 }
 
-// rebuildAddons is the same folder tree as Setup/Uninstall: category folders
-// with counts, fold glyphs, ├─/└─ child lines and ○/● marks. There is no
-// "Apply" row: Enter applies the whole ticked set, exactly like Setup.
 func (m model) rebuildAddons() navPicker {
 	if !m.addonsLoaded {
 		return newNavPicker("Addons:", []tuikit.PickerItem{{Display: "loading…", Value: "", Disabled: true}}).
 			SetSize(m.contentSize())
 	}
-	// Same rule as Setup/Uninstall: the filter only replaces the tree once
-	// there is text. Opening it (F) just shows the one-line field in the
-	// bottom bar, so the list does not jump before the first keystroke.
 	if m.filterText != "" {
 		return m.rebuildFilteredAddons()
 	}
@@ -123,8 +113,6 @@ func (m model) rebuildAddons() navPicker {
 		).WithFoldState().KeepCursor(m.addonsPicker.SelectedValue())
 }
 
-// rebuildFilteredAddons is the typing-filter view: matching leaf rows only,
-// carrying their category so the answer reads without the folder tree.
 func (m model) rebuildFilteredAddons() navPicker {
 	ft := strings.ToLower(m.filterText)
 	items := make([]tuikit.PickerItem, 0, len(m.addons)+1)

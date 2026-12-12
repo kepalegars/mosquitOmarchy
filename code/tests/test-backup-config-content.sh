@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Exercise do_backup end-to-end: generated app/module state must not enter the
-# personal configuration archive, even when present on the source machine.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,8 +43,6 @@ plugins	battery-management	touchpad
 EOF
 export BACKUP_APPS_SELECTION_FILE="$TMP/selection.tsv"
 
-# Keep the archive-generation test isolated from the host's package manager,
-# desktop session, plugins, and keybindings.
 source "$ROOT/mosquitomarchy-setup.sh"
 YES=1
 VST_MODE=none
@@ -92,7 +88,6 @@ done
 grep -qF '.config/zen/profile.release/chrome/zen-themes/custom-mod/chrome.css' "$TMP/config-paths"
 grep -qF '.config/zen/profile.release/extensions/custom-addon.xpi' "$TMP/config-paths"
 grep -qF '.config/autostart/org.keepassxc.KeePassXC.desktop' "$TMP/config-paths"
-# The bar layout is backed up by default, and left out when the toggle is off.
 grep -qF '.config/omarchy/shell.json' "$TMP/config-paths"
 export BACKUP_SKIP_BAR=1
 BACKUP_DIR="$TMP/backups-nobar"
@@ -108,7 +103,6 @@ if grep -qF '.config/omarchy/shell.json' "$TMP/config-paths-nobar"; then
 fi
 unset BACKUP_SKIP_BAR
 
-# Restoring those files does not require selecting Zen for module reinstall.
 export HOME="$TMP/restore-home"
 mkdir -p "$HOME/.config/zen/target.profile"
 printf '[InstallTarget]\nDefault=target.profile\n' > "$HOME/.config/zen/profiles.ini"
@@ -126,8 +120,6 @@ YES=1 RESTORE_MODE=safe RESTORE_DEPLOY_ZEN=yes RESTORE_DEPLOY_KEEPASS=no RESTORE
 grep -q '^Default=target.profile$' "$HOME/.config/zen/profiles.ini"
 [[ -f "$HOME/.config/autostart/org.keepassxc.KeePassXC.desktop" ]]
 
-# The restore now extracts the new config archive directly; no old-archive
-# cleanup or compatibility path is needed.
 grep -q 'tar xzf "$tmp/config-backup.tar.gz" -C "$HOME" "${tex\[@\]}"' "$ROOT/mosquitomarchy-setup.sh"
 if grep -qE 'exclude=.*(applications|icons/hicolor|omarchy/extensions|\.local/bin)' "$ROOT/mosquitomarchy-setup.sh"; then
   echo 'FAIL: restore still contains old-archive cleanup filters' >&2

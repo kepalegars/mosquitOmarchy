@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# pipewire-settings — read and set PipeWire's sample rate and buffer size.
-#
-# The Omarchy counterpart of gaheldev/pipewire-settings, a GNOME Shell extension.
-# That one cannot run here (no GNOME), but what it does is worth having: a small
-# panel that sets the graph's rate and quantum, forces them, and persists them.
-#
-# Two mechanisms, and the split is not arbitrary:
-#
-#   - LIVE, through `pw-metadata -n settings 0 <key> <value>`. This changes the
-#     running graph immediately, no restart. That is also why it is the only way
-#     to FORCE a value: `clock.force-rate` / `clock.force-quantum` exist as
-#     runtime metadata and nowhere else.
-#
-#   - PERSISTED, by writing ~/.config/pipewire/pipewire.conf.d/<this file>. The
-#     upstream discovered the hard way (and says so in its comment) that
-#     force-quantum is NOT supported in a config file, so a persisted choice has
-#     to pin min = default = max instead. Same reason it does not simply write
-#     `default.clock.quantum`: an application asking for more than that gets
-#     refused, which is why the min/max pair is what gets written.
-#
-# Keys, verbatim from the graph metadata (this is what `show` parses):
-#   clock.rate clock.min-rate clock.max-rate clock.force-rate
-#   clock.quantum clock.min-quantum clock.max-quantum clock.force-quantum
-#
-# The min/max keys are ABSENT unless something set them — an untouched machine
-# reports only rate/quantum and the two force keys. So "absent" is a real answer
-# and is reported as null rather than guessed at.
-#
-# live-on / live-off are for live mode: they force the current values, set the
-# persisted config aside and put both back when the session ends. While live
-# mode is active, no change is persisted.
 set -euo pipefail
 
 G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; B='\033[1;34m'; N='\033[0m'
@@ -41,10 +10,6 @@ err(){ printf "${R}✗${N} %s\n" "$*" >&2; }
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/pipewire/pipewire.conf.d"
 CONF_FILE="$CONF_DIR/90-mosquitomarchy-pipewire.conf"
 
-# Live mode owns force/persistence for the session: `live-on` records the
-# current force/pin state, forces the current values and sets the persisted
-# config aside; `live-off` puts both back. The state lives with live mode, and
-# the active flag is what suppresses persistence below.
 LIVE_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/live-mode"
 LIVE_SNAPSHOT="$LIVE_STATE_DIR/pipewire_before"
 LIVE_PERSIST_SAVE="$LIVE_STATE_DIR/pipewire_persist.conf"
@@ -53,9 +18,6 @@ LIVE_KEYS=(clock.min-rate clock.max-rate clock.force-rate
            clock.min-quantum clock.max-quantum clock.force-quantum)
 live_mode_active(){ [[ -f $LIVE_STATE_DIR/active ]]; }
 
-# An active aggregate needs one graph rate for all its members. Changing the
-# clock mid-recipe can leave one card silent, so the settings panel locks the
-# rate/quantum while it is active, exactly like live mode and the Move.
 AGG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/aggregate"
 aggregate_active(){ [[ -s $AGG_DIR/active.json ]]; }
 aggregate_name(){ [[ -f $AGG_DIR/active.json ]] && jq -r '.name // ""' "$AGG_DIR/active.json" 2>/dev/null || true; }
@@ -66,14 +28,9 @@ require_aggregate_unlocked(){
   return 1
 }
 
-# The upstream's lists, unchanged. These are not "the ones PipeWire allows" —
-# they are the ones worth offering — and inventing a longer list would put values
-# in the menu that no hardware here can run.
 ALLOWED_RATES=(0 44100 48000 88200 96000 176000 192000 352800 384000)
 ALLOWED_QUANTUMS=(0 32 48 64 96 128 256 512 1024 2048)
 
-# What "back to PipeWire's own defaults" means. Same numbers as the upstream's
-# resetSampleRate()/resetQuantum(), which are in turn PipeWire's stock values.
 DEF_RATE=48000
 DEF_QUANTUM=1024
 QUANTUM_MIN=32
@@ -86,11 +43,8 @@ need_pw_metadata(){
   }
 }
 
-# The whole settings blob in one call; parsing it per key would fork pw-metadata
-# eight times for one `show`.
 _pw_dump(){ pw-metadata -n settings 0 2>/dev/null || true; }
 
-# pw_get <dump> <key> -> the value, or empty when the key is not reported.
 _pw_get(){
   local dump="$1" key="$2"
   [[ -n $dump ]] || return 0
@@ -130,10 +84,6 @@ cmd_show(){
   force_rate="$(_pw_get "$dump" clock.force-rate)"; force_rate="${force_rate:-0}"
   force_quantum="$(_pw_get "$dump" clock.force-quantum)"; force_quantum="${force_quantum:-0}"
 
-  # The EFFECTIVE values, which are not necessarily the configured ones: a forced
-  # value overrides the default, and until it is forced the graph follows the
-  # default. This is the upstream's own rule and the reason its UI shows the
-  # forced number rather than clock.rate.
   local eff_rate="$rate" eff_quantum="$quantum"
   [[ $force_rate != 0 ]] && eff_rate="$force_rate"
   [[ $force_quantum != 0 ]] && eff_quantum="$force_quantum"
@@ -159,11 +109,6 @@ cmd_show(){
   aggregate_locked && agg_locked=true
   agg_name="$(aggregate_name)"
 
-  # The Ableton Move is fixed at 44.1 kHz. While it is the selected interface
-  # (default sink OR source, set by Mixbay's Move profile) the two values stay
-  # locked, exactly like live mode: changing them would fight the card. It is
-  # the STATE that decides, not the profile being installed, so a released or
-  # unplugged Move leaves the panel editable again.
   local move_locked=false st dsr
   st="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/move-audio-state"
   if [[ -s $st ]] && command -v pactl >/dev/null 2>&1; then
@@ -175,9 +120,6 @@ cmd_show(){
     "$agg_active" "$agg_locked" "$(json_null_if_empty "$agg_name")"
 }
 
-# Pin min = default = max, then set force/unforce. The triple is what makes an
-# application asking for something else actually get this value instead of a
-# refusal; the force key is what makes it stick when the graph is dynamic.
 _apply_rate(){
   local rate="$1" force="$2"
   if [[ $rate != 0 ]]; then
@@ -198,12 +140,7 @@ _apply_quantum(){
   pw_set clock.force-quantum "$([[ $force == 1 ]] && echo "$q" || echo 0)"
 }
 
-# Write the persisted config from the values the graph is CURRENTLY running, not
-# from the arguments: `set-force 1` alone changes no rate, and a config written
-# from its arguments would record the old one.
 _write_conf(){
-  # Live mode hides "remember on restart" and suppresses it for the session: a
-  # change made after an unlock must not write the config back behind it.
   live_mode_active && return 0
   need_pw_metadata || return 1
   local dump; dump="$(_pw_dump)"
@@ -246,7 +183,6 @@ cmd_set_rate(){
   _in_list "$rate" "${ALLOWED_RATES[@]}" || {
     err "rate '${rate}' is not one of: ${ALLOWED_RATES[*]}"; return 1; }
   if [[ $rate == 0 ]]; then
-    # 0 means "let the graph decide" — drop the pins and unforce.
     pw_del clock.min-rate; pw_del clock.max-rate
     pw_set clock.force-rate 0
     msg "sample rate left dynamic"
@@ -255,9 +191,6 @@ cmd_set_rate(){
   fi
   [[ $force == auto ]] && force=1
   _apply_rate "$rate" "$force"
-  # An explicit `0` means "do not force", and ${force:+…} cannot express that:
-  # "0" is non-empty, so the expansion fires either way and every value claimed
-  # to be forced.
   if [[ $force == 1 ]]; then ok "sample rate ${rate} Hz (forced)"
   else ok "sample rate ${rate} Hz"; fi
   _write_conf || true
@@ -282,8 +215,6 @@ cmd_set_quantum(){
   _write_conf || true
 }
 
-# Flip force WITHOUT changing the configured value: force the current default, or
-# unforce and let the graph follow it again.
 cmd_set_force(){
   require_aggregate_unlocked || return 1
   local what="${1:-}" on="${2:-}"
@@ -293,12 +224,6 @@ cmd_set_force(){
   esac
   [[ $on == 0 || $on == 1 ]] || { err "force: expected 0 or 1, got '${on}'"; return 1; }
 
-  # "both" is what the PANEL toggles, and it has to move the two keys TOGETHER.
-  #
-  # Toggling one at a time from a single switch is a no-op in practice: the panel's
-  # one "is it forced?" test is true when EITHER key is forced, so unforcing only
-  # the rate while the quantum is still forced leaves the test true and the row
-  # appears to do nothing. That is precisely what pressing enter on it did.
   local -a keys=()
   [[ $what == both ]] && keys=(rate quantum) || keys=("$what")
   local k dump cur
@@ -325,7 +250,6 @@ cmd_persist(){
 }
 
 cmd_live_on(){
-  # Idempotent: a second call must not snapshot the forced state as "before".
   [[ -f $LIVE_SNAPSHOT ]] && return 0
   need_pw_metadata || return 1
   local dump rate quantum k
@@ -347,8 +271,6 @@ cmd_live_on(){
 }
 
 cmd_live_off(){
-  # Nothing was stashed (live-on never ran, or the module was installed
-  # mid-session): leave the user's graph and config alone.
   [[ -f $LIVE_SNAPSHOT || -f $LIVE_PERSIST_SAVE ]] || return 0
   local k v
   if [[ -f $LIVE_SNAPSHOT ]]; then

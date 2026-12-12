@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# keepassxc-default-database.sh — tell KeePassXC "MY database IS the default one".
-#
-# Problem (user report): opening a web app (the Browser integration / the
-# FdoSecrets secret-service flow) keeps asking for a NEW KeePassXC database
-# — because the ini NEVER recorded which .kdbx is "the one". The user has a
-# custom database: we (1) enable the Remember* flags, (2) pin
-# LastOpenedDatabases / LastActiveDatabase to that file so any keepassxc
-# launch opens THAT database for everything — never the "create a new one"
-# dialog.
-#
-# Usage:
-#   keepassxc-default-database.sh             # detect the newest .kdbx in $HOME (depth ≤ 5)
-#   keepassxc-default-database.sh FILE.kdbx   # explicit path
-#   keepassxc-default-database.sh --status    # what is pinned today
-#   keepassxc-default-database.sh --clear     # unpin (= stock behaviour)
-#
-# KeePassXC must be CLOSED for the ini edits (the app rewrites the ini on
-# exit); this script refuses to change it while the process is running
-# (--force to break the rule). After the pin, a web app never asks to create
-# a database again — it either discovers the unlocked (or remembered) one
-# from the FdoSecrets secret service.
-#
 set -euo pipefail
 
 GLOBALS="$HOME/.config/keepassxc/keepassxc.ini"
@@ -67,12 +45,9 @@ TARGET="$(readlink -f -- "$TARGET")"
 [[ -f "$TARGET" ]] || { err "database file missing: $TARGET"; exit 1; }
 info "Pinning the DEFAULT database: $TARGET"
 
-# KeePassXC must be CLOSED for the ini edits (it re-writes the ini at exit).
 if pgrep -x keepassxc >/dev/null 2>&1; then
   info "keepassxc is running — closing it so the ini can be edited safely…"
   pkill -x keepassxc 2>/dev/null || true
-  # Wait for the real exit: the app rewrites its ini on shutdown, so editing
-  # before it is gone would be silently overwritten.
   for _ in {1..25}; do
     pgrep -x keepassxc >/dev/null 2>&1 || break
     sleep 0.2
@@ -83,7 +58,6 @@ if pgrep -x keepassxc >/dev/null 2>&1; then
   fi
 fi
 
-#[[ -f $GLOBALS.pre-keepassxc ]] || cp "$GLOBALS" "$GLOBALS.pre-keepassxc"
 
 python3 - "$GLOBALS" "$TARGET" <<'PY'
 import re, sys
@@ -120,12 +94,6 @@ PY
 ok "remember-last-databases + LastOpenedDatabases/LastActiveDatabase pinned to:"
 info "$TARGET"
 
-# AUTOSTART AT LOGIN — keepassxc opens at the session start. The user
-# unlocks it ONCE; from then on every app's secret request is served from
-# the already-unlocked DB, no repeated prompts until logout/shutdown.
-# (Without this, the D-Bus activation started keepassxc lazily on the first
-# app asking for secrets — i.e. the unwelcome unlock dialog popping up
-# mid-work, driven by app launches.)
 mkdir -p "$HOME/.config/autostart"
 cat > "$HOME/.config/autostart/mosquitomarchy-keepassxc.desktop" <<DESK
 [Desktop Entry]

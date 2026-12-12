@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# A manually typed key can be already bound: kb-check reports the owner, and
-# kb-add refuses unless the user accepts the override with "force".
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -33,17 +31,14 @@ grep -q '"taken":true' <<<"$out"
 grep -q '"overridable":true' <<<"$out"
 grep -q 'Omarchy default (Launch terminal)' <<<"$out"
 
-# A combo managed by mosquitOmarchy itself is a conflict too.
 out="$(bash "$ACTIONS" kb-check 'SUPER + B')"
 grep -q '"taken":true,"where":"managed by mosquitOmarchy (currently: ours)","overridable":true' <<<"$out"
 
-# A binding in another hypr config is a conflict too; a commented example is not.
 out="$(bash "$ACTIONS" kb-check 'SUPER + ALT + V')"
 grep -q '"taken":true' <<<"$out"
 grep -q '"overridable":false' <<<"$out"
 grep -q 'hyprland.lua (Omarchy VM: focus the VM)' <<<"$out"
 
-# Even "force" cannot override a bind declared after our block.
 if bash "$ACTIONS" kb-add 'SUPER + ALT + V' 'Mine' 'true' cmd force >/dev/null 2>&1; then
   echo 'FAIL: kb-add force overrode an unsolvable conflict' >&2
   exit 1

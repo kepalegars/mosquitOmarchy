@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# REAPER, natively on Wayland by default.
-#
-# Package source: https://archlinux.org/packages/extra/x86_64/reaper/
-# UI backend:     https://github.com/GoranKovac/Wayland-Swell
-#
-# Deliberately NOT done here:
-#   - Hyprland window rules (native Wayland windows need none);
-#   - backups of the old script / libSwell / hyprland.lua (done by hand once);
-#   - reaper-theme-sync (the theme is applied once by setup-reaper-config.sh).
-# LSP plugins are optional and asked at the end of a successful install.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo
 set -euo pipefail
@@ -36,8 +26,6 @@ fi
 LSP_PKGS=(lsp-plugins lsp-plugins-clap lsp-plugins-vst3 lsp-plugins-vst lsp-plugins-lv2)
 
 echo "== 1/6 REAPER package (extra) =="
-# The configured mirror can lag archlinux.org, and pacman -S downgrades when
-# the installed version is newer than the local DB. Only install a newer one.
 latest=""
 if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
   latest="$(curl -fsSL --max-time 20 https://archlinux.org/packages/extra/x86_64/reaper/json/ \
@@ -101,7 +89,6 @@ else
       else
         echo "WARNING: could not fetch a valid Wayland libSwell $tag." >&2
       fi
-      # The stock ReaImGui is built for the X11/GDK SWELL; use the one from the same release.
       imgui_asset="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a["name"] for a in d.get("assets",[]) if a["name"].startswith("reaper_imgui-") and a["name"].endswith(".zip")), ""))' "$release" 2>/dev/null || true)"
       if [[ -n $imgui_asset ]]; then
         if curl -fsSL --max-time 240 -o "$tmp/$imgui_asset" "https://github.com/GoranKovac/Wayland-Swell/releases/download/$tag/$imgui_asset" && unzip -q -o "$tmp/$imgui_asset" -d "$tmp/imgui"; then
@@ -129,6 +116,11 @@ source "$HERE/../../../lib/wine-runtime-daw.bash"
 if ! mosquitomarchy_apply_daw_wine_runtime; then
   echo "   WARNING: no wine-d2d1-nspa runtime; VST3 editors needing DirectComposition" >&2
   echo "   (Serum 2) may crash. Run the Ableton setup first." >&2
+fi
+if [[ ! -x $HOME/.local/bin/reaper-launch ]]; then
+  echo "ERROR: $HOME/.local/bin/reaper-launch was not created; leaving the desktop entry alone." >&2
+  echo "       Refusing to point it at a missing launcher (silent fallback to stock wine)." >&2
+  exit 1
 fi
 mkdir -p "$HOME/.local/share/applications"
 DESK="$HOME/.local/share/applications/cockos-reaper.desktop"
@@ -179,8 +171,6 @@ case "$LSP" in
     ;;
 esac
 
-# Native Wayland SWELL + ReaImGui abort on exit (core dump at plugin teardown).
-# Silence only REAPER's crash toast; cores still land in systemd-coredump.
 if [[ $MODE == wayland ]] && command -v omarchy-crash-mute >/dev/null 2>&1; then
   omarchy-crash-mute reaper >/dev/null 2>&1 || true
 fi

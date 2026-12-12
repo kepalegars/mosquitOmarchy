@@ -5,25 +5,15 @@ import Quickshell.Services.UPower
 import qs.Commons
 import "BatteryModel.js" as BatteryModel
 
-// Mosquito fork of Omarchy's battery service. The ONLY behavioural change is
-// how applyPowerProfile() decides "AC or battery": it asks the corrected
-// battery-status --external instead of trusting UPower.onBattery, which calls
-// any online USB supply external power. Everything else (usage tallies, charge
-// limit re-arm, profile reads) is upstream 4.6.
 Item {
   id: root
 
   property var shell: null
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
-  // Mosquito: the corrected external-power detector lives beside this plugin.
   property string batteryStatusBin: Quickshell.env("HOME") + "/.local/bin/battery-status"
 
   readonly property int batteryThreshold: 10
   property string pendingPowerSource: ""
-  // Follows power-profiles-daemon's change signals, so nothing polls it.
-  // Quickshell never attaches that listener if the daemon failed when the
-  // shell started, so a one-off read on startup, on a power source change and
-  // after omarchy-powerprofiles-set (which asks for it over IPC) recovers.
   property string activePowerProfile: ""
   property bool powerProfileReadPending: false
   property int powerProfileSignals: 0
@@ -51,11 +41,6 @@ Item {
     path: root.topUpOncePath
   }
 
-  // Hourly screen-on, plugged-in and battery level tallies for the power
-  // panel's last 24 hours (BatteryModel.recordUsage). Tallied in memory on the
-  // battery check below and saved when the hour, the power source or the
-  // screen changes, so the disk is written a few times an hour at most.
-  // omarchy-brightness-display reports the screen turning off and on.
   property var usage: ({})
   property var usageHeld: null
   property bool screenOn: true
@@ -110,10 +95,6 @@ Item {
   }
 
   function applyPowerProfile() {
-    // Mosquito: ask the corrected detector, never UPower.onBattery. Upstream
-    // treats every online USB supply as external power, so plugging a
-    // bus-powered USB-C disk or hub could switch the machine to the AC power
-    // profile while the battery was still draining.
     if (externalPowerProcess.running) return
     externalPowerProcess.running = true
   }
@@ -125,8 +106,6 @@ Item {
   }
 
   function refreshPowerProfile() {
-    // A read already running may have sampled the profile before the change
-    // this refresh is for, so run another once it finishes.
     if (powerProfileReadProcess.running) {
       powerProfileReadPending = true
       return
@@ -178,8 +157,6 @@ Item {
     onExited: root.refreshChargeLimit()
   }
 
-  // Wait briefly on unplug before re-arming a one-time top-up so USB-C PD
-  // power-role renegotiation glitches don't cancel a charge early.
   Timer {
     id: topUpRearmDebounce
     interval: 2000
@@ -198,18 +175,12 @@ Item {
 
   Process {
     id: powerProfileReadProcess
-    // Read the property straight from the daemon rather than via
-    // `powerprofilesctl get`. That is a PyGObject script, and spawning a Python
-    // interpreter for it trips a CPython 3.14 shutdown race
-    // (python/cpython#124619): the GLib D-Bus worker thread re-enters the
-    // interpreter after finalization and the process dies with SIGSEGV.
     command: ["busctl", "--json=short", "get-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.activePowerProfile = BatteryModel.profileAfterRead(root.activePowerProfile, text, root.powerProfileReadSignals, root.powerProfileSignals)
     }
     onExited: {
-      // Deferred: the process still reports running while it signals exit.
       if (root.powerProfileReadPending) Qt.callLater(root.refreshPowerProfile)
     }
   }

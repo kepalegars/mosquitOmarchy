@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# setup-live-mode.sh — installs the Omarchy LIVE MODE system.
-#
-# What it installs:
-#   1. binaries       (~/.local/bin): live-mode, live-mode-watch, live-mode-root
-#                      (+ mosquito-live-mode-tui built from ./tui-go)
-#   2. sudoers        (/etc/sudoers.d/live-mode) : NOPASSWD for live-mode-root
-#                      (command + env_keep, same pattern as battery-management)
-#   3. QML overlay    (~/.config/omarchy/plugins/mosquito.livemode) : red frame
-#   4. menu entries   (~/.config/omarchy/extensions/omarchy-menu.jsonc):
-#                      trigger > music > "live mode" (toggle)
-#                      trigger > music > "manage live mode" (TUI)
-#
-# Run as the affected user. The sudoers part requires root —
-#   sudo bash setup-live-mode.sh        (full install)
-#   sudo bash setup-live-mode.sh --uninstall
-#   bash setup-live-mode.sh --status    (read-only, no sudo)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/elevate.bash"  # mq_sudo: themed prompt, one question per run
 set -euo pipefail
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash"  # contained Go caches (no ~/go)
@@ -65,9 +49,6 @@ Usage: $0 [options]
 USAGE_EOF
 }
 
-# ---------------------------------------------------------------------------
-# 1. Binaries
-# ---------------------------------------------------------------------------
 
 install_binaries() {
   mkdir -p "$BIN_DIR"
@@ -91,9 +72,6 @@ install_binaries() {
   fi
 }
 
-# The guard library is shared with the other audio modules (Mixbay, Douze,
-# Move, Bluetooth) through mq_sudo. Install it where they look for it, next to
-# the binaries, so an installed checkout keeps working even if the repo moves.
 install_guard_lib() {
   [[ -f $GUARD_SRC ]] || { warn "Guard library missing: $GUARD_SRC"; return 1; }
   mkdir -p "$GUARD_LIB_DIR"
@@ -107,17 +85,6 @@ remove_guard_lib() {
   ok "Audio-cut guard library removed"
 }
 
-# ---------------------------------------------------------------------------
-# 1a. The Live theme
-#
-# Installed HERE, at setup time, instead of being generated on the first
-# activation: the branded wallpaper used to be created by the activation code
-# and was lost when that code was restructured, leaving plain black behind.
-# The theme lives in ~/.local/state/live-mode/theme, OUTSIDE
-# ~/.config/omarchy/themes: `omarchy theme list` scans that directory, so a
-# theme placed there shows up in the picker. live-mode links it in only for the
-# duration of each `theme set`.
-# ---------------------------------------------------------------------------
 
 install_live_theme() {
   mkdir -p "$LIVE_THEME_DIR/backgrounds"
@@ -159,8 +126,6 @@ LIVETHEME
   if [[ -f $LIVE_BG_SRC ]]; then
     cp -f "$LIVE_BG_SRC" "$LIVE_BG_DST"
   elif [[ ! -f $LIVE_BG_DST ]]; then
-    # Asset missing from the checkout: leave a valid black background rather
-    # than a theme with no background at all.
     magick -size 1920x1080 xc:"#000000" "$LIVE_BG_DST" 2>/dev/null || \
     convert -size 1920x1080 xc:"#000000" "$LIVE_BG_DST" 2>/dev/null || true
   fi
@@ -168,30 +133,14 @@ LIVETHEME
   if [[ $EUID -eq 0 ]]; then
     chown -R "$REAL_USER":"$REAL_USER" "$REAL_HOME/.local/state/live-mode" 2>/dev/null || true
   fi
-  # The link only exists during a theme set; never keep one behind.
   rm -f "$LIVE_THEME_LINK"
   ok "Live theme installed: $LIVE_THEME_DIR (branded black wallpaper)"
 }
 
-# ---------------------------------------------------------------------------
-# 1b. Scratchpad audio apps (parked in the scratchpad by live mode).
-#
-# The slot defaults to mixbay+qpwgraph: mosquito mixbay (its own mosquitomarchy
-# module) as the session desk tool, plus qpwgraph as the PipeWire graph. The
-# native `mosquito-patchbay` wins whenever it exists. This step GUARANTEES the
-# qpwgraph side exists: it is installed through mq_sudo when missing, so the
-# install never leaves the slot half empty. mixbay itself comes from the
-# mosquitomarchy setup (Setup > mosquito) and is warmly recommended there —
-# and here — for the full live-mode desk, but qpwgraph alone is enough for the
-# slot to work.
-# ---------------------------------------------------------------------------
 
 PATCHBAY_BIN_NAME="mosquito-patchbay"
 
 install_routing_tool() {
-  # The patchbay slot defaults to mixbay+qpwgraph. mixbay (its own
-  # mosquitomarchy module) is the recommended desk tool; this step guarantees
-  # the qpwgraph side exists no matter what.
   if [[ -x "$REAL_HOME/.local/bin/mosquito-mixbay" ]] || command -v mosquito-mixbay >/dev/null 2>&1; then
     ok "mosquito mixbay fills the desk-tool side of the scratchpad slot."
   else
@@ -204,8 +153,6 @@ install_routing_tool() {
     ok "scratchpad app: qpwgraph present."
     return 0
   fi
-  # Missing: install it, with the same themed one-question prompt the rest of
-  # the run uses. qpwgraph is the only piece this installer may pull in.
   info "Installing qpwgraph (PipeWire graph for the scratchpad slot)…"
   if mq_sudo pacman -S --needed --noconfirm qpwgraph >/dev/null 2>&1; then
     ok "scratchpad app installed: qpwgraph"
@@ -214,19 +161,12 @@ install_routing_tool() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# 1c. Hyprland float rule: all mosquito terminal managers open untiled, with
-# one computed size for every mosquito TUI (code/lib/hypr-tui.sh). Idempotent
-# marked block in hyprland.lua, the same pattern as the other modules.
-# ---------------------------------------------------------------------------
 
 CONF_HYPR="$REAL_HOME/.config/hypr/hyprland.lua"
 
 install_hypr_rule() {
   mkdir -p "$(dirname "$CONF_HYPR")"
   touch "$CONF_HYPR"
-  # One size for every mosquito TUI: width from the column grid at the screen
-  # DPI, height from the opening monitor's ratio (code/lib/hypr-tui.sh).
   HYPRLAND_CONFIG="$CONF_HYPR" \
     bash "$(dirname "${BASH_SOURCE[0]}")/../../../../lib/hypr-tui.sh" \
       install "org.omarchy.mosquito-live-mode-tui" "live-mode-tui-floating" \
@@ -250,21 +190,8 @@ refresh_hypr() {
   hyprctl reload >/dev/null 2>&1 || true
 }
 
-# ---------------------------------------------------------------------------
-# 2. Sudoers
-# ---------------------------------------------------------------------------
 
 install_sudoers() {
-  # Ask for the elevation instead of only warning that it is needed.
-  #
-  # This used to bail out with "Sudoers requires root — run: sudo bash <this
-  # script>". That made the module report `partial` on every install, so the
-  # run ended in "Install finished with errors" while the user had in fact
-  # installed everything and had never been asked for a password: the file the
-  # module exists to write was simply never written, and nothing prompted.
-  #
-  # mq_sudo raises the same password prompt Omarchy uses everywhere else
-  # (themed, one question per run) and the rest of the run reuses that cache.
   local body
   body="$(cat <<SUDOEOF
 $REAL_USER ALL=(root) NOPASSWD: $BIN_DIR/live-mode-root apply, $BIN_DIR/live-mode-root restore, $BIN_DIR/live-mode-root status, $BIN_DIR/live-mode-root harden-sudo, $BIN_DIR/live-mode-root thermal-cap *, $BIN_DIR/live-mode-root thermal-restore
@@ -274,25 +201,12 @@ SUDOEOF
   if [[ $EUID -ne 0 ]]; then
     printf '\033[34m==>\033[0m Asking for the password to write %s (one question; the rest of the run reuses it)…\n' "$SUDOERS_FILE"
   fi
-  # The body goes through STDIN, never through the environment or the command
-  # line: pkexec scrubs the environment, and a sudoers line is full of spaces
-  # and quotes, so both of those are ways to write a different file than the
-  # one you meant. stdin is identical under sudo and under pkexec.
   if ! printf '%s\n' "$body" | mq_sudo tee "$SUDOERS_FILE" >/dev/null; then
     err "Could not write $SUDOERS_FILE"
     return 1
   fi
   mq_sudo chmod 440 "$SUDOERS_FILE" 2>/dev/null || chmod 440 "$SUDOERS_FILE" 2>/dev/null || true
-  # visudo must run as root too: the file is root-owned 0440, and a sudoers
-  # check that runs as the user cannot read it, so it reported "invalid" for a
-  # perfectly good file and the script deleted it again.
   if mq_sudo visudo -cf "$SUDOERS_FILE" &>/dev/null; then
-    # Marker for the status check. /etc/sudoers.d is drwxr-x--- root, so
-    # "is the sudoers file there?" is NOT a question the user account can
-    # answer, and answering it needs a password — which a status read must
-    # never demand. The setup therefore records the outcome somewhere the user
-    # CAN read, and the status reads that. It is written last, so it only exists
-    # once the file really is installed and validated.
     mkdir -p "$REAL_HOME/.local/state/mosquitomarchy"
     printf 'installed\n' > "$REAL_HOME/.local/state/mosquitomarchy/live-mode-sudoers"
     ok "Sudoers installed (NOPASSWD live-mode-root + env_keep)"
@@ -304,9 +218,6 @@ SUDOEOF
 }
 
 remove_sudoers() {
-  # Same as install: ask, do not only warn. A leftover sudoers grant is a
-  # privilege the user believes they revoked, so it must not silently stay
-  # behind because the uninstall could not raise a password.
   [[ -f "$SUDOERS_FILE" ]] || { ok "No sudoers file to remove."; return 0; }
   if mq_sudo rm -f "$SUDOERS_FILE"; then
     rm -f "$REAL_HOME/.local/state/mosquitomarchy/live-mode-sudoers"
@@ -317,9 +228,6 @@ remove_sudoers() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# 3. QML overlay plugin
-# ---------------------------------------------------------------------------
 
 install_plugin() {
   [[ -f "$REAL_HOME/.config/omarchy/shell.json" ]] || return 0
@@ -343,9 +251,6 @@ remove_plugin() {
   ok "Plugin mosquito.livemode removed"
 }
 
-# ---------------------------------------------------------------------------
-# 4. Menu entry (same managed-block pattern as setup-ableton-move-manager.sh)
-# ---------------------------------------------------------------------------
 
 FIX_JSONC=$(cat << 'PYEOF'
 import json, re, sys, io
@@ -382,10 +287,6 @@ ensure_menu_readable() {
   fi
 }
 
-# Remove the Trigger > Music live-mode objects from a menu that has no managed
-# markers, editing the raw text. Brace counting, not json.dumps: the menu is
-# JSONC and a re-serialisation silently drops every comment, including the
-# ">>> ... <<<" markers mosquitomarchy-setup.sh uses to replace its own block.
 remove_legacy_unmarked() {
   [[ -f $MENU ]] || return 1
   local out
@@ -457,17 +358,6 @@ PY
 }
 
 menu_block() {
-  # One entry: a TOGGLE, not a launcher. The manager TUI stays under
-  # Setup > mosquito (mosquitomarchy-setup.sh owns that), and the old
-  # Trigger > Music duplicates are gone; what was missing was the one row that
-  # actually turns live mode on, which is the thing you reach for mid-set.
-  #
-  # `checked` must reflect the real state, so the row ticks itself off when the
-  # session is over. It is a command substitution, evaluated by the menu on
-  # every open, so it cannot go stale the way a written-out state file does.
-  #
-  # These MUST be // comments: the menu is JSONC and the installer validates it
-  # by stripping // lines.
   cat <<MC_EOF
 $MENU_START
   "trigger.toggle.live-mode": {
@@ -525,11 +415,6 @@ install_menu() {
     tail -n +$((end_line + 1)) "$MENU" >> "$tmp"
     mv "$tmp" "$MENU"
   else
-    # No managed markers, but a live-mode entry is present: a menu written by a
-    # version from before the markers existed. Cut it out of the raw text rather
-    # than bailing out — "manual fix needed" left the duplicates in the menu
-    # forever, and re-serialising the file with json.dumps would have thrown away
-    # every comment, including mosquitomarchy-setup.sh's own markers.
     if grep -qF '"trigger.music.live-mode"' "$MENU"; then
       if remove_legacy_unmarked; then
         ok "Removed the unmarked legacy live-mode entries (they no longer belong in the menu)."
@@ -586,9 +471,6 @@ remove_menu() {
   ensure_menu_readable
 }
 
-# ---------------------------------------------------------------------------
-# Status
-# ---------------------------------------------------------------------------
 
 status() {
   echo "── Binaries ──────────────────────────────────────────────"
@@ -600,11 +482,6 @@ status() {
     fi
   done
   echo "── Sudoers (/etc/sudoers.d/live-mode) ────────────────────"
-  # The file is root-owned and unreadable by the user on purpose, so a plain
-  # -f test reported "not installed" for a sudoers file that was very much
-  # there — the install had just succeeded a line earlier. The marker written
-  # at install time is the user-readable proof; fall back to -f only when the
-  # user CAN read it (e.g. running as root).
   if [[ -f "$HOME/.local/state/mosquitomarchy/live-mode-sudoers" ]]; then
     echo "  ✓ installed (written $(cat "$HOME/.local/state/mosquitomarchy/live-mode-sudoers" 2>/dev/null || echo earlier))"
     if [[ -r $SUDOERS_FILE ]]; then
@@ -642,10 +519,6 @@ status() {
     echo "  ✓ not listed in the Omarchy theme picker"
   fi
   echo "── Menu entries ──────────────────────────────────────────"
-  # Two different rows: the TOGGLE under Trigger > Toggle, and the manager TUI
-  # under Setup > mosquito (that one is declared by mosquitomarchy-setup.sh, so
-  # it is not this script's business). The old Trigger > Music pair must stay
-  # gone.
   if [[ -f $MENU ]] && grep -qF '"trigger.toggle.live-mode"' "$MENU"; then
     echo "  ✓ trigger > toggle > Live Mode (toggles the session)"
   else
@@ -658,9 +531,6 @@ status() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 for arg in "$@"; do
   case "$arg" in

@@ -7,8 +7,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// The filtered view is the mosquitOmarchy one: matching LEAF rows only,
-// flattened, with the vendor prefixed. A vendor-name match keeps every child.
 func TestFilteredLeafRows(t *testing.T) {
 	items := []Item{
 		{Display: "Arturia", Value: "vendor:Arturia", Kind: "folder"},
@@ -40,8 +38,6 @@ func TestFilteredLeafRows(t *testing.T) {
 	}
 }
 
-// F opens the bottom filter zone, typing filters live, and F/Esc close
-// it and restore the full list (the mosquitOmarchy convention).
 func TestSearchKeyFlow(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -85,8 +81,6 @@ func TestSearchKeyFlow(t *testing.T) {
 	}
 }
 
-// Opening the filter zone must not push the list upward: the reserved blank
-// rows are replaced by the box, and the first plugin stays on the same line.
 func TestFilterZoneDoesNotMoveTheList(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

@@ -1,42 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Bluetooth: fix MX Master stutter + general BT instability
-# =============================================================================
-# CAUSE
-#   1. BLE connection parameters too lazy:
-#        - /var/lib/bluetooth/<adapter>/<mouse>/info had Latency=44 (the device
-#          could skip up to ~330 ms of events) and Min/MaxInterval=6/9.
-#        - kernel debugfs defaults were 24/40 (30-50 ms) with conn_latency=0.
-#      Together they made the MX Master freeze for a few ms roughly once a
-#      second.
-#   2. BUG IN THE PREVIOUS APPLY ORDER: ConnectionParameters were written to
-#      the info files *after* `systemctl restart bluetooth`. bluetoothd only
-#      reads those files at startup, so it kept Latency=44 in memory while the
-#      on-disk file already said Latency=0 — reconnects still negotiated 44.
-#   3. USB autosuspend on the Qualcomm BT controller (btusb
-#      enable_autosuspend=Y) and its parent hub (control=auto, delay=0).
-#   4. BlueZ auto-reconnected to every paired A2DP sink (many speakers here),
-#      spamming avdtp "Host is down" every 5 s and congesting the radio.
-#
-# WHAT THIS DOES
-#   - Stops bluetoothd, rewrites LE HID ConnectionParameters to
-#     MinInterval=6 MaxInterval=7 Latency=0 Timeout=216, THEN starts bluetoothd
-#     so the daemon actually loads the new values (backed up first).
-#   - Forces kernel debugfs defaults to 0/6/7 and installs a udev rule so
-#     they are re-applied at every adapter (re)plug.
-#   - Disables btusb USB autosuspend (modprobe.d) and sets control=on on the
-#     controller *and* its USB parent hub (runtime + udev persistence).
-#   - Clears ReconnectUUIDs and sets ReconnectAttempts=0 in main.conf so
-#     BlueZ stops polling paired audio devices (backed up first).
-#   - Reconnects the MX Master if it was paired.
-#
-# Usage:
-#   ./fix-bluetooth.sh                 # apply (idempotent)
-#   ./fix-bluetooth.sh --status        # read-only report
-#   ./fix-bluetooth.sh --remove        # revert everything this script changed
-#   ./fix-bluetooth.sh -y              # non-interactive
-#   ./fix-bluetooth.sh -h
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/elevate.bash"
 set -uo pipefail
@@ -66,13 +28,10 @@ done
 
 mkdir -p "$BACKUP_DIR/info"
 
-# ── detection ────────────────────────────────────────────────────────────────
-# Avoid `ls` — some systems alias it to eza and break parsing.
 detect_adapter() {
   local h
   for h in /sys/class/bluetooth/hci[0-9]*; do
     [[ -d $h ]] || continue
-    # Skip hci0:N link/channel nodes; only top-level adapters.
     [[ $(basename "$h") == *:* ]] && continue
     basename "$h"
     return 0
@@ -89,7 +48,6 @@ ADAPTER_MAC="$(bluetoothctl show 2>/dev/null | awk '/^Controller/ {print $2; exi
 BT_IFACE="$(readlink -f /sys/class/bluetooth/$ADAPTER/device 2>/dev/null || true)"
 USB_DEV="$(basename "$(dirname "$BT_IFACE" 2>/dev/null)" 2>/dev/null || true)"
 USB_SYS="/sys/bus/usb/devices/$USB_DEV"
-# Parent hub (e.g. 1-3.1 → 1-3). Autosuspend there also stalls the controller.
 USB_PARENT=""
 if [[ -n $USB_DEV && $USB_DEV == *.* ]]; then
   USB_PARENT="${USB_DEV%.*}"
@@ -99,7 +57,6 @@ MX_MAC="$(bluetoothctl devices 2>/dev/null | awk '/MX Master/ {print $2; exit}')
 
 priv() { mq_sudo "$@"; }
 
-# ── helpers ──────────────────────────────────────────────────────────────────
 usb_set_on() {
   local sys="$1"
   [[ -d $sys ]] || return 0
@@ -121,7 +78,6 @@ write_debugfs_now() {
 
 install_persist() {
   priv mkdir -p /usr/local/bin
-  # Combined: debugfs LE defaults + USB autosuspend off for the BT controller tree.
   priv tee /usr/local/bin/set_bluetooth_latency.sh >/dev/null <<'EOF'
 #!/bin/bash
 # Re-apply low-latency BLE defaults + keep the BT USB path awake.
@@ -219,7 +175,6 @@ backup_main_conf() {
   fi
 }
 
-# Ensure a Policy key is set to VALUE (uncommented). Insert under [Policy] if missing.
 set_policy_key() {
   local key="$1" value="$2"
   if grep -q "^${key}=" /etc/bluetooth/main.conf; then
@@ -233,8 +188,6 @@ set_policy_key() {
 
 apply_main_conf() {
   backup_main_conf
-  # Empty ReconnectUUIDs alone is not always enough (some BlueZ builds treat an
-  # empty list like "unset" and fall back to the built-in A2DP/HFP defaults).
   set_policy_key ReconnectUUIDs ""
   set_policy_key ReconnectAttempts 0
 }
@@ -248,7 +201,6 @@ restore_main_conf() {
 connect_mx() {
   [[ -n $MX_MAC ]] || return 0
   bluetoothctl power on >/dev/null 2>&1 || true
-  # A single hung connect leaves BlueZ in InProgress; give it a few tries.
   local i
   for i in 1 2 3 4 5; do
     if bluetoothctl info "$MX_MAC" 2>/dev/null | grep -q 'Connected: yes'; then
@@ -319,16 +271,10 @@ apply() {
   apply_main_conf
   ok "ReconnectUUIDs cleared + ReconnectAttempts=0 (stops AVDTP polling)"
 
-  # CRITICAL ORDER: bluetoothd only reads ConnectionParameters from the info
-  # files at startup. Editing them after a restart leaves Latency=44 in memory
-  # while the file on disk already says 0 — which is exactly the stutter bug.
-  # Stop → patch files → start, so the daemon loads Latency=0.
   info "Stopping bluetoothd to reload ConnectionParameters"
   if [[ -n $MX_MAC ]]; then
     bluetoothctl disconnect "$MX_MAC" >/dev/null 2>&1 || true
   fi
-  # Bounded: a stuck systemd job used to keep the TUI on "applying" with no
-  # output for minutes. The job may still finish; the restart below retries.
   priv timeout 20 systemctl stop bluetooth.service >/dev/null 2>&1 || true
   sleep 1
 
@@ -339,7 +285,6 @@ apply() {
   ok "bluetooth.service started (loads new LE params)"
   sleep 2
 
-  # Re-detect adapter in case numbering changed after restart.
   ADAPTER="$(detect_adapter || echo "$ADAPTER")"
   write_debugfs_now
   ok "debugfs set to 0/6/7 for $ADAPTER"
@@ -355,14 +300,12 @@ apply() {
 remove() {
   info "Removing Bluetooth fix"
   remove_persist
-  # Restore info + main.conf while bluetoothd is stopped so it reloads old values.
   priv timeout 20 systemctl stop bluetooth.service >/dev/null 2>&1 || true
   sleep 1
   restore_info_files
   restore_main_conf
   priv timeout 20 systemctl start bluetooth.service >/dev/null 2>&1 || true
   sleep 2
-  # restore USB runtime to auto
   if [[ -d $USB_SYS ]]; then
     printf 'auto' | priv tee "$USB_SYS/power/control" >/dev/null 2>&1 || true
     printf '2000' | priv tee "$USB_SYS/power/autosuspend_delay_ms" >/dev/null 2>&1 || true
@@ -374,8 +317,6 @@ remove() {
   ok "Reverted. (Backups kept in $BACKUP_DIR)"
 }
 
-# Bluetooth audio shares the graph with the session: applying or removing the
-# fix restarts AVDTP polling and can cut a playing stream.
 if ! $STATUS_ONLY; then
   if ! lm_guard_check "the Bluetooth fix"; then exit 1; fi
 fi

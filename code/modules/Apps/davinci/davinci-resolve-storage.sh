@@ -1,29 +1,4 @@
 #!/usr/bin/env bash
-# davinci-resolve-storage.sh — manage DaVinci Resolve's Media Storage locations.
-#
-# Resolve draws its own file browser (the "Locate", "Deliver" and media pool
-# dialogs); it is not the system file dialog and cannot be replaced by Flea,
-# Nautilus or Strata. The only folders that browser can see are the Media
-# Storage locations listed in config.dat. This helper edits that list safely.
-#
-# Resolve refuses nested locations: a root that contains another root is
-# rejected ("remove the lower level directory"). So $HOME is never added while
-# ~/Videos is a root — this helper adds sibling folders and removable drives.
-#
-# Usage:
-#   davinci-resolve-storage list
-#   davinci-resolve-storage ensure [--force] [--quiet]
-#   davinci-resolve-storage add PATH...
-#
-# ensure  adds the default candidates (~/Projects, ~/Documents, ~/Downloads,
-#         ~/Pictures, ~/Music, "~/DaVinci Resolve Media", ~/kDrive,
-#         /run/media/$USER, /media/$USER) once. A state marker records that the
-#         defaults were seeded, so a root the user removes in Resolve does not
-#         come back on every launch. --force ignores the marker.
-# add     adds explicit folders (no marker change).
-#
-# config.dat is backed up before every change and rewritten atomically.
-# Nothing is written while Resolve is running (it would overwrite the change).
 set -euo pipefail
 
 CFG="${XDG_DATA_HOME:-$HOME/.local/share}/DaVinciResolve/configs/config.dat"
@@ -56,7 +31,6 @@ for a in "$@"; do
   esac
 done
 
-# Print the roots Resolve currently knows about.
 list_roots(){
   [[ -r "$CFG" ]] || return 0
   python3 - "$CFG" <<'PY'
@@ -82,7 +56,6 @@ case "$cmd" in
 esac
 
 if [[ ! -f "$CFG" ]]; then
-  # First launch: Resolve has not written its config yet. The launcher retries.
   (( quiet )) || printf '%s\n' "config.dat not found yet — launch DaVinci Resolve once, then retry."
   exit 0
 fi
@@ -97,8 +70,6 @@ if [[ "$cmd" == add ]]; then
   (( ${#paths[@]} )) || die "add needs at least one path"
   candidates=("${paths[@]}")
 else
-  # Defaults: siblings of ~/Videos (never $HOME, which would contain Videos and
-  # be rejected). /mnt is deliberately excluded.
   (( force )) || [[ ! -e "$STATE" ]] || exit 0
   u="${USER:-$(id -un)}"
   for p in "$HOME/Videos" "$HOME/Projects" "$HOME/Documents" "$HOME/Downloads" \
@@ -113,8 +84,6 @@ fi
 strict=0
 [[ "$cmd" == add ]] && strict=1
 
-# The Python helper validates nesting and writes atomically. Its stderr is the
-# user-facing explanation (same wording as Resolve for the nested case).
 if python3 - "$CFG" "$strict" "${candidates[@]}" <<'PY'
 import os, re, shutil, sys, tempfile, time
 

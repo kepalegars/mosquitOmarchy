@@ -16,9 +16,6 @@ func TestLogoHoldBox(t *testing.T) {
 
 func TestTunerGaugeSpan(t *testing.T) {
 	m := model{}
-	// Rune layout: ♭ (0) + 17 cells (1..17) + ♯ (18); needle cell pos p
-	// lands at rune index 1+p. cents 0 → p=8 → idx 9; +50 → p=16 → idx 17;
-	// -50 → p=0 → idx 1.
 	idx := func(s string) int {
 		for i, r := range []rune(s) {
 			if r == '●' {

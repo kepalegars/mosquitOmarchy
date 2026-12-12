@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# ReaPack + SWS for the REAPER config action.
-#
-# On Arch, install the distro packages: the GitHub ReaPack .so needs
-# libxml2.so.2, which current Arch no longer ships (it has libxml2.so.16), so
-# the upstream binary silently fails to load. The packaged builds link against
-# the system libraries and just work. Elsewhere (and as a fallback), the
-# release .so is downloaded. A user who wants a specific version can drop any
-# compatible file in ~/Downloads: a bare reaper_*-$arch.so, a
-# sws-*-Linux-$arch*.tar.xz, or a .reaperpkg/.zip, extracted silently.
-# Every candidate is checked with ldd: a binary with missing libraries is
-# never installed.
-#
-# Usage: reaper-addons.bash status
-#        reaper-addons.bash install <UserPlugins dir>
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo
 set -euo pipefail
 
@@ -57,8 +43,6 @@ addons_usable() { # addons_usable <file>: refuse .so with missing libraries
   ! ldd "$1" 2>&1 | grep -q 'not found'
 }
 
-# addons_payload <kind> <arch> <tmpdir>: print a usable .so path, or nothing.
-# Downloads wins over the network: it is how a user picks a version.
 addons_payload() {
   local kind="$1" arch="$2" tmp="$3" want f base name found n=0
   want="$(addons_want "$kind" "$arch")"
@@ -105,7 +89,6 @@ addons_install() { # addons_install <UserPlugins dir>
     want="$(addons_want "$kind" "$arch")"
     src=""
 
-    # 1. Distro package first: its build matches the system's libraries.
     if command -v pacman >/dev/null 2>&1        && pacman -Si "$(addons_distro_pkg "$kind")" >/dev/null 2>&1; then
       if mq_sudo pacman -S --needed --noconfirm "$(addons_distro_pkg "$kind")"; then
         src="$(addons_distro_so "$kind" "$arch" || true)"
@@ -113,13 +96,11 @@ addons_install() { # addons_install <UserPlugins dir>
       fi
     fi
 
-    # 2. A file the user supplied (any version, right arch, loadable here).
     if [[ -z $src || ! $(addons_usable "$src" && echo yes) ]]; then
       src="$(addons_payload "$kind" "$arch" "$tmp" || true)"
       [[ -n $src ]] && echo "Using $src from ~/Downloads."
     fi
 
-    # 3. Upstream release as a last resort.
     if [[ -z $src || ! $(addons_usable "$src" && echo yes) ]]; then
       url="$(addons_url "$kind" "$arch")"
       if command -v curl >/dev/null 2>&1 \
@@ -137,8 +118,6 @@ addons_install() { # addons_install <UserPlugins dir>
       chmod 644 "$dest/$want"
       echo "Installed $dest/$want"
     else
-      # Never leave a broken .so behind: REAPER would log a load error and the
-      # extension would look installed when it is not.
       rm -f -- "$dest/$want"
       echo "WARNING: $want could not be installed; no broken copy was left." >&2
       missing=1

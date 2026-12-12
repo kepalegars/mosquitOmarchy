@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Power-profile helper for the mosquito.battery Omarchy plugin.
-# Output is plain key\tvalue per line for Model.parseKeyValue.
 set -euo pipefail
 
 _crash_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/lib/crash.bash"

@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// TestCrashToastOffFollowsTheSwitch: missing state is off on a clean install;
-// only an explicit "on" enables the toast.
 func TestCrashToastOffFollowsTheSwitch(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)

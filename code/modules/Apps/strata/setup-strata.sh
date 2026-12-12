@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# setup-strata.sh — install Strata and make it the file manager everywhere.
-#
-# Strata (https://stratafiles.io, MIT) is a GTK4 file manager, packaged in the
-# Omarchy repository. This module installs that package and adds the per-user
-# wiring that makes it the default for anything that opens a folder:
-#
-#   - folder association  (inode/directory, i.e. xdg-open and "Open with")
-#   - FileManager1        ("Open file location" from browsers/GTK apps)
-#   - file chooser        (portal Open/Save dialogs)
-#   - Omarchy keybinds    (SUPER+SHIFT+F and SUPER+ALT+SHIFT+F)
-#
-# Everything here is reversible: --remove undoes the wiring, --uninstall also
-# removes the package.
-#
-# Usage:
-#   ./setup-strata.sh              # install
-#   ./setup-strata.sh -y           # non-interactive install
-#   ./setup-strata.sh --status
-#   ./setup-strata.sh --remove     # undo the wiring, keep the package
-#   ./setup-strata.sh --uninstall  # undo the wiring + remove the package
-# =============================================================================
 for __a in "$@"; do
   case $__a in -y|--yes|--remove|--uninstall|--status|-h|--help) export GUI_RUN_EXEC=1 ;; esac
 done
@@ -97,10 +76,6 @@ save_previous_handler() {
   fi
 }
 
-# "Open file location" has exactly one per-user provider, and two of them
-# would fight (the flea module installs its own). Strata being that provider
-# is the point of this module, so the old service is set aside here and put
-# back by --remove.
 clear_other_filemanager1() {
   local f
   mkdir -p "$SERVICE_DIR" "$PREV_FM1"
@@ -198,8 +173,6 @@ restore_folder_handler() {
     return 0
   fi
   [[ -n $prev ]] && warn "previous handler $prev is gone — leaving the system default"
-  # No usable recorded handler: drop only Strata's association and let the
-  # system default apply again.
   local f="$HOME/.config/mimeapps.list"
   [[ -f $f ]] || return 0
   sed -i '/^inode\/directory=.*io\.github\.lgse\.Strata\.desktop/d' "$f" || true

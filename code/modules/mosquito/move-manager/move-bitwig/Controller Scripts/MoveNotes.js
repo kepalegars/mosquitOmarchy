@@ -56,11 +56,9 @@ var MoveNotes = {
         this.cursorTrack = cursorTrack;
         this.cursorDevice = cursorDevice;
 
-        // NoteInput: pads sound only when the translation table says so.
         this.noteInput = midiIn.createNoteInput("Move Pads", "90????", "80????");
         this.noteInput.setShouldConsumeEvents(false);
 
-        // Drum sub-mode detection + 32-pad window
         var self = this;
         this.cursorDevice.hasDrumPads().addValueObserver(function (has) {
             self.drumMode = has;
@@ -84,7 +82,6 @@ var MoveNotes = {
 
         this.cursorTrack.color().markInterested();
 
-        // Step sequencer: 16 steps wide, full key range so y = MIDI key.
         this.cursorClip = host.createLauncherCursorClip(16, 128);
         this.cursorClip.exists().markInterested();
         this.cursorClip.playingStep().markInterested();
@@ -154,13 +151,10 @@ var MoveNotes = {
         var row = Math.floor(p / 8);
         var col = p % 8;
         if (this.drumMode) {
-            // Left 4x4 = drum pads (bottom-left = lowest); right half is
-            // velocity levels, silent in the translation table.
             if (col >= 4) return -1;
             return this.drumScrollPos + row * 4 + col;
         }
         if (this.chromatic) {
-            // Rows of fourths (+5 semitones per row)
             return 12 * this.octave + this.rootKey + row * 5 + col;
         }
         var scale = this.scale();
@@ -186,8 +180,6 @@ var MoveNotes = {
     handleCC: function (cc, value, modifiers) {
         if (value === 0) return false;
 
-        // Held step: Volume = velocity, wheel = length, Up/Down = transpose,
-        // Left/Right = nudge by one step (F19)
         if (this.heldStep >= 0) {
             if (cc === MoveHardware.CC.MASTER) {
                 this.adjustStepVelocity(MoveHardware.decodeDelta(value));
@@ -209,7 +201,6 @@ var MoveNotes = {
             }
         }
 
-        // Held drum pad + Volume encoder = that pad's chain volume (manual §18.5)
         if (this.drumMode && this.heldDrumPad >= 0
             && cc === MoveHardware.CC.MASTER) {
             var padVol = this.drumPadBank.getItemAt(this.heldDrumPad).volume();
@@ -219,7 +210,6 @@ var MoveNotes = {
             return true;
         }
 
-        // Loop held + Up/Down = double / halve the clip loop length
         if (modifiers.loop && (cc === MoveHardware.CC.UP || cc === MoveHardware.CC.DOWN)) {
             modifiers.loopUsed = true;
             if (!this.cursorClip.exists().get()) return true;
@@ -234,7 +224,6 @@ var MoveNotes = {
             return true;
         }
 
-        // Loop held + wheel = clip loop length (F20)
         if (modifiers.loop && cc === MoveHardware.CC.JOG_WHEEL) {
             modifiers.loopUsed = true;
             if (!this.cursorClip.exists().get()) return true;
@@ -255,7 +244,6 @@ var MoveNotes = {
                 MoveNavigation.toast("Pads " + this.noteName(pos)
                     + "-" + this.noteName(pos + 15));
             } else if (modifiers.shift && !this.chromatic) {
-                // Shift+Up/Down: shift the in-key layout by one scale degree
                 this.degreeOffset = Math.max(-14, Math.min(14, this.degreeOffset + dir));
                 this.rebuildTable();
                 MoveNavigation.toast("Layout " +
@@ -270,8 +258,6 @@ var MoveNotes = {
             return true;
         }
 
-        // Plain Left/Right = step-sequencer page; Shift+L/R falls through
-        // to MoveNavigation (remote controls page).
         if (cc === MoveHardware.CC.LEFT && !modifiers.shift) {
             this.cursorClip.scrollStepsPageBackwards();
             return true;
@@ -352,9 +338,6 @@ var MoveNotes = {
         }
         if (cells.length > 0) {
             MoveNavigation.toast(label);
-            // Follow transposes so a repeated tap toggles the same note.
-            // (heldStep stays on the physical button — nudged notes move
-            // out from under it, which matches Move's behavior.)
             if (dy !== 0) this.lastPlayedKey = Math.max(0, Math.min(127, this.lastPlayedKey + dy));
         }
     },
@@ -419,11 +402,8 @@ var MoveNotes = {
     handleNote: function (status, note, velocity, modifiers) {
         var isNoteOn = (status & 0xF0) === 0x90 && velocity > 0;
 
-        // Pads (68-99)
         if (note >= MoveHardware.NOTES.PAD_FIRST && note <= MoveHardware.NOTES.PAD_LAST) {
             var key = this.keyForPad(note);
-            // Drum sub-mode, right 4x4 = 16 velocity levels for the last
-            // played pad (bottom-left soft, top-right full).
             if (this.drumMode && (note - 68) % 8 >= 4) {
                 if (isNoteOn) {
                     var lvRow = Math.floor((note - 68) / 8);
@@ -441,13 +421,11 @@ var MoveNotes = {
                 return true;
             }
             if (isNoteOn) {
-                // Drum sub-mode gestures (F17b)
                 if (this.drumMode) {
                     var padIdx2 = this.drumIndexForPad(note - 68);
                     var padItem = this.drumPadBank.getItemAt(padIdx2);
                     if (modifiers.shift) {
                         padItem.selectInEditor();
-                        // Step row follows the selected pad's sequence
                         if (key >= 0) this.lastPlayedKey = key;
                         MoveNavigation.toast(padItem.name().get() || "Pad");
                         host.requestFlush();
@@ -463,7 +441,6 @@ var MoveNotes = {
                     this.lastPlayedKey = key;
                     if (this.drumMode) this.heldDrumPad = this.drumIndexForPad(note - 68);
                     this.heldKeys[key] = (this.heldKeys[key] || 0) + 1;
-                    // Held step + pad = write that note into the step (Push-style)
                     if (this.heldStep >= 0 && this.cursorClip.exists().get()) {
                         this.cursorClip.toggleStep(this.heldStep, key, velocity);
                         this.stepEdited = true;
@@ -483,14 +460,9 @@ var MoveNotes = {
             return true; // sound comes from the NoteInput
         }
 
-        // Step buttons (16-31): tap = toggle note at the last played key
-        // (committed on release); hold + Volume/wheel = edit velocity/length.
         if (note >= MoveHardware.NOTES.STEP_FIRST && note <= MoveHardware.NOTES.STEP_LAST) {
             var stepIdx = note - MoveHardware.NOTES.STEP_FIRST;
 
-            // Loop held: steps = bars, Move-style (§18 Loop Mode).
-            // Tap bar n = loop bars 1..n; hold bar A + press bar B = loop
-            // A..B; double-tap a bar = loop just that bar.
             if (modifiers.loop) {
                 modifiers.loopUsed = true;
                 if (isNoteOn) {
@@ -528,7 +500,6 @@ var MoveNotes = {
             } else if (this.heldStep === stepIdx) {
                 if (!this.stepEdited) {
                     if (this.cursorClip.exists().get()) {
-                        // Held pads = write the whole chord, else last played key
                         var keys = [];
                         for (var k in this.heldKeys) keys.push(parseInt(k, 10));
                         if (keys.length === 0) keys.push(this.lastPlayedKey);
@@ -554,12 +525,10 @@ var MoveNotes = {
     updateLEDs: function () {
         var i, note, color;
 
-        // Pads
         if (this.drumMode) {
             for (i = 0; i < 32; i++) {
                 note = 68 + i;
                 if (i % 8 >= 4) {
-                    // Right 4x4: velocity levels; current level lit green
                     var lvl = Math.floor(i / 8) * 4 + (i % 8 - 4);
                     var lvlVel = Math.round((lvl + 1) * 127 / 16);
                     color = (lvlVel === this.drumVelocity)
@@ -592,7 +561,6 @@ var MoveNotes = {
                 if (this.heldKeys[this.keyForPadIndex(i)]) {
                     color = MoveHardware.COLOR.GREEN; // sounding (incl. duplicates)
                 } else if (this.chromatic) {
-                    // Root pads = track color, in-scale = dim white, rest = off
                     var pc = ((this.keyForPadIndex(i) - this.rootKey) % 12 + 12) % 12;
                     if (pc === 0) color = rootColor;
                     else if (scale.indexOf(pc) >= 0) color = MoveHardware.COLOR.HAS_CLIP;
@@ -606,9 +574,6 @@ var MoveNotes = {
             }
         }
 
-        // Steps show the *selected* note's sequence (last played / selected
-        // pad, Move-style XO): white = selected note here, dim = other notes,
-        // green = playhead.
         var playing = this.cursorClip.playingStep().get(); // -1 when not playing
         for (i = 0; i < 16; i++) {
             note = MoveHardware.NOTES.STEP_FIRST + i;

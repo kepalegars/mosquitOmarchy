@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Zen module removal deletes only unchanged seed files; user mods and edited
-# chrome files survive while the caller can remove the browser package.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -86,11 +86,7 @@ Item {
   function setVisible(value) { send("setVisible", { visible: !!value }) }
   function setHold(value) { send("setHold", { active: !!value }) }
   function setSource(value) { send("setSource", { source: value === "mic" ? "mic" : "pc" }) }
-  // Tuner input, by PipeWire node name. Empty means the system default, and it
-  // is the default: a device that is unplugged must not leave the tuner mute.
   function setTunerInput(nodeName) { send("setTunerInput", { name: String(nodeName || "") }) }
-  // The generic `send` is what the Panel already uses for the port list, so the
-  // tuner input goes through the same path rather than growing a second one.
   function ask(op, fields, callback) { return send(op, fields || {}, callback) }
   function setMetronome(value) { send("setMetronome", { enabled: !!value }) }
   function setManualKey(key) { send("setManualKey", { key: String(key || "") }) }
@@ -103,7 +99,6 @@ Item {
     send("setConfig", fields)
   }
   function setConfigBool(key, value) {
-    // Generic config toggle: showChordBox, aecEnabled…
     var fields = {}
     fields[String(key)] = !!value
     send("setConfig", fields)
@@ -178,9 +173,6 @@ Item {
     onTriggered: if (!root.expectedStop && !backend.running) backend.running = true
   }
 
-  // ShellIpc, not a bare IpcHandler: Omarchy 4.6 answers plugin calls over its
-  // own socket too (omarchy-shell), and the registry keeps one live copy per
-  // target. qs ipc (jamjamjam-analyze) still reaches it as before.
   ShellIpc {
     target: root.moduleName
 

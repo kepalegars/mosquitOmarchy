@@ -6,14 +6,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// InputResultMsg replaces ui_input's "echo the entered text, empty allowed,
-// return 1 on cancel" contract.
 type InputResultMsg struct {
 	Value    string
 	Canceled bool
 }
 
-// TextInput is a single-line prompt.
 type TextInput struct {
 	Prompt string
 	model  textinput.Model
@@ -28,9 +25,6 @@ func NewTextInput(prompt, def string) TextInput {
 	return TextInput{Prompt: prompt, model: ti}
 }
 
-// NewPasswordInput is NewTextInput with the typed value masked ("•"), for a
-// passphrase/password that must not be shown on screen. Everything else
-// (enter submit, esc cancel, ShortcutsHint) is identical.
 func NewPasswordInput(prompt, def string) TextInput {
 	t := NewTextInput(prompt, def)
 	t.model.EchoMode = textinput.EchoPassword
@@ -60,8 +54,6 @@ func (t TextInput) View() string {
 	return StyleModal.Render(body)
 }
 
-// ShortcutsHint returns the bottom-row shortcut hint for a TextInput:
-// "enter submit · esc cancel" — Enter to submit, Esc/Ctrl+C to cancel.
 func (t TextInput) ShortcutsHint() string {
 	return StyleHelp.Render("enter submit · esc cancel")
 }

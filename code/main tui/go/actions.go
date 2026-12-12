@@ -16,9 +16,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// actionsBin resolves mosquitomarchy-actions next to this binary (both
-// live in the same deployed bin dir, or side by side in the repo during
-// development).
 func actionsBin() string {
 	exe, err := os.Executable()
 	if err == nil {
@@ -35,7 +32,6 @@ func actionsBin() string {
 	return "mosquitomarchy-actions" // fall back to PATH
 }
 
-// runQuick runs a fast, non-streaming query and returns its stdout.
 func runQuick(args ...string) ([]byte, error) {
 	cmd := exec.Command(actionsBin(), args...)
 	var out, errb bytes.Buffer
@@ -54,8 +50,6 @@ type errAction struct{ msg string }
 
 func (e errAction) Error() string { return e.msg }
 
-// decodeJSONLines parses one JSON object per line (the actions backend's
-// query output format).
 func decodeJSONLines[T any](out []byte) ([]T, error) {
 	var items []T
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -74,11 +68,6 @@ func decodeJSONLines[T any](out []byte) ([]T, error) {
 	return items, sc.Err()
 }
 
-// StatusRec is one module's status (mosquitomarchy-setup.sh's module_state:
-// ok / partial / missing / na) plus whether the user uninstalled it.
-// Detail is the ":detail" half of a compound state (e.g. "missing foo bar"
-// after "partial:") and Category is the Setup folder the module belongs to, so
-// Status can be grouped exactly like Setup/Uninstall.
 type StatusRec struct {
 	Id       string `json:"id"`
 	Label    string `json:"label"`
@@ -88,18 +77,11 @@ type StatusRec struct {
 	Excluded bool   `json:"excluded"`
 }
 
-// CatRec is one setup category (apps, tuis, plugins, fixes,
-// mosquito, keybindings, llm, themes, vms, menu).
 type CatRec struct {
 	Id    string `json:"id"`
 	Label string `json:"label"`
 }
 
-// ItemRec is a selectable setup/fix/update row: candidates use "key", fixes
-// and update modules use "id" — the same run payload either way.
-
-// fetchMenuEntriesCmd loads the marked mosquito menu blocks from the
-// backend's menu-entries list.
 func fetchMenuEntriesCmd() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("menu-entries", "list")
@@ -126,9 +108,6 @@ type menuEntriesMsg struct {
 	err  error
 }
 
-// fetchCrashNotifyCmd reads the crash-notification setting once. The Extras
-// list is built from the CACHED value, so opening the screen costs one
-// subprocess instead of one per row per rebuild.
 func fetchCrashNotifyCmd() tea.Cmd {
 	return func() tea.Msg {
 		return crashNotifyMsg{on: crashNotify()}
@@ -137,8 +116,6 @@ func fetchCrashNotifyCmd() tea.Cmd {
 
 type crashNotifyMsg struct{ on bool }
 
-// crashNotifyApplyCmd writes the setting. It is only ever reached AFTER the row
-// has already been repainted with the new state, so the menu never waits on it.
 func crashNotifyApplyCmd(on bool) tea.Cmd {
 	return func() tea.Msg {
 		if _, err := runQuick("crash-notify", boolWord(on)); err != nil {
@@ -155,8 +132,6 @@ func boolWord(on bool) string {
 	return "off"
 }
 
-// WebappBrowserRec is one Chromium-based browser offered in Extras → Web app
-// browser. Current marks the one the mosquito web apps already launch with.
 type WebappBrowserRec struct {
 	ID      string `json:"id"`
 	Label   string `json:"label"`
@@ -179,8 +154,6 @@ type webappBrowsersMsg struct {
 	err  error
 }
 
-// webappBrowserSetCmd switches every mosquito web app to one browser. The
-// backend writes the choice and closes the windows already open.
 func webappBrowserSetCmd(id, label string) tea.Cmd {
 	return func() tea.Msg {
 		if _, err := runQuick("webapp-browsers", "set", id); err != nil {
@@ -195,7 +168,6 @@ type webappBrowserSetMsg struct {
 	err   error
 }
 
-// menuEntriesApplyCmd strips or restores one menu entry by name.
 func menuEntriesApplyCmd(name string, restore bool) tea.Cmd {
 	verb := "strip"
 	if restore {
@@ -209,8 +181,6 @@ func menuEntriesApplyCmd(name string, restore bool) tea.Cmd {
 	}
 }
 
-// PreinstallRec is one Omarchy stock app in the Uninstall ▸ Preinstalls list.
-// Installed&&!protected is what makes it selectable; the rest render greyed.
 type PreinstallRec struct {
 	Name      string `json:"name"`
 	Label     string `json:"label"`
@@ -246,8 +216,6 @@ type preinstallsMsg struct {
 	err  error
 }
 
-// preinstallsRemoveCmd hands the CHECKED packages to the backend; everything
-// left unchecked is simply absent from the list and therefore kept.
 func preinstallsRemoveCmd(pkgs []string) tea.Cmd {
 	return func() tea.Msg {
 		if len(pkgs) == 0 {
@@ -262,8 +230,6 @@ func preinstallsRemoveCmd(pkgs []string) tea.Cmd {
 	}
 }
 
-// preinstallsInstallCmd brings back the stock entries Setup lists as missing:
-// packages through pacman, shipped launchers through their stored .desktop.
 func preinstallsInstallCmd(entries []string) tea.Cmd {
 	return func() tea.Msg {
 		if len(entries) == 0 {
@@ -278,7 +244,6 @@ func preinstallsInstallCmd(entries []string) tea.Cmd {
 	}
 }
 
-// MenuEntryRec is one row of the "Menu entries" cleaner.
 type MenuEntryRec struct {
 	Name    string `json:"name"`
 	Present bool   `json:"present"`
@@ -286,18 +251,11 @@ type MenuEntryRec struct {
 }
 
 type ItemRec struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	// Cat and Info come from the backend's `fixes` rows, which carry the fix's
-	// category and its long description. Every other ItemRec user leaves them
-	// empty, so this is additive.
-	Cat  string `json:"cat"`
-	Info string `json:"info"`
-	// Update rows may also carry the update-check's local changelog: a
-	// one-line reason, the checked repo base, the locally recorded applied
-	// commit, the owned changed files, and one changelog line per file.
-	Reason string `json:"reason"`
-	// Version is this module's script version, not the repo version.
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Cat     string   `json:"cat"`
+	Info    string   `json:"info"`
+	Reason  string   `json:"reason"`
 	Version string   `json:"version"`
 	Base    string   `json:"base"`
 	Applied string   `json:"applied"`
@@ -305,7 +263,6 @@ type ItemRec struct {
 	Changes []string `json:"changes"`
 }
 
-// BackupRec is one dated archive in the backup dir.
 type BackupRec struct {
 	File      string `json:"file"`
 	Size      string `json:"size"`
@@ -313,16 +270,12 @@ type BackupRec struct {
 	BackupDir string `json:"backup_dir"`
 }
 
-// UpdateRec is the update zone's check result: whether the repo's remote
-// has a newer version, plus the changed installed modules that are safe to
-// re-apply.
 type UpdateRec struct {
 	RepoUpdate  bool      `json:"repo_update"`
 	RepoVersion string    `json:"repo_version"`
 	Modules     []ItemRec `json:"modules"`
 }
 
-// FolderRec is one Setup folder (a setup category).
 type FolderRec struct {
 	Folder string `json:"folder"`
 	Label  string `json:"label"`
@@ -331,37 +284,22 @@ type FolderRec struct {
 	Bundle bool   `json:"bundle"`
 }
 
-// SetupItemRec is one selectable Setup item inside a folder. Info is the long
-// description the TUI keeps out of the row and shows behind the "i" key.
-// Checked is only used by the backup-options tree (its default selection).
 type SetupItemRec struct {
-	Folder  string `json:"folder"`
-	Key     string `json:"key"`
-	Label   string `json:"label"`
-	Info    string `json:"info"`
-	Group   string `json:"group"`
-	Checked bool   `json:"checked"`
-	// Disabled greys the row and refuses Enter. The backend uses it to keep an
-	// option visible in its "nothing left to do" state instead of dropping it.
-	Disabled bool `json:"disabled"`
-	// Present marks a row that exists on this machine. The backup tree defaults
-	// its ticks to these rows and R resets the ticks to them.
-	Present bool `json:"present"`
-	// Patch marks an app that ships a patch script: only those rows advertise
-	// the hidden "p" key.
-	Patch bool `json:"patch"`
-	// MovePatch marks Ableton's separate Move wine step, bound to P.
-	MovePatch bool `json:"move_patch"`
-	// Needs is the module key whose archive is missing; Enter explains it.
-	Needs string `json:"needs"`
-	// NeedsFiles are the absolute globs that would satisfy Needs, and
-	// NeedsNote is the sentence shown for the greyed row. Both let the TUI
-	// watch for the archive appearing/disappearing without asking the backend.
+	Folder     string   `json:"folder"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label"`
+	Info       string   `json:"info"`
+	Group      string   `json:"group"`
+	Checked    bool     `json:"checked"`
+	Disabled   bool     `json:"disabled"`
+	Present    bool     `json:"present"`
+	Patch      bool     `json:"patch"`
+	MovePatch  bool     `json:"move_patch"`
+	Needs      string   `json:"needs"`
 	NeedsFiles []string `json:"needs_files"`
 	NeedsNote  string   `json:"needs_note"`
 }
 
-// backupOptionsMsg carries the backup content tree + environment facts.
 type backupOptionsMsg struct {
 	folders []FolderRec
 	items   []SetupItemRec
@@ -371,7 +309,6 @@ type backupOptionsMsg struct {
 	err     error
 }
 
-// backupManifestMsg carries what a chosen archive actually contains.
 type backupManifestMsg struct {
 	manifest BackupManifest
 	err      error
@@ -391,7 +328,6 @@ func fetchBackupManifestCmd(file string) tea.Cmd {
 	}
 }
 
-// restoreUpdateCheckMsg answers "is it worth updating before restoring?".
 type restoreUpdateCheckMsg struct {
 	Repo    bool `json:"repo_update"`
 	Omarchy bool `json:"omarchy_update"`
@@ -415,9 +351,6 @@ func fetchRestoreUpdateCheckCmd() tea.Cmd {
 	}
 }
 
-// fetchBackupOptionsCmd loads the installed TUIs (as a tree,
-// pre-checked from the previous backup) and whether KeePassXC is present, so
-// the Backup screen can ask the same content questions the old flow did.
 func fetchBackupOptionsCmd() tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick("backup-options")
@@ -473,10 +406,6 @@ func fetchBackupOptionsCmd() tea.Cmd {
 	}
 }
 
-// warmCacheCmd fills the backend's disk caches for the two screens that are
-// expensive on their first visit (Uninstall detection and the Backup packages
-// tree). It runs after the startup checks, in the background, so opening them
-// later is instant without slowing the first frame.
 func warmCacheCmd() tea.Cmd {
 	return func() tea.Msg {
 		time.Sleep(1500 * time.Millisecond)
@@ -486,9 +415,6 @@ func warmCacheCmd() tea.Cmd {
 	}
 }
 
-// ── Cleanup preview ─────────────────────────────────────────────────────────
-// cleanup-preview returns one JSON object: how many bytes the selected cleans
-// would free, how much space is available now, and the per-option breakdown.
 type cleanupPreviewItem struct {
 	ID    string `json:"id"`
 	Bytes int64  `json:"bytes"`
@@ -520,23 +446,17 @@ func fetchCleanupPreviewCmd(ids []string) tea.Cmd {
 	}
 }
 
-// setupMsg carries the decoded Setup tree.
 type setupMsg struct {
 	folders []FolderRec
 	items   []SetupItemRec
 	err     error
 }
 
-// aiRemovedMsg carries the backend's answer about the agentic stuff, fetched
-// off the render path.
 type aiRemovedMsg struct {
 	removed bool
 	err     error
 }
 
-// fetchAIRemovedCmd asks the backend whether omarchy's agentic stuff is still
-// there. It runs as a tea.Cmd, never inline: the answer costs ~900ms and the
-// Setup rows need it to decide whether one row is greyed out.
 func fetchAIRemovedCmd() tea.Cmd {
 	return func() tea.Msg {
 		removed, err := aiRemovedQuery()
@@ -544,9 +464,6 @@ func fetchAIRemovedCmd() tea.Cmd {
 	}
 }
 
-// fetchTreeCmd loads a Setup-style tree (folders + items) in one backend call.
-// `sub` is "setup" (installable tree) or "uninstall-tree" (installed only); the
-// two share the exact same format, so the same screens render both.
 func fetchTreeCmd(sub string) tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick(sub)
@@ -589,10 +506,6 @@ func fetchTreeCmd(sub string) tea.Cmd {
 	}
 }
 
-// DiskRec is the backend's best-effort disk-space answer for one confirm.
-// Free is exact; Need/Freed only cover what pacman could prove (stock
-// preinstalls and module ids that happen to be package names), so the
-// *_unknown flags are part of the answer, not an error.
 type DiskRec struct {
 	FreeKB       int64 `json:"free_kb"`
 	NeedKB       int64 `json:"need_kb"`
@@ -603,17 +516,12 @@ type DiskRec struct {
 	TempShort    bool  `json:"temp_short"`
 }
 
-// spaceMsg carries the answer back to the confirm that asked for it. seq makes
-// a late answer for a confirm the user already answered a no-op.
 type spaceMsg struct {
 	seq int
 	rec DiskRec
 	err error
 }
 
-// fetchSpaceCmd asks the backend for one confirm's disk line. It is a tea.Cmd
-// (not a direct call) so a slow df/pacman never freezes the UI, and the confirm
-// is usable before the answer lands.
 func fetchSpaceCmd(op string, keys []string, seq int) tea.Cmd {
 	args := append([]string{"space", op}, keys...)
 	return func() tea.Msg {
@@ -629,7 +537,6 @@ func fetchSpaceCmd(op string, keys []string, seq int) tea.Cmd {
 	}
 }
 
-// queryMsg reports the outcome of one actions-backend query.
 type queryMsg struct {
 	kind    string // "status" | "categories" | "candidates" | "fixes" | "tweaks" | "backups" | "update"
 	status  []StatusRec
@@ -642,7 +549,6 @@ type queryMsg struct {
 	err     error
 }
 
-// fetch executes an actions-backend query and delivers a queryMsg.
 func fetch(kind string, args ...string) tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick(args...)
@@ -676,8 +582,6 @@ func fetch(kind string, args ...string) tea.Cmd {
 	}
 }
 
-// updateCheckJSON decodes the update-check object, which is a single JSON
-// object rather than JSON-lines.
 func updateCheckJSON(out []byte) (UpdateRec, error) {
 	var u UpdateRec
 	if err := json.Unmarshal(out, &u); err != nil {
@@ -693,8 +597,6 @@ func fetchFixesCmd() tea.Cmd              { return fetch("fixes", "fixes") }
 func fetchTweaksCmd() tea.Cmd             { return fetch("tweaks", "tweaks") }
 func fetchBackupsCmd() tea.Cmd            { return fetch("backups", "backups") }
 
-// MissingAssetRec is one selected app whose manually-downloaded installer is
-// absent (the backend's `missing-assets` query).
 type MissingAssetRec struct {
 	Folder string `json:"folder"`
 	Key    string `json:"key"`
@@ -704,16 +606,12 @@ type MissingAssetRec struct {
 	Note   string `json:"note"`
 }
 
-// missingAssetsMsg carries the pre-install check result for a plan.
 type missingAssetsMsg struct {
 	items []MissingAssetRec
 	plan  []string
 	err   error
 }
 
-// fetchMissingAssetsCmd checks, BEFORE running a selection, whether any selected
-// app needs a manually-downloaded installer that is not there yet. An empty
-// result means "go ahead"; otherwise the TUI names the missing file(s).
 func fetchMissingAssetsCmd(plan []string) tea.Cmd {
 	return func() tea.Msg {
 		var items []MissingAssetRec
@@ -736,9 +634,6 @@ func fetchMissingAssetsCmd(plan []string) tea.Cmd {
 	}
 }
 
-// reaperAddonsStatusMsg answers the pre-prompt check for ReaPack/SWS. When
-// they are missing, the config prompt leads with a short red warning; when
-// both are obtainable the prompt does not mention them at all.
 type reaperAddonsStatusMsg struct {
 	missing bool
 	err     error
@@ -754,9 +649,6 @@ func fetchReaperAddonsStatusCmd() tea.Cmd {
 	}
 }
 
-// reaperRunningMsg answers the pre-prompt check for an open REAPER process.
-// Writing the config while REAPER has it open crashes the app, so the prompt
-// asks the user to close it instead of starting the action.
 type reaperRunningMsg struct {
 	running bool
 	err     error
@@ -772,20 +664,14 @@ func fetchReaperRunningCmd() tea.Cmd {
 	}
 }
 
-// HealthRec is one drifted piece the `health` query reports: a partially
-// installed module, a mosquitOmarchy artifact that went missing, or an owned
-// Omarchy plugin clone whose source changed / whose files were edited.
 type HealthRec struct {
 	Kind   string `json:"kind"`
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Detail string `json:"detail"`
-	// Manual marks a finding with no automatic fix (a Hyprland config-error
-	// banner): it is shown, but heal cannot re-apply it.
-	Manual bool `json:"manual"`
+	Manual bool   `json:"manual"`
 }
 
-// healthMsg carries the health-check result.
 type healthMsg struct {
 	items []HealthRec
 	err   error
@@ -802,8 +688,6 @@ func fetchHealthCmd() tea.Cmd {
 	}
 }
 
-// PatchRec is one selected app whose PATCH script is present (the backend's
-// `patches` query) — the TUI proposes it after a successful install.
 type PatchRec struct {
 	Folder  string `json:"folder"`
 	Key     string `json:"key"`
@@ -812,14 +696,11 @@ type PatchRec struct {
 	Applied bool   `json:"applied"`
 }
 
-// patchSecretMsg carries the secret "p" check for a set of apps: install mode
-// offers to patch, uninstall mode offers to remove the applied patches.
 type patchSecretMsg struct {
 	items  []PatchRec
 	remove bool
 }
 
-// fetchPatchSecretCmd runs `patches apps <keys…>` for the secret "p" key.
 func fetchPatchSecretCmd(remove bool, keys []string) tea.Cmd {
 	return func() tea.Msg {
 		out, err := runQuick(append([]string{"patches", "apps"}, keys...)...)
@@ -842,21 +723,16 @@ func fetchUpdateCheckCmd() tea.Cmd {
 	}
 }
 
-// repoRoot resolves the mosquitOmarchy checkout: the dispatcher exports
-// MOSQUITOMARCHY_REPO, and during development the actions backend is a symlink
-// into <repo>/code/main tui/.
 func repoRoot() string {
 	if r := os.Getenv("MOSQUITOMARCHY_REPO"); r != "" {
 		return r
 	}
 	if p, err := filepath.EvalSymlinks(actionsBin()); err == nil {
-		// <repo>/code/main tui/mosquitomarchy-actions
 		return filepath.Clean(filepath.Join(filepath.Dir(p), "..", ".."))
 	}
 	return ""
 }
 
-// crashLogDir is the repo-local, never-committed folder crash logs go to.
 func crashLogDir() string {
 	if d := os.Getenv("MOSQUITOMARCHY_LOG_DIR"); d != "" {
 		return d
@@ -868,10 +744,6 @@ func crashLogDir() string {
 	return filepath.Join(r, ".local", "crash-logs")
 }
 
-// writeRunLog stores ONE dated log for a run and returns its path. Used for
-// BOTH outcomes: a successful run still offers "See log", so that log has to be
-// on disk. Raising the notification is the failure path's job alone — see
-// reportCrash.
 func writeRunLog(tool, output string) string {
 	if strings.TrimSpace(output) == "" {
 		return ""
@@ -897,17 +769,6 @@ func writeRunLog(tool, output string) string {
 	return path
 }
 
-// reportCrash logs a FAILED run and raises the clickable Omarchy notification
-// that opens the default AI on the mosquitomarchy-crash skill. Best-effort:
-// reporting must never break the TUI.
-//
-// It must only ever be called on the failure path. It used to be called on
-// success too, to persist the "See log" transcript — which meant every
-// successful action raised a critical "<tool> failed" notification, a crash log
-// full of green ticks, and an AI diagnosis offer for a run that worked. The
-// success path now calls writeRunLog directly.
-// crashToastOff reports whether crash toasts are disabled. Missing state means
-// off, matching the Settings toggle and lib/crash.bash on a clean install.
 func crashToastOff() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -941,7 +802,6 @@ func reportCrash(tool, output string) {
 	).Run()
 }
 
-// AssetDownloadRec is one background archive download reported by the backend.
 type AssetDownloadRec struct {
 	Key    string `json:"key"`
 	Name   string `json:"name"`
@@ -974,13 +834,9 @@ type AssetMissing struct {
 	Path string `json:"path"`
 	URL  string `json:"url"`
 	Page string `json:"page"`
-	// Hint is the version requirement (or "any version") for this archive.
 	Hint string `json:"hint"`
 }
 
-// assetPromptMessage renders the short confirm body from the backend's current
-// missing list. It is rebuilt on every Enter, so an archive that has since
-// landed disappears from the text without any watcher in the prompt.
 func assetPromptMessage(key string, items []AssetMissing) (string, bool, string) {
 	title := "Missing archive"
 	if len(items) > 1 {
@@ -1040,8 +896,6 @@ func fetchAssetMissingCmd(key string) tea.Cmd {
 	}
 }
 
-// openDownloadPageCmd hands the URL to the detached browser and returns at
-// once: the page opening is not a run worth a log or a confirmation.
 func openDownloadPageCmd(key string) tea.Cmd {
 	return func() tea.Msg {
 		_, _ = runQuick("open-download-page", key)
@@ -1049,8 +903,6 @@ func openDownloadPageCmd(key string) tea.Cmd {
 	}
 }
 
-// assetReadyMsg lists the gated module keys whose archives are now present
-// and complete (the backend adopts a finished download from ~/Downloads).
 type assetReadyMsg struct {
 	keys []string
 	err  error
@@ -1072,10 +924,6 @@ func fetchAssetReadyCmd(keys []string) tea.Cmd {
 	}
 }
 
-// assetWatchState is the TUI-side archive watcher. Presence is decided in Go
-// (a glob + stat per key, once a second); the backend is only asked to verify
-// a candidate once its size+mtime have stopped moving, so a 4 GB download is
-// never hashed or re-checked per tick.
 type assetWatchState struct {
 	globs   map[string][]string
 	notes   map[string]string
@@ -1102,8 +950,6 @@ func assetWatchTickCmd() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return assetWatchMsg{} })
 }
 
-// assetScanMsg carries what one glob pass saw: which stable candidates to
-// verify, which keys lost their archive, and the updated watcher state.
 type assetScanMsg struct {
 	verify  []string
 	gone    []string
@@ -1160,8 +1006,6 @@ func scanAssetsCmd(globs map[string][]string, sig map[string]string, stable map[
 				out.stable[key] = 0
 			}
 			out.sig[key] = csig
-			// Two quiet ticks (2 s) mean nothing is still writing; verify once
-			// per size+mtime, never again while the file is unchanged.
 			if out.stable[key] >= 2 && out.checked[key] != csig {
 				out.verify = append(out.verify, key)
 				out.checked[key] = csig

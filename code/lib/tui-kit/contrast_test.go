@@ -7,9 +7,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The point of computing this: the accent is the ACTIVE THEME's accent, so no
-// fixed answer is right for every user. Each pair below is (fill, better text)
-// taken from real Omarchy themes.
 func TestBestContrastOn(t *testing.T) {
 	cases := []struct {
 		bg   lipgloss.Color
@@ -32,8 +29,6 @@ func TestBestContrastOn(t *testing.T) {
 	}
 }
 
-// Whatever the theme, the chosen text must actually beat the other option —
-// otherwise "best contrast" is a claim the code does not back up.
 func TestBestContrastOnBeatsTheAlternative(t *testing.T) {
 	for _, bg := range []lipgloss.Color{
 		"#ffb454", "#f9fafb", "#89b4fa", "#458588", "#1e1e2e", "#ed1c24",

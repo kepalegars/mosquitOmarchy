@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# install-tui.sh — Install the mosquitOmarchy Go/Bubble Tea TUI (and ONLY it)
-# =============================================================================
-# Small standalone installer for the new mosquito manager TUI (Bubble Tea).
-# Does the work that used to be bundled inside `mosquitomarchy-setup.sh`, but
-# without any of the other modules (apps, fixes, themes, …). Use it when you
-# only want the TUI + its menu entry + float rule + post-boot watchdog hook,
-# or to reinstall a stale build.
-#
-# The TUI source ships with the repo (code/main tui/go/).
-# Building needs Go (mise/pacman). The dispatcher bash lives at
-# code/main tui/mosquitomarchy.
-#
-# Usage:
-#   ./install-tui.sh                # build + install + enable (idempotent)
-#   ./install-tui.sh --status      # what's deployed and where
-#   ./install-tui.sh --remove      # uninstall (the dispatcher, menu entry,
-#                                  #   float rule, post-boot hook, binaries)
-#   ./install-tui.sh --rebuild-only  # just rebuild the Go binary in place
-#   ./install-tui.sh -y            # non-interactive
-# Sourcing this file only DEFINES the functions — the installer runs via
-# main_tui() at the bottom, guarded on direct execution, so
-# mosquitomarchy-setup.sh can reuse install_tui / remove_tui safely.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/code/lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/code/lib/elevate.bash"   # mq_sudo: native pkexec prompt when not root
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/code/lib/hypr-tui.sh"    # one float rule for every mosquito TUI
@@ -67,8 +43,6 @@ for a in "$@"; do case $a in
   *) usage 1 ;;
 esac; done
 
-# Resolve mise's real executable from a neutral directory: invoking its shim in
-# this repo makes mise parse the repo's .mise.toml and can fail before Go runs.
 resolve_go() {
   local go_cmd
   go_cmd="$(command -v go 2>/dev/null || true)"
@@ -85,11 +59,6 @@ resolve_go() {
   [[ -x $GO_BIN ]] && "$GO_BIN" version >/dev/null 2>&1
 }
 
-# Go is a BUILD dependency, and a machine without it cannot even reach the point
-# where the user is told which modules are missing. So it gets installed rather
-# than reported: mise first (no sudo, and it is how this workstation already has
-# it), then pacman. Both keep their own password prompts — the bootstrap's rule
-# is "no SILENT sudo", not "no sudo".
 ensure_go() {
   if resolve_go; then ok "go present ($("$GO_BIN" version | awk '{print $3}'))"; return 0; fi
 
@@ -102,14 +71,7 @@ ensure_go() {
 
   if command -v mise >/dev/null 2>&1; then
     info "Trying mise…"
-    # Keep mise's own output: it is the only clue to WHY it failed, and discarding
-    # it used to leave "did not produce a usable go" with nothing to act on.
     local mise_log; mise_log="$(mktemp)"
-    # Run from a neutral directory. `mise use -g` is a GLOBAL install and the
-    # working directory is irrelevant to it, but mise refuses to run AT ALL when
-    # the cwd holds a config it has not been told to trust — and this repo ships a
-    # .mise.toml. That turned every fresh machine into "mise failed: Config files
-    # are not trusted", straight past a perfectly good installation path.
     if (cd "${HOME:-/tmp}" && mise use -g go@latest) >"$mise_log" 2>&1; then
       if resolve_go; then
         ok "go installed via mise ($("$GO_BIN" version | awk '{print $3}'))"
@@ -128,15 +90,6 @@ ensure_go() {
 
   if command -v pacman >/dev/null 2>&1; then
     info "Trying pacman — this asks for your password."
-    # Plain -S FIRST, so a healthy machine is never made to re-download every
-    # package index just to install a build dependency.
-    #
-    # It then retries with -Sy. On a machine whose package databases have never
-    # been populated — a freshly imaged box, which is exactly where the TUI build
-    # is most likely to be the first thing that needs Go — pacman answers
-    #   warning: database file for 'core' does not exist
-    #   error: target not found: go
-    # and the install fails for a reason that has nothing to do with Go.
     local pac; for pac in "-S" "-Sy"; do
       command -v sudo >/dev/null 2>&1 || break
       if [[ $pac == "-Sy" ]]; then
@@ -147,8 +100,6 @@ ensure_go() {
       if sudo pacman "$pac" --needed go; then
         if resolve_go; then ok "go installed via pacman ($("$GO_BIN" version | awk '{print $3}'))"; return 0; fi
       fi
-      # Only a "no such target" style failure is worth a resync; anything else
-      # (a declined password, a full disk) would just be retried for nothing.
       [[ $pac == "-S" ]] || break
     done
   fi
@@ -161,8 +112,6 @@ ensure_go() {
   return 1
 }
 
-# Zenity is the GTK askpass used by mosquitOmarchy's one-sudo helper. Install it
-# before building/installing anything that may need a GUI password prompt.
 ensure_zenity() {
   command -v zenity >/dev/null 2>&1 && { ok "zenity present (GTK sudo prompt)"; return 0; }
   if [[ -n ${MQ_TUI_NO_ELEVATE:-} ]]; then
@@ -217,17 +166,10 @@ build_tui() {
 }
 
 install_backend_links() {
-  # The Go TUI resolves mosquitomarchy-actions from ITS OWN directory (see
-  # go/actions.go). The backend must be a SYMLINK (never a copy): it
-  # computes the path to mosquitomarchy-setup.sh relative to itself. Same for
-  # the crash-diagnosis tool + the AI skill any harness scans.
   mkdir -p "$BIN_DIR" "$HOME/.agents/skills" 2>/dev/null || true
   if [[ -f $ACTIONS_SRC ]]; then
     chmod +x "$ACTIONS_SRC"
     ln -sf "$ACTIONS_SRC" "$BIN_DIR/mosquitomarchy-actions"
-    # A similarly-named backend (mosquitomathy-actions, with a y) briefly
-    # existed and was linked on some machines; it is gone from the repo and
-    # nothing ever called it — drop the dangling link if present.
     rm -f "$BIN_DIR/mosquitomathy-actions"
     ok "Backend linked: $BIN_DIR/mosquitomarchy-actions"
   else
@@ -247,10 +189,6 @@ install_backend_links() {
 install_float_rule() {
   mkdir -p "$HYPR_DIR"
   touch "$HYPRLAND"
-  # Rewrite the marked block (not "already present, return"): an updated rule
-  # must reach machines that already installed an older one. The width comes
-  # from the shared column-grid helper (code/lib/hypr-tui.sh), so every
-  # mosquito TUI gets the same size on the same screen.
   HYPRLAND_CONFIG="$HYPRLAND" mq_tui_install "org.omarchy.mosquitomarchy-tui" \
     "mosquitomarchy-tui-floating" \
     || { warn "Hyprland float rule could not be installed."; return 0; }
@@ -258,9 +196,6 @@ install_float_rule() {
 }
 
 install_post_boot_hook() {
-  # The mosquitomarchy-update module owns the post-boot hook: delegate so the
-  # deployer installs the full watchdog (repo check + Omarchy updates +
-  # clickable notification), not a second inline copy that would fight it.
   local mod="$REPO/code/main tui/update/setup-mosquitomarchy-update.sh"
   if [[ -f $mod ]] && GUI_RUN_EXEC=1 bash "$mod" -y >/dev/null 2>&1; then
     ok "Post-boot update-check hook installed (mosquitomarchy-update module)."
@@ -288,19 +223,9 @@ install_shell_state() {
 }
 
 install_menu_entry() {
-  # No more ~/.local/share/applications .desktop: a .desktop is an APP in the
-  # Omarchy menu "Apps" provider — the user wants the manager ONLY in the
-  # Setup ▸ mosquito category (the marked menu block in omarchy-menu.jsonc).
-  # Old copies (from earlier versions) are removed to avoid duplicate entries.
   rm -f "$APPS_DIR/install.mosquitomarchy.desktop"
   update-desktop-database "$APPS_DIR" 2>/dev/null || true
 
-  # And the shell.json reference to it goes too, because it dangles. The bar
-  # layout used to list "install.mosquitomarchy" in entries.right, which only
-  # ever resolved to that .desktop; with the .desktop gone the bar asks for an
-  # entry NOTHING provides, so it renders a permanent empty slot. The launcher
-  # belongs in the Omarchy menu (setup.mosquito, written by
-  # mosquitomarchy-setup.sh's restore_flow), not in the bar.
   strip_shell_entry
 
   if menu_entry_present; then
@@ -310,9 +235,6 @@ install_menu_entry() {
   fi
 }
 
-# Removes the dead "install.mosquitomarchy" bar entry from shell.json, leaving
-# the rest of the layout untouched. Best-effort: a shell.json we cannot parse
-# is reported, never rewritten blind.
 strip_shell_entry() {
   [[ -f $SHELL_JSON ]] || return 0
   grep -qF 'install.mosquitomarchy' "$SHELL_JSON" || return 0
@@ -344,8 +266,6 @@ PY
   fi
 }
 
-# Is the launcher actually in the Omarchy menu? That is the marked
-# "setup.mosquito" key inside mosquitomarchy-setup.sh's own menu block.
 menu_entry_present() {
   local menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   [[ -f $menu ]] || return 1
@@ -354,12 +274,7 @@ menu_entry_present() {
 
 install_shell_plugin() {
   mkdir -p "$(dirname "$SHELL_JSON")"
-  # The bar gets NO entry for the manager: it would point at an .desktop that
-  # deliberately does not exist. strip_shell_entry() removes a leftover one;
-  # nothing adds it back.
   strip_shell_entry
-  # No plugin belongs to this module: confirm overlays are installed by the
-  # module that uses them, and the coffee indicator by mega-caffeine.
   ok "shell.json checked (no shell plugin is owned by the TUI module)."
 }
 
@@ -368,13 +283,7 @@ do_status() {
   echo "dispatcher      : $([[ -x $DISPATCHER_DST ]] && echo "present" || echo absent)"
   echo "hyprland float   : $(grep -qF -e "$FLOAT_BEGIN" "$HYPRLAND" 2>/dev/null && echo installed || echo absent)"
   echo "post-boot hook   : $([[ -x $HOOK_FILE ]] && echo installed || echo absent)"
-  # "menu entry" used to be grepped out of shell.json, which reported the
-  # DEAD bar entry as a success: the .desktop it named was removed on purpose,
-  # so the check passed on a thing that could not launch anything. The real
-  # launcher is the "setup.mosquito" key in omarchy-menu.jsonc.
   echo "menu entry       : $(menu_entry_present && echo "registered (Setup ▸ mosquito)" || echo "ABSENT — run the 'mosquitomarchy' module")"
-  # A leftover of the same dangling reference, called out separately so it is
-  # not mistaken for a working bar button.
   if [[ -f $SHELL_JSON ]] && grep -qF 'install.mosquitomarchy' "$SHELL_JSON"; then
     echo "stale bar entry  : YES — shell.json still asks for install.mosquitomarchy (no such .desktop)"
   else
@@ -393,9 +302,6 @@ do_remove() {
     "$HOME/.agents/skills/mosquitomarchy-crash" && ok "Backend/crash links removed."
   rm -f "$APPS_DIR/install.mosquitomarchy.desktop" && update-desktop-database "$APPS_DIR" 2>/dev/null || true
   ok "Desktop entry removed."
-  # The Omarchy menu block (Setup > mosquito > mosquitOmarchy, markers below):
-  # without this the menu row survives the uninstall pointing at a deleted
-  # dispatcher, so the manager looks "still there" after being removed.
   local menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
   local ms="// >>> mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
   local me="// <<< mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
@@ -405,10 +311,6 @@ do_remove() {
     omarchy menu refresh >/dev/null 2>&1 || true
     ok "Omarchy menu entry removed."
   fi
-  # The same helper the install path uses, so both clean every bar side and a
-  # malformed shell.json is reported instead of swallowed (this inline python
-  # had a bare "except: pass", so a parse failure left the entry behind and
-  # printed "Shell entry removed" anyway).
   strip_shell_entry
   ok "Shell entry removed."
   rm -f "$HOOK_FILE" && ok "Post-boot hook removed."
@@ -441,16 +343,9 @@ install_post_boot_hook
 install_shell_state
 install_menu_entry
 install_shell_plugin
-# NOT omarchy-launch-tui. That wrapper execs the word it is given, so
-# "omarchy-launch-tui mosquito" ran a command called `mosquito` — which does not
-# exist — and it died with "failed to execute: No such file or directory" on the
-# very line telling the user to run it. It would also have used the app-id
-# org.omarchy.mosquito, not the org.omarchy.mosquitomarchy-tui the float rule
-# matches on. The dispatcher already picks its own terminal and that app-id.
 ok "mosquitOmarchy TUI installed. Launch with: mosquitomarchy"
 }
 
-# Run only when EXECUTED directly (not sourced by tests or callers).
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   main_tui
 fi

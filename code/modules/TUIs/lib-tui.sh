@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# lib-tui.sh — shared install/remove for the per-TUI entry scripts of code/modules/TUIs.
-#
-# Each setup-<name>.sh declares its package and optional setup-<stem>-menu.sh
-# companion, then calls tui_main. No catalog: the folder is the list.
 for __a in "$@"; do
   case $__a in -y|--yes|--status|--uninstall|--remove|-h|--help) export GUI_RUN_EXEC=1 ;; esac
 done
@@ -11,10 +7,6 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/elevate.bash"
 
 pkg_has(){ pacman -Q "$1" &>/dev/null; }
 
-# AUR Python packages are built with the system Python, and some of them
-# (python-plotext, pulled in by bagels) forget to declare setuptools, which
-# Python no longer bundles. Without it the yay build dies with
-# "ModuleNotFoundError: No module named 'setuptools'".
 aur_build_deps(){
   command -v python >/dev/null 2>&1 || return 0
   python -c 'import setuptools' >/dev/null 2>&1 && return 0
@@ -57,7 +49,6 @@ tui_main(){
     aur_build_deps || return 1
     yay -S --needed --noconfirm "$pkg" || { echo "$pkg: install failed" >&2; return 1; }
   fi
-  # The companion owns the launcher/icon/menu finery; re-running it is idempotent.
   [[ -x $menu ]] && "$menu" || true
   echo "$pkg: installed"
 }

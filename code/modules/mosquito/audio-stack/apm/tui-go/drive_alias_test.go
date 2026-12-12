@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// The VST menu advertises the cleanup only when there is something to clean,
-// so a tidy machine never opens a confirmation that would remove nothing.
 func TestDriveAliasRow(t *testing.T) {
 	clean := vstMenuItems(Status{})
 	for _, it := range clean {

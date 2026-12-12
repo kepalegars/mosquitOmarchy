@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for the Levels Guard QML patch: it must apply cleanly to the
-# installed Omarchy audio panel (the panel it clones), keep the guard markers,
-# and leave the Mixbay split sinks as their own volume sink.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,6 +20,8 @@ grep -qF 'name.indexOf("bluez_output.") === 0' "$tmp/Panel.qml" \
   || { echo "Bluetooth hardware fast path lost"; exit 1; }
 grep -qF '/^evo[0-9]_/.test(name)' "$tmp/Panel.qml" \
   || { echo "Mixbay split sink is not kept as its own volume sink"; exit 1; }
+[[ $(grep -cF 'levelsGuardLiveActive && root.levelsGuardLiveLock) return' "$tmp/Panel.qml") -ge 3 ]] \
+  || { echo "live lock no longer blocks the mute/scroll paths"; exit 1; }
 python3 "$patch" "$tmp/Panel.qml" 2>/dev/null && { echo "second patch did not refuse"; exit 1; }
 
 echo ok

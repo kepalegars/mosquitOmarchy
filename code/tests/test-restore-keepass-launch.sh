@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# A selected, restored KeePassXC database is launched even when the TUI runner
-# has no DISPLAY/WAYLAND_DISPLAY variables; unselected databases are not.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,8 +43,6 @@ YES=1 RESTORE_DEPLOY_HYPRLAND=no RESTORE_DEPLOY_VST=no RESTORE_DEPLOY_REAPER=no 
 for _ in {1..50}; do [[ -f $TMP/launched ]] && break; sleep 0.01; done
 grep -qF -- "app -- keepassxc $HOME/Documents/Passwords.kdbx" "$TMP/launched"
 
-# Selecting no for the password database must not launch KeePassXC, even when
-# a copy of the file happens to remain on disk.
 rm -f "$TMP/launched"
 YES=1 RESTORE_DEPLOY_HYPRLAND=no RESTORE_DEPLOY_VST=no RESTORE_DEPLOY_REAPER=no \
   RESTORE_DEPLOY_ZEN=no RESTORE_DEPLOY_KEEPASS=no RESTORE_DEPLOY_KEEPASS_SETTINGS=no \

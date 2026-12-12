@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Float the foot window used when SuperFile launches the tdf PDF viewer.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"
 set -euo pipefail
 

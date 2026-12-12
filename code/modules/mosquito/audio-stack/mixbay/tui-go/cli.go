@@ -1,19 +1,3 @@
-// CLI actions — the non-interactive backend of mosquitomixbay.
-//
-// The TUI calls the drivers in-process; this file exposes the same drivers
-// to scripts, live-mode and the dispatcher (`mosquito-mixbay-actions`):
-//
-//	mosquito-mixbay-actions devices-json
-//	mosquito-mixbay-actions status-json [--device evo8]
-//	mosquito-mixbay-actions set volume -20 [--device evo8] [--pair 0]
-//	mosquito-mixbay-actions set gain 25 -t input1
-//	mosquito-mixbay-actions set mute 1 -t output / set phantom 1 -t input1
-//	mosquito-mixbay-actions set monitor 50
-//	mosquito-mixbay-actions mixer input1 --volume -6 --pan 0 [--bus 0]
-//	mosquito-mixbay-actions mixer output1_2 --volume 0 [--bus 0]
-//	mosquito-mixbay-actions save | load [--device evo8]
-//
-// Flag vocabulary mirrors evoctl (vanZaho) so muscle memory transfers.
 package main
 
 import (
@@ -33,7 +17,6 @@ func defaultDevice() string {
 	if v := os.Getenv("mosquitomixbay_device"); v != "" {
 		return v
 	}
-	// Prefer real hardware: EVO 8, then EVO 4, then anything probed.
 	for _, id := range []string{drivers.DevEVO8, drivers.DevEVO4} {
 		if d, err := drivers.Open(id); err == nil && d.Probe() {
 			return id
@@ -44,9 +27,6 @@ func defaultDevice() string {
 			return spec.ID
 		}
 	}
-	// Nothing is connected: keep the first installed card as the remembered
-	// selection. No profile installed at all (everything uninstalled) leaves
-	// the id empty rather than pointing at a card Mixbay cannot open.
 	if specs := drivers.Registry(); len(specs) > 0 {
 		return specs[0].ID
 	}
@@ -55,7 +35,7 @@ func defaultDevice() string {
 
 func runCLI(args []string) int {
 	if len(args) == 0 {
-		return -1 // no args → interactive TUI (handled by main.go)
+		return -1
 	}
 	switch args[0] {
 	case "devices-json":
@@ -90,6 +70,8 @@ func runCLI(args []string) int {
 		return cliProfilesIntegration(args[1:])
 	case "profiles-set-url":
 		return cliProfilesSetURL(args[1:])
+	case "profiles-trust":
+		return cliProfilesTrust()
 	case "profiles-offer-json":
 		return cliProfilesOffer(nil)
 	case "cards-connected-json":
@@ -217,6 +199,7 @@ func cliHelp() string {
   profiles-remove ID...               uninstall card(s) from the store
   profiles-integration NAME           fetch/verify a profile integration and print its dir
   profiles-set-url URL                point Mixbay at a repo mirror
+  profiles-trust                       signing keys baked into this build
   set gain DB -t inputN               input gain in dB
   set mute 0|1 -t TARGET              mute (inputN / output[N])
   set phantom 0|1 -t inputN           48V phantom power (EVO)
@@ -277,8 +260,6 @@ func printJSON(v any) int {
 	return 0
 }
 
-// shared flags: --device + -t target. A flag left without its value is an
-// error, never a silent empty string.
 func deviceAndTarget(args []string) (string, string, []string, error) {
 	dev := defaultDevice()
 	target := ""
@@ -304,8 +285,6 @@ func deviceAndTarget(args []string) (string, string, []string, error) {
 	return dev, target, rest, nil
 }
 
-// openWrite uses the strict driver unless --demo explicitly asks for the
-// persistent simulation. A write must never reach DEMO by accident.
 func openWrite(dev string, demo bool) (drivers.Driver, error) {
 	if demo {
 		return drivers.Open(dev)
@@ -492,7 +471,6 @@ func cliMixer(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	// Without an explicit --pan, keep the stored pan (volume-only change).
 	if !hasPan {
 		if st, err := d.Status(); err == nil {
 			if c, ok := st.Mixer[drivers.MixerKey(src, bus)]; ok {
@@ -589,8 +567,6 @@ func cliPatchbayApply(name string, replace bool) int {
 	return 0
 }
 
-// stringList lets a CLI caller repeat --node and --input-node instead of
-// encoding a comma-separated list that node names may legitimately contain.
 type stringList []string
 
 func (s *stringList) String() string { return strings.Join(*s, ",") }

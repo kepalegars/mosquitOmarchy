@@ -8,10 +8,6 @@ import (
 
 var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-// TestFixAppliedBadgeIsTrailing pins the "put the applied-fix square at the
-// END of the plugin row" requirement: the chooser must render "Vital  ■",
-// with the ■ after the label, and must NOT use the picker's leading badge
-// slot (which would render it before the label).
 func TestFixAppliedBadgeIsTrailing(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

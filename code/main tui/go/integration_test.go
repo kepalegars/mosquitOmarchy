@@ -14,10 +14,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// setUpBackend exposes the real mosquitomarchy-actions backend on PATH and
-// points HOME (and the LIB_ONLY/GUI_RUN_EXEC env the backend needs) at an
-// isolated temp dir, so the live system is never mutated: status only reads
-// state and inspects installed binaries.
 func setUpBackend(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -34,17 +30,6 @@ func setUpBackend(t *testing.T) {
 	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
 }
 
-// feedStreamedRun feeds a model the complete message sequence of a streamed
-// action: one RunnerLineMsg per captured output line, then a terminal
-// RunnerDoneMsg.
-//
-// After the done message the runner screen must have popped, and the run must
-// have landed on a prompt offering the log — for a SUCCESS as well as a
-// failure. It used to assert the main menu, which only held because success had
-// no prompt at all and dropped straight back; the success path now asks
-// "View the full log, or go back?" like the failure path always did, so a
-// successful install can finally be read. Retains the model for further
-// assertions.
 func feedStreamedRun(t *testing.T, m model, out []byte, runErr error) model {
 	t.Helper()
 	for _, ln := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
@@ -64,9 +49,6 @@ func feedStreamedRun(t *testing.T, m model, out []byte, runErr error) model {
 	return m
 }
 
-// TestBackendStatus runs the real backend's read-only `status` query and
-// feeds the captured output through the model's Runner messaging. It must
-// land back on the main menu with an OK toast.
 func TestBackendStatus(t *testing.T) {
 	setUpBackend(t)
 	out, err := runQuick("status")
@@ -187,8 +169,6 @@ func TestAddShortcutReturnsToHome(t *testing.T) {
 	}
 }
 
-// TestDecodeJSONLines checks the query formats the backend emits parse into
-// the model's record types (fixtures mirrored from observed output).
 func TestDecodeJSONLines(t *testing.T) {
 	status := []byte("{\"id\":\"reaper\",\"label\":\"Reaper\",\"state\":\"ok\",\"excluded\":false}\n{\"id\":\"qmk\",\"label\":\"QMK\",\"state\":\"missing\",\"excluded\":true}\n")
 	got, err := decodeJSONLines[StatusRec](status)
@@ -218,8 +198,6 @@ func TestDecodeJSONLines(t *testing.T) {
 	}
 }
 
-// TestMissingAssetsPromptsBeforeRunning checks that a selection with a missing
-// manual installer shows the naming prompt (Info) instead of starting the run.
 func TestMissingAssetsPromptsBeforeRunning(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -244,7 +222,6 @@ func TestMissingAssetsPromptsBeforeRunning(t *testing.T) {
 	}
 }
 
-// TestMissingAssetsRunsWhenPresent checks that no missing asset starts the run.
 func TestMissingAssetsRunsWhenPresent(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -256,10 +233,6 @@ func TestMissingAssetsRunsWhenPresent(t *testing.T) {
 	}
 }
 
-// TestSecretPatchWorksOnSetupRoot checks the hidden "p" shortcut from the
-// top-level Setup tree, not only from a category screen. It only asserts that
-// the key dispatches the backend query; the query itself is covered by the
-// backend tests.
 func TestSecretPatchWorksOnSetupRoot(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
@@ -281,9 +254,6 @@ func TestHighlightedKeyOf(t *testing.T) {
 	}
 }
 
-// TestStartAbletonInstallRunsInteractive pins the terminal contract: the install
-// must take the terminal over (tea.ExecProcess) for the module's prompts, with
-// the rest of a batched plan held back.
 func TestStartAbletonInstallRunsInteractive(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSetup}

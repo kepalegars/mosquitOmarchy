@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Login startup smoke test: with no Mixbay window the --run path must spawn one
-# terminal, and the readiness wait must not block on a cold hyprctl.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,7 +42,6 @@ HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/runtime" PATH="$TMP/bin:$PATH" \
 grep -q 'mosquito-mixbay' "$TMP/foot.log" \
   || { echo "terminal did not launch Mixbay: $(cat "$TMP/foot.log")" >&2; exit 1; }
 
-# A second --run must see the mapped window and not spawn another terminal.
 before="$(wc -l <"$TMP/foot.log")"
 STARTUP_TEST_STATE="$TMP" STARTUP_TEST_LOG="$TMP/foot.log" \
 HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/runtime" PATH="$TMP/bin:$PATH" \

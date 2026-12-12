@@ -1,36 +1,4 @@
 #!/usr/bin/env bash
-# setup-caligula-menu.sh — Caligula integration: Omarchy menu entry + icon +
-# launch fix. =============================================================================
-# Caligula is an interactive disk-imaging TUI (AUR package "caligula-git",
-# upstream https://caligula.audio-less.app). Two gotchas this script solves:
-#   • caligula-git installs /usr/bin/caligula + icons but NO user-facing
-#     launcher, so nothing picks it up in the app menu by default.
-#   • bare `caligula` just prints its usage and exits (rc=2), and even `burn`
-#     aborts unless given a real IMAGE file — so we install a tiny
-#     ~/.local/bin/caligula-ui wrapper that prompts for the image (via
-#     omarchy-file-select/zenity) when none is given, then starts the burn TUI
-#     in auto-interactive mode (it asks which disk to write — no -o needed).
-#
-# This script (called by its setup-<name>.sh entry after the AUR install, standalone too):
-#   1. Installs the icon
-#      ~/.local/share/icons/hicolor/256x256/apps/caligula.png
-#      (repo asset code/modules/TUIs/caligula-logo.png).
-#   2. Installs the launcher wrapper ~/.local/bin/caligula-ui.
-#   3. Installs/normalizes ~/.local/share/applications/caligula.desktop
-#      (replacing any stale Caligula.desktop whose Exec fired `caligula` bare
-#      and only ever showed the usage screen).
-#   4. Adds the "trigger.system.caligula" entry to
-#      ~/.config/omarchy/extensions/omarchy-menu.jsonc (independent marked
-#      block, JSONC comma repair + validity check — same technique as
-#      setup-septabee-menu.sh).
-#
-# Usage:
-#   ./setup-caligula-menu.sh            # applies (idempotent)
-#   ./setup-caligula-menu.sh --remove   # removes the entry + icon + launcher
-#
-# NOTE: if an Omarchy update overwrites omarchy-menu.jsonc, rerunning this
-# script (or the TUIs entry) is enough to re-apply the entry.
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,9 +21,6 @@ BLOCK_END="// <<< mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true
 
-# -----------------------------------------------------------------------------
-# 1. Icon + launcher wrapper + .desktop
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == true ]]; then
   rm -f "$ICON_DST"
   rm -f "$WRAPPER_DST"
@@ -74,11 +39,6 @@ else
     warn "No repo icon asset ($ICON_SRC) — the menu keeps its glyph only."
   fi
 
-  # The launcher: bare `caligula` only prints usage and exits (rc=2), and
-  # even `burn` must be given a real IMAGE — the interactive disk picker needs
-  # a valid image path or the CLI just aborts. This wrapper therefore prompts
-  # for the image file when none was given, then starts the burn TUI (auto
-  # interactive mode: it asks which disk to write, no -o needed).
   mkdir -p "$HOME/.local/bin"
   if [[ ! -f $WRAPPER_DST ]] || ! grep -q "omarchy-file-select\|zenity" "$WRAPPER_DST"; then
     cat > "$WRAPPER_DST" <<'EOF'
@@ -106,8 +66,6 @@ EOF
     ok "Launcher wrapper already in place ($WRAPPER_DST)"
   fi
 
-  # Normalize the .desktop (the user's earlier one launched bare `caligula`,
-  # which only showed the usage screen) — a stale desktop gets replaced.
   stale_exec="Exec=xdg-terminal-exec"
   if [[ -f $DESKTOP_LEGACY ]] && grep -Eq "Exec=.*caligula" "$DESKTOP_LEGACY"; then
     if ! grep -q "caligula-ui" "$DESKTOP_LEGACY"; then
@@ -142,9 +100,6 @@ command -v gtk-update-icon-cache >/dev/null 2>&1 \
 command -v update-desktop-database >/dev/null 2>&1 \
   && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
-# -----------------------------------------------------------------------------
-# 2. Python utility: repairs the commas of a JSONC file (idempotent)
-# -----------------------------------------------------------------------------
 FIX_JSONC=$(cat << 'PYEOF'
 import re, json, sys
 
@@ -209,9 +164,6 @@ PYEOF
 validate_menu() { python3 -c "$FIX_JSONC" validate "$MENU"; }
 write_menu() { python3 -c "$FIX_JSONC" write "$MENU"; }
 
-# -----------------------------------------------------------------------------
-# 3. "Trigger > System > Caligula" entry in the Omarchy menu
-# -----------------------------------------------------------------------------
 read_block() {
   cat <<BLOCK_EOF
 $BLOCK_START
@@ -297,7 +249,6 @@ else
 fi
 rm -f "$BLOCK_TMP"
 
-# Automatic comma repair + validity check
 if ! write_menu >/dev/null; then
   warn "Could not repair the JSON automatically."
   warn "Fix $MENU manually then rerun this script."
@@ -307,9 +258,6 @@ fi
 ok "Menu configured: Trigger > System > Caligula"
 echo "  (omarchy-menu.jsonc is reloaded automatically; otherwise: omarchy restart shell)"
 
-# -----------------------------------------------------------------------------
-# Summary
-# -----------------------------------------------------------------------------
 echo ""
 info "Setup complete. Summary:"
 echo "  • Omarchy menu  -> Trigger > System > Caligula (launches $WRAPPER_DST)"

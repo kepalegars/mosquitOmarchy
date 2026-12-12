@@ -61,6 +61,10 @@ code/modules/mosquito/audio-stack/mixbay/integrations/
 *.log
 *.part
 
+# The complete archive stages the Mixbay signing key here while it builds; the
+# directory is removed afterwards, but it must never be committed if a run dies.
+.archive-keys/
+
 # update-desktop-database writes this next to whatever folder it is run from.
 # A script that ran with this folder as CWD left one here; it is a cache, not
 # part of the module, and mapping it to the "apps" module made the update
@@ -161,6 +165,8 @@ code/main tui/go/mosquitomarchy-tui
 code/main tui/go/*.test
 code/modules/**/tui-go/*-tui
 code/modules/**/tui-go/*.test
+# `go build -o` in the converter module; the installer rebuilds it.
+code/modules/Tweaks/nautilus-audio/tui-go/nautilus-audio-convert
 
 # Addons are user-owned data. The shipped example emoticon is tracked; all
 # other addons (scripts + images) stay local.

@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# setup-ableton-native.sh — native Ableton Live Suite 12.4.7 for Linux.
-#
-# Wraps the manual steps of https://github.com/velkajelka/linux-native-ableton:
-#   1. clone the upstream project into this folder,
-#   2. install the tools its installer needs (Arch-first, other distros work),
-#   3. make sure the two 12.4.7 archives are next to upstream's install.sh —
-#      bootstrap files them here from ~/Downloads, otherwise they are downloaded
-#      from the links in the upstream README,
-#   4. run upstream install.sh with an explicit version and prefix.
-#
-# This installs Ableton Live Suite 12.4.7 ONLY. It is independent of the Wine
-# module (wine/setup-ableton-wires.sh): different install folder, menu entry and
-# uninstaller. Neither is preferred over the other.
-#
-# Usage:
-#   ./setup-ableton-native.sh              # install (prompts kept)
-#   ./setup-ableton-native.sh -i           # same, for the TUI's terminal flow
-#   ./setup-ableton-native.sh -y           # non-interactive
-#   ./setup-ableton-native.sh --status
-#   ./setup-ableton-native.sh -u|--uninstall
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -62,7 +42,6 @@ done
 
 have(){ command -v "$1" >/dev/null 2>&1; }
 
-# ── system tools ──────────────────────────────────────────────────────────────
 ensure_deps(){
   local -a missing=()
   for c in unzip debugfs cabextract python3; do
@@ -72,7 +51,6 @@ ensure_deps(){
       have "$c" || missing+=("$c")
     fi
   done
-  # pipewire-alsa is a package, not a command.
   if have pacman; then
     pacman -Q pipewire-alsa >/dev/null 2>&1 || missing+=(pipewire-alsa)
   elif have dpkg-query; then
@@ -112,7 +90,6 @@ ensure_deps(){
   ok "Required tools installed."
 }
 
-# ── upstream checkout ────────────────────────────────────────────────────────
 ensure_clone(){
   if [[ -f "$CLONE/install.sh" ]]; then
     ok "Upstream project already cloned ($CLONE)."
@@ -135,7 +112,6 @@ ensure_clone(){
   ok "Upstream installer ready."
 }
 
-# ── archives ─────────────────────────────────────────────────────────────────
 downloads_dir(){
   local d
   if have xdg-user-dir; then
@@ -145,13 +121,9 @@ downloads_dir(){
   printf '%s\n' "$HOME/Downloads"
 }
 
-# A zip is available in the module folder, in the checkout, or still in
-# ~/Downloads. In the last case it is MOVED here (never copied), like bootstrap
-# does; the existing destination always wins.
 archive_location(){ # name -> path (empty when it must be downloaded)
   local name="$1" f dl
   dl="$(downloads_dir)"
-  # The Live Suite zip is shared with both Wires variants in wires/.
   for f in "$ARCHIVE_DIR/$name" "$ARCHIVE_DIR/wires/$name" "$CLONE/$name" "$dl/$name"; do
     [[ -f $f ]] && { printf '%s\n' "$f"; return 0; }
   done
@@ -206,9 +178,6 @@ archive_bytes(){ # exact sizes from the CDN links in the upstream README
 }
 
 disk_preflight(){
-  # Upstream install.sh (set_version): 25 GB peak, 13 GB when the program is
-  # already in, 1 GB when the content is in. Add the archives only when we
-  # still have to download them.
   local kb need=25000000000 f
   [[ -e "$PREFIX/.install-program" ]] && need=13000000000
   [[ -e "$PREFIX/.install-content" ]] && need=1000000000
@@ -226,9 +195,6 @@ tag_desktop_entry(){
   local entry="$APPS/ableton-live-12.desktop"
   [[ -f $entry ]] || return 0
   sed -i 's/^Name=Ableton Live 12$/Name=Ableton Live 12 (Native)/' "$entry"
-  # Upstream's Exec starts AbletonLive12 with the session PATH (system wine).
-  # Re-point it at the wrapper that pins the patched runtime and ~/.wine-vst,
-  # so native Live, REAPER and Bitwig never hand one prefix to two wines.
   local helper="$SCRIPT_DIR/../../../../lib/wine-runtime-daw.bash"
   if [[ -f $helper ]]; then
     # shellcheck source=/dev/null
@@ -239,7 +205,6 @@ tag_desktop_entry(){
   ok "Menu entry tagged: Ableton Live 12 (Native)."
 }
 
-# ── actions ──────────────────────────────────────────────────────────────────
 do_status(){
   [[ -f "$PREFIX/.ableton-live-linux" && -f "$PREFIX/uninstall.sh" ]] \
     && ok "Installed: Ableton Live Suite 12.4.7 (Native) in $PREFIX" \
@@ -251,8 +216,6 @@ do_status(){
   done
 }
 
-# Native Live reads the standard ~/.vst3, ~/.vst, ~/.clap folders itself;
-# there is nothing to link or point anywhere.
 
 do_install(){
   ensure_deps
@@ -262,9 +225,6 @@ do_install(){
   fetch_archive "$SUITE_ZIP" "$SUITE_URL"
   msg "Running the upstream installer (Live 12, $PREFIX)"
   if (( YES )); then
-    # No controlling terminal: upstream's questions then take their safe
-    # defaults (no re-install, no loader link, no udev rule) instead of
-    # blocking this non-interactive run.
     if have setsid; then
       ( cd "$CLONE" && setsid --wait bash ./install.sh --version 12 --prefix "$PREFIX" </dev/null )
     else

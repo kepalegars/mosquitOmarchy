@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - jamjamjam plugin
-# =============================================================================
-# Installs the mosquito.jamjamjam bar widget plugin into
-# ~/.config/omarchy/plugins and enables it in the bar layout.
-#
-# The plugin provides:
-#   • Real-time audio analysis: key, BPM, chord + a tuner (INPUT: PC/MIC)
-#   • Chord progression + loop detection, plus a metronome at the BPM
-#   • Guitar neck visualization of the detected key's scale (numbered degrees)
-#
-# Usage:
-#   ./setup-jamjamjam-plugin.sh           # installs/enables the plugin
-#   ./setup-jamjamjam-plugin.sh --remove  # removes the plugin + bar entry
-#
-# Prerequisites: python3 (numpy for key/BPM/chord; the tuner works without it),
-# pw-cat, pw-record and parec (PipeWire).
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/marker-strip.bash"  # marker_strip: safe managed-block removal
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"     # mq_sudo: install python-numpy
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/marker-strip.bash"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -56,11 +38,7 @@ fi
 REMOVE=false
 [[ ${1:-} == "--remove" ]] && REMOVE=true
 
-# -----------------------------------------------------------------------------
-# Dependency check
-# -----------------------------------------------------------------------------
 check_dep() {
-  # $1 = command, $2 = human-readable package hint
   if ! command -v "$1" >/dev/null 2>&1; then
     warn "Missing: $1 ($2)"
     return 1
@@ -72,18 +50,12 @@ ensure_deps() {
   local missing=0
   check_dep pw-cat   "pipewire / pipewire-utils"
   check_dep pw-record "pipewire / pipewire-utils"
-  # parec reaches sink monitors (pw-record cannot on PipeWire 1.6); without it
-  # the analyzer hears silence even though the plugin looks installed.
   check_dep parec    "pipewire-pulse / libpulse"
   check_dep python3  "python"
   python3 -c "import numpy" 2>/dev/null || { warn "Missing: python3 numpy (python-numpy)"; missing=1; }
   return "$missing"
 }
 
-# numpy is the one dependency the installer can fix itself. It is needed for
-# key/BPM/chord analysis; the tuner is pure Python and works without it, so a
-# failed download must NOT abort the install (the Omarchy mirror times out on
-# the tiny .sig files now and then — one retry usually gets them from cache).
 ensure_numpy() {
   python3 -c "import numpy" 2>/dev/null && { ok "numpy present"; return 0; }
   info "Installing python-numpy (key/BPM/chord analysis needs it)…"
@@ -105,15 +77,11 @@ ensure_numpy() {
   return 1
 }
 
-# -----------------------------------------------------------------------------
-# Install
-# -----------------------------------------------------------------------------
 install_plugin() {
   if [[ ! -d "$PLUGIN_SRC" ]]; then
     err "Plugin sources not found: $PLUGIN_SRC"
     return 1
   fi
-  # Adopt the legacy jamjamjam-plugin clone when present: same plugin, old id.
   if [[ -d "$LEGACY_PLUGIN_DIR" && ! -d "$PLUGIN_DIR" ]]; then
     omarchy plugin disable "$LEGACY_PLUGIN_ID" >/dev/null 2>&1 || true
     mv "$LEGACY_PLUGIN_DIR" "$PLUGIN_DIR"
@@ -126,8 +94,6 @@ install_plugin() {
 
 add_to_bar() {
   [[ -f "$SHELL_JSON" ]] || { warn "No shell.json — plugin copied but not added to the bar."; return 0; }
-  # Legacy bar id from before the mosquito.jamjamjam rename: swap it in place
-  # so the widget keeps its bar position instead of being dropped + re-added.
   if grep -q "\"$LEGACY_PLUGIN_ID\"" "$SHELL_JSON"; then
     sed -i "s#\"$LEGACY_PLUGIN_ID\"#\"$PLUGIN_ID\"#g" "$SHELL_JSON"
     ok "Bar layout migrated: $LEGACY_PLUGIN_ID -> $PLUGIN_ID"
@@ -136,7 +102,6 @@ add_to_bar() {
 
   local tmp
   tmp=$(mktemp)
-  # Add to the LEFT section, right after omarchy.workspaces.
   python3 - "$SHELL_JSON" "$PLUGIN_ID" "$tmp" <<'PYEOF'
 import json, sys
 path, plugin_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -170,10 +135,6 @@ install_data() {
   ok "Data dir ready: $data_dir"
 }
 
-# -----------------------------------------------------------------------------
-# Retire the abandoned neck TUI / RIGHT CTRL helper from older installs.
-# The sources stay in the repository, but nothing is installed or bound.
-# -----------------------------------------------------------------------------
 CONF_HYPR="$REAL_HOME/.config/hypr/hyprland.lua"
 TILE_START="-- >>> jamjamjam-neck-tiled >>> guitar neck TUI opens tiled"
 TILE_END="-- <<< jamjamjam-neck-tiled <<<"
@@ -193,9 +154,6 @@ retire_tui() {
   ok "Legacy neck TUI, helper, window rule and binding retired."
 }
 
-# -----------------------------------------------------------------------------
-# Remove
-# -----------------------------------------------------------------------------
 remove_plugin() {
   if [[ -d "$PLUGIN_DIR" ]]; then
     rm -rf "$PLUGIN_DIR"
@@ -234,9 +192,6 @@ PYEOF
   ok "Plugin removed from the bar layout."
 }
 
-# -----------------------------------------------------------------------------
-# Main
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == true ]]; then
   remove_from_bar
   remove_plugin
@@ -244,7 +199,6 @@ if [[ $REMOVE == true ]]; then
   info "Uninstall complete. Restart the shell: omarchy restart shell"
 else
   ensure_deps || true
-  # Warn, do not abort: a flaky mirror must not cost the user the tuner.
   ensure_numpy || true
   install_plugin
   add_to_bar

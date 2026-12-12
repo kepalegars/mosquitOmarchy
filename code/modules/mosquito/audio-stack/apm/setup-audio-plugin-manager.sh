@@ -1,37 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - "mosquito Audio Plugin Manager" (install / uninstall / status /
-# standalone)
-# =============================================================================
-# Launches / installs the mosquito Audio Plugin Manager:
-#   1. One interface, one core (same architecture as the sibling
-#      mosquito-move-manager module — kept deliberately consistent):
-#        - lib-audio-plugin-manager-core.sh   shared logic, not an entry point
-#        - known-plugins.tsv                  data: the known plugin library
-#        - mosquito-audio-plugin-manager-tui        real terminal UI (Go, Bubble Tea),
-#                                   THE ONLY interface
-#        - mosquito-audio-plugin-manager            stable dispatcher — the ONLY file the
-#                                   menu entry points at; no-args launches
-#                                   (opens a foot/xterm window if needed),
-#                                   flag actions (launch/install/status)
-#                                   run through the core
-#   2. The menu entry "mosquito Audio Plugin Manager"
-#      (~/.local/share/applications/mosquito-audio-plugin-manager.desktop) visible in
-#      the Omarchy launcher, consistent with "Ableton Live (VM)" (AudioVideo);
-#      also matches the "mosquito" search in the Omarchy launcher.
-#   3. The mosquito.audio-plugin-manager Omarchy overlay, shipped inside this module
-#      (omarchy-plugins/mosquito.audio-plugin-manager). APM owns its prompt surface:
-#      removing another module's confirm plugin can never break APM.
-#   4. A custom monochrome jigsaw-piece icon (audio-plugin-manager-icon.png, white
-#      glyph on transparent 256×256, same style as the Move Manager's) for
-#      the menu entry.
-# Removes the previous "Install a VST plugin" entry and wrapper.
-#
-# Usage:
-#   ./setup-audio-plugin-manager.sh        install (interactive, silent re-install)
-#   ./setup-audio-plugin-manager.sh -y     non-interactive install
-#   ./setup-audio-plugin-manager.sh --uninstall
-# =============================================================================
 set -euo pipefail
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash"  # contained Go caches (no ~/go)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
@@ -66,7 +33,6 @@ if ((UNINSTALL)); then
   sed -i '/-- >>> mosquito-wine-tray-setup >>>/,/-- <<< mosquito-wine-tray-setup <<</d' \
     "$HOME/.config/hypr/hyprland.lua" 2>/dev/null || true
   hyprctl reload >/dev/null 2>&1 || true
-  # This module owns its confirm overlay; removing APM takes it with it.
   omarchy plugin disable mosquito.audio-plugin-manager >/dev/null 2>&1 || true
   rm -rf "$HOME/.config/omarchy/plugins/mosquito.audio-plugin-manager"
   ok "manager removed (plugin state and install history kept)"
@@ -74,26 +40,11 @@ if ((UNINSTALL)); then
 fi
 
 DESKTOP="$APPS_DIR/mosquito-audio-plugin-manager.desktop"
-# Monochrome jigsaw-piece icon, same style as the sibling Move Manager's
-# (white glyph on transparent background) — installed into the hicolor theme
-# and referenced by name from the desktop entry.
 VST_ICON_SRC="$SCRIPT_DIR/audio-plugin-manager-icon.png"
 VST_ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/mosquito-audio-plugin-manager.png"
 
-# -----------------------------------------------------------------------------
-# 0. Runtime dependencies (the tools the core actually invokes). Installed
-# directly: the manager cannot install plugins without them, and a prompt on a
-# fresh machine just blocks the install.
-#
-# The distro `yabridge` package is deliberately NOT in this list — its host
-# binaries shadow the fixed master build in ~/.local/share/yabridge. The
-# runtime is built from master at the end of this script (and on first use);
-# only its build tools and `yabridgectl` are packages.
-# -----------------------------------------------------------------------------
 info "Runtime dependencies (wine, yabridge build tools, Python, winetricks)"
 missing_deps=()
-# Any working `wine` provider is enough; forcing wine-staging would conflict
-# with a deliberately installed wine-cachyos/wine build.
 command -v wine >/dev/null 2>&1 || missing_deps+=("wine-staging")
 for p in yabridgectl meson ninja git jq winetricks \
          python python-numpy gcc pkgconf \
@@ -110,10 +61,6 @@ else
   ok "Runtime dependencies already present"
 fi
 
-# yabridge asks the kernel to lock its audio buffers in RAM. With the default
-# 8 MiB RLIMIT_MEMLOCK it falls back to unlocked buffers and shows "Low memory
-# locking limit detected". The realtime group (from realtime-privileges) raises
-# both rtprio and memlock; it only applies to the next login session.
 if ! getent group realtime 2>/dev/null | grep -qw "$USER"; then
   mq_sudo -v || die "Password required to add $USER to the realtime group"
   mq_sudo gpasswd -a "$USER" realtime || die "Could not add $USER to the realtime group"
@@ -122,9 +69,6 @@ else
   ok "realtime group: member (memlock limit applies after login)"
 fi
 
-# The distro yabridge (5.1.1) shadows the fixed master build kept in
-# ~/.local/share/yabridge: its /usr/bin/yabridge-host.exe wins the chainloader's
-# PATH lookup. yabridgectl does not depend on the package and stays.
 if pacman -Q yabridge &>/dev/null; then
   warn "Removing the distro yabridge package (it shadows the fixed build; yabridgectl stays)."
   mq_sudo -v || die "Password required to remove yabridge"
@@ -132,9 +76,6 @@ if pacman -Q yabridge &>/dev/null; then
   ok "Removed the distro yabridge package"
 fi
 
-# -----------------------------------------------------------------------------
-# 1. Deploy the dispatcher + the TUI + the shared core
-# -----------------------------------------------------------------------------
 deploy_one() {
   local name="$1" src="$SCRIPT_DIR/$1" dst="$BIN_DIR/$1"
   [[ -f $src ]] || die "$name not found next to this script ($src)"
@@ -149,9 +90,6 @@ install -m 0755 "$SCRIPT_DIR/../../../../lib/wine-installer-bg.sh" "$BIN_DIR/mos
   && ok "mosquito-wine-installer-bg deployed: $BIN_DIR/mosquito-wine-installer-bg" \
   || warn "wine-installer-bg helper not found — the blank Wine Setup window will stay visible"
 
-# known-plugins.tsv is DATA, not code: it must ship next to the library or every
-# installer silently reports "unknown plugin" again, with no error to notice.
-# It cannot go through deploy_one, which runs `bash -n` over its argument.
 deploy_data() {
   local name="$1" src="$SCRIPT_DIR/$1" dst="$BIN_DIR/$1"
   [[ -f $src ]] || die "$name not found next to this script ($src)"
@@ -160,14 +98,6 @@ deploy_data() {
 }
 deploy_data "known-plugins.tsv"
 
-# mosquito-audio-plugin-manager-tui is a compiled Go/Bubble Tea program (see tui-go/
-# and the shared ../../../../../lib/tui-kit component library) — same architecture and
-# same build-time-only Go dependency as the sibling mosquito-move-manager
-# module (see its setup script's build_and_deploy_tui() for the full
-# rationale). The TUI is THE ONLY interface now (Roadmap 3.9) — a missing
-# build degrades worse than it used to (there is no native interface to
-# fall back to), so say exactly that, but keep it non-fatal for the rest
-# of the install (menu entry, icon, … work independently).
 if ! command -v go >/dev/null 2>&1; then
   warn "go not found — mosquito-audio-plugin-manager-tui (Go/Bubble Tea) won't be built. The TUI is the ONLY interface, so the menu can't launch until it is. Install go (e.g. via mise, or sudo pacman -S go) and re-run this installer."
 else
@@ -183,11 +113,6 @@ else
 fi
 deploy_one "mosquito-audio-plugin-manager"
 
-# -----------------------------------------------------------------------------
-# 1b. mosquito.audio-plugin-manager Omarchy overlay — APM-owned, always re-copied over
-# whatever's deployed. The source lives inside this module, so an update or an
-# uninstall of any other mosquitOmarchy module cannot break APM's prompts.
-# -----------------------------------------------------------------------------
 PLUGIN_SRC="$SCRIPT_DIR/omarchy-plugins/mosquito.audio-plugin-manager"
 PLUGIN_DST="$HOME/.config/omarchy/plugins/mosquito.audio-plugin-manager"
 if [[ -d $PLUGIN_SRC ]]; then
@@ -201,12 +126,6 @@ else
   warn "mosquito.audio-plugin-manager sources not found — prompts will use the zenity fallback."
 fi
 
-# -----------------------------------------------------------------------------
-# 1b'. Custom icon (monochrome jigsaw piece, style of the sibling Move
-# Manager's) for the desktop entry — copied into the hicolor theme when
-# missing or stale, referenced by name (Icon=mosquito-audio-plugin-manager) from the
-# menu entry below so the launcher shows it.
-# -----------------------------------------------------------------------------
 if [[ -f $VST_ICON_SRC ]]; then
   if [[ -f $VST_ICON_DST ]] && cmp -s "$VST_ICON_SRC" "$VST_ICON_DST"; then
     ok "icon already in place ($VST_ICON_DST)"
@@ -221,35 +140,14 @@ else
   warn "icon not found ($VST_ICON_SRC) — menu entry will fall back to a generic icon."
 fi
 
-# -----------------------------------------------------------------------------
-# 1c. Hyprland float rule for the TUI window. Without this,
-# mosquito-audio-plugin-manager-tui's window tiles like any other window instead of
-# floating — Omarchy's own floating-window whitelist
-# (default/hypr/apps/system.lua) matches specific known app-ids
-# (org.omarchy.btop, org.omarchy.terminal, …) verbatim, not a wildcard, so a
-# custom app-id like ours is never covered by it. Same idempotent
-# marked-block pattern as code/modules/Apps/reaper/setup-reaper.sh and the sibling
-# setup-ableton-move-manager.sh: strip any previously-injected block first
-# so re-running after an edit actually updates hyprland.lua rather than
-# being a no-op, then append the current one. No size is forced: the TUI
-# inherits foot's Omarchy font/padding/scale and the user's own geometry.
-# -----------------------------------------------------------------------------
 HYPR_CONF="$HOME/.config/hypr/hyprland.lua"
 mkdir -p "$HOME/.config/hypr"
 touch "$HYPR_CONF"
-# One size for every mosquito TUI: width from the column grid at the screen
-# DPI, height from the opening monitor's ratio (code/lib/hypr-tui.sh).
 HYPRLAND_CONFIG="$HYPR_CONF" bash "$(dirname "${BASH_SOURCE[0]}")/../../../../lib/hypr-tui.sh" \
   install "org.omarchy.mosquito-audio-plugin-manager-tui" "mosquito-audio-plugin-manager-tui-setup" \
   || warn "could not install the TUI float rule"
 ok "Hyprland float rule for the TUI window installed/updated ($HYPR_CONF)"
 
-# Wine's explorer.exe creates a "Wine System Tray" window for every tray icon a
-# Windows installer/app registers. Hyprland has no XEmbed tray host, so that
-# window is mapped as a tiny floating black square in the corner of the screen
-# (seen during every wine install wizard). Park it on a hidden special
-# workspace: Wine keeps its tray logic, the user never sees the square. Scoped
-# to explorer.exe only — installers and apps have their own window classes.
 sed -i '/-- >>> mosquito-wine-tray-setup >>>/,/-- <<< mosquito-wine-tray-setup <<</d' "$HYPR_CONF"
 cat >>"$HYPR_CONF" <<'EOF'
 -- >>> mosquito-wine-tray-setup >>> hide Wine's standalone "System Tray" window
@@ -260,22 +158,11 @@ hyprctl reload >/dev/null 2>&1 || true
 ok "Hyprland rule hiding Wine's System Tray window installed/updated ($HYPR_CONF)"
 
 
-# -----------------------------------------------------------------------------
-# 2. Menu entry
-# -----------------------------------------------------------------------------
-# NO .desktop in ~/.local/share/applications: that makes the manager an
-# "app" in the Apps menu — the user wants it ONLY in Setup ▸ mosquito (the
-# menu extension block). Clean earlier copies to avoid duplicates.
 rm -f "$APPS_DIR/mosquito-audio-plugin-manager.desktop" \
       "$APPS_DIR/vst-install.desktop" "$APPS_DIR/vst-manager.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS_DIR" 2>/dev/null || true
 ok "menu: manager lives in Setup ▸ mosquito (no apps .desktop)"
 
-# -----------------------------------------------------------------------------
-# 2b. Deployed README (regenerated live by the core on every Settings change;
-# this bootstrap only creates the file for a fresh install, reflecting the
-# current/previous prefs or the defaults).
-# -----------------------------------------------------------------------------
 bootstrap_dir_readme() {
   local dir="$HOME/.config/audio-plugin-manager"
   local dl="$HOME/Downloads" fp="Default"
@@ -307,18 +194,6 @@ EOF
 }
 bootstrap_dir_readme
 
-# ── Wine menu cleanup ───────────────────────────────────────────────────────
-# Every Windows plugin installer (smartEQ, CrispyTuner, FabFilter…) writes
-# "Uninstall"/"Manual" shortcuts into its prefix's Start Menu, and Wine
-# republishes each of them as an entry in the Omarchy launcher. They are pure
-# clutter here: this module installs and uninstalls the plugins itself and
-# publishes its own vst-standalone-*.desktop entry, so the launcher ends up
-# showing an "Uninstall" next to a perfectly working app.
-#
-# Scoped to the prefixes this module OWNS (~/.wine-vst*), deliberately not to
-# ~/.wine: a user running their own Windows app in the generic prefix must keep
-# that app's menu entry. The generic prefix is still covered per-install, by the
-# sweep install_plugin()/uninstall_target() run right after the installer.
 clean_wine_menu(){
   local pfx n=0
   info "Wine menu — removing the installer shortcuts from the VST prefixes"
@@ -343,10 +218,6 @@ clean_wine_menu(){
 }
 clean_wine_menu
 
-# ── yabridge runtime ───────────────────────────────────────────────────────
-# The bridge is a build, not a package: build/install the fixed master runtime
-# now so the first plugin install doesn't have to. Failure is reported but not
-# fatal — the rest of the manager works, and the TUI retries on first use.
 if [[ -x "$BIN_DIR/mosquito-audio-plugin-manager-actions" ]] && command -v yabridgectl >/dev/null 2>&1; then
   info "yabridge — preparing the fixed runtime (first run can take a few minutes)"
   "$BIN_DIR/mosquito-audio-plugin-manager-actions" yabridge-ensure force >/dev/null 2>&1 || true

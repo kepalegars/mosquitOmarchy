@@ -1,12 +1,3 @@
-// EVO interface — a faithful Go port of vanzaho/audient-evo-py's evotui.py
-// (public domain), wired to this bay's drivers.
-//
-// The upstream curses layout is reproduced glyph-for-glyph and cell-for-cell
-// (tab bar, boxed section cards, half-block sliders, centre-origin pan
-// sliders, the 3-line bus-routing diagram, the status bar, the help footer
-// and the config file picker). The ONLY deliberate difference is colour: the
-// curses colour pairs are replaced by the live Omarchy theme palette, so the
-// EVO screens follow the desktop theme instead of fixed ANSI colours.
 package main
 
 import (
@@ -26,8 +17,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// --- evotui geometry --------------------------------------------------------
-
 const (
 	evoSliderW      = 69
 	evoBoxIW        = evoSliderW + 2
@@ -44,19 +33,12 @@ const (
 	evoControlsTail = 5
 	evoHsep         = " · "
 
-	// Modifier steps. Horizontal arrows/h/l alone keep navigating; Ctrl and
-	// Ctrl+Shift turn them into value edits. Pans keep their historical
-	// 5/25 granularity because a 1-point pan move is inaudible.
 	evoCoarseDb  = 5.0
 	evoFineDb    = 1.0
 	evoCoarsePan = 25.0
 	evoFinePan   = 5.0
 )
 
-// Box glyphs follow the native mosquito TUIs (lipgloss RoundedBorder): rounded
-// corners instead of evotui's square ones, so the EVO cards read as part of the
-// same desktop. Selection is carried by the accent colour and weight, not by
-// switching to a heavier line set.
 const (
 	boxTL, boxH, boxTR = '╭', '─', '╮'
 	boxV, boxBL, boxBR = '│', '╰', '╯'
@@ -66,12 +48,9 @@ const (
 	busJTDown          = '╦'
 	busTR              = '╗'
 	slFull             = '▬'
-	// Both arrow cells use the same filled glyph: an outline variant (▷) has a
-	// different advance width in some fonts, which visibly misaligned the
-	// MIX 1|2 / MIX 3|4 markers. Selection is conveyed by colour instead.
-	arrowR         = '▶'
-	arrowD, arrowU = '↓', '↑'
-	evoTabSym      = "Tab"
+	arrowR             = '▶'
+	arrowD, arrowU     = '↓', '↑'
+	evoTabSym          = "Tab"
 )
 
 const (
@@ -79,8 +58,6 @@ const (
 	evoWinMixer
 	evoWinLevels
 )
-
-// --- colour slots (mirror evotui's C_* pairs) -------------------------------
 
 const (
 	cNone = iota
@@ -94,8 +71,6 @@ const (
 	cOnAccent
 	cBorder
 )
-
-// --- canvas -----------------------------------------------------------------
 
 type evoStyle struct {
 	col, bg   int
@@ -149,8 +124,6 @@ func (c *evoCanvas) repeat(x, y, n int, r rune, st evoStyle) {
 	}
 }
 
-// render turns the canvas into styled lines, trimming trailing blanks so a
-// sparse frame does not emit kilometres of spaces.
 func (c *evoCanvas) render(pal [10]lipgloss.Color) string {
 	var b strings.Builder
 	for y := 0; y < c.h; y++ {
@@ -207,28 +180,24 @@ func evoStyleFor(pal [10]lipgloss.Color, st evoStyle) lipgloss.Style {
 	return s
 }
 
-// --- model state ------------------------------------------------------------
-
 type evoUI struct {
 	spec      drivers.Spec
-	window    int // evoWinControls, evoWinMixer or evoWinLevels (EVO 8)
-	sub       int // controls subsection (EVO 8: 0 inputs, 1 outputs)
+	window    int
+	sub       int
 	cursor    int
 	mxSection int
 	mxParam   int
 	mixBus    int
-	artistMix bool    // false = OUT 1|2 and OUT 3|4 share one mirrored mix
-	inStereo  [2]bool // input pairs 1|2, 3|4 linked in one block
-	outMono   [2]bool // output pairs split into one block per channel
-	// Each layout keeps its own values so switching mono/stereo restores
-	// what the user set in that mode instead of overwriting it.
+	artistMix bool
+	inStereo  [2]bool
+	outMono   [2]bool
 	inMono    [4]evoInputSetting
 	inStereoV [2]evoInputSetting
 	outMonoV  [4]evoOutputSetting
 	outStereo [2]evoOutputSetting
-	modesSet  bool // snapshots have been seeded for this session
-	dotLit    bool // online connection dot alternates accent/white
-	caretOn   bool // rename/name caret blink state
+	modesSet  bool
+	dotLit    bool
+	caretOn   bool
 
 	animGen int
 	anims   map[string]evoAnim
@@ -238,24 +207,20 @@ type evoUI struct {
 	statusErr bool
 	statusGen int
 
-	mode       int // 0 normal, 1 save, 2 load
+	mode       int
 	fileList   []string
 	fileCursor int
 	fileScroll int
 	fileInput  string
-	renaming   bool   // save picker: renaming the entry under renameFrom
-	renameFrom string // original filename being renamed
-	caretPos   int    // byte offset inside fileInput
+	renaming   bool
+	renameFrom string
+	caretPos   int
 }
 
-// setWindow switches page; `h` still moves between columns, and Levels is the
-// only page where `h` means back to Controls.
 func (u *evoUI) setWindow(w int) {
 	u.window = w
 }
 
-// pickerCount is the number of selectable rows: the config files, plus a
-// trailing "new preset" slot on the save picker.
 func (u *evoUI) pickerCount() int {
 	n := len(u.fileList)
 	if u.mode == 1 {
@@ -264,21 +229,17 @@ func (u *evoUI) pickerCount() int {
 	return n
 }
 
-// evoPresetDeletedMsg reports a confirmed preset deletion. It is a message so
-// the update handler (not the confirm closure's model copy) refreshes the list.
 type evoPresetDeletedMsg struct {
 	name string
 	err  error
 }
 
 type evoElement struct {
-	key   string
-	sub   string // "volume" | "gain" | ""
-	label string
-	color int
-	link  string // second channel of a linked input pair (inputN+1)
-	// chanOut marks one physical output channel (mono mode) instead of a
-	// stereo pair; key is then "outputN" with N across all channels.
+	key     string
+	sub     string
+	label   string
+	color   int
+	link    string
 	chanOut bool
 }
 
@@ -322,8 +283,6 @@ func evoElements(spec drivers.Spec) []evoElement {
 	return els
 }
 
-// evoGroups omits a group the card cannot drive: a composed card (SSL 12 has
-// volume/mute but no preamps) must not show faders whose write would fail.
 func evoGroups(spec drivers.Spec) []evoGroup {
 	if spec.NumOutPairs == 1 {
 		return []evoGroup{{label: "All", elements: evoElements(spec)}}
@@ -351,9 +310,6 @@ func evoGroups(spec drivers.Spec) []evoGroup {
 
 func evoHasSubsections(spec drivers.Spec) bool { return len(evoGroups(spec)) > 1 }
 
-// groups is the Controls layout for the current mono/stereo choices. Inputs
-// default to individual blocks and can be linked 1|2 / 3|4; outputs default
-// to one block per stereo pair and can be split into individual channels.
 func (u *evoUI) groups() []evoGroup {
 	spec := u.spec
 	if spec.NumOutPairs == 1 {
@@ -411,7 +367,6 @@ func (u *evoUI) activeElements() []evoElement {
 	return groups[0].elements
 }
 
-// keys lists the channels one Controls element edits (two for a linked input).
 func (e evoElement) keys() []string {
 	if e.link != "" {
 		return []string{e.key, e.link}
@@ -419,7 +374,6 @@ func (e evoElement) keys() []string {
 	return []string{e.key}
 }
 
-// pair is the input/output pair owning this element (0 = 1|2, 1 = 3|4).
 func (e evoElement) pair() int {
 	var n int
 	if _, err := fmt.Sscanf(e.key, "input%d", &n); err == nil {
@@ -437,8 +391,6 @@ func (e evoElement) pair() int {
 	return 0
 }
 
-// meterKey selects the USB channels drawn under a block. A linked input block
-// shows both capture channels, exactly like a stereo output pair.
 func (e evoElement) meterKey() string {
 	if e.link != "" {
 		var n int
@@ -453,8 +405,6 @@ func (e evoElement) meterKey() string {
 	return fmt.Sprintf("outputch%d", n)
 }
 
-// evoMixerRows returns the two mixer rows (inputs, stereo sources) in evotui's
-// order, with each source's slider list.
 func evoMixerRows(spec drivers.Spec) [][]evoMxSection {
 	inSliders := []string{"pan", "volume"}
 	outSliders := []string{"pan_l", "pan_r", "volume"}
@@ -467,9 +417,6 @@ func evoMixerRows(spec drivers.Spec) [][]evoMxSection {
 	}
 	var outputs []evoMxSection
 	for i := 0; i < evoNumMixerSources(spec); i++ {
-		// These are playback sources sent into the mix bus, not output
-		// masters: name them PC 1|2 / PC 3|4 / LOOP 5|6 like the Audient
-		// mixer does. The output masters live in CONTROLS.
 		color := cGreen
 		label := fmt.Sprintf("PC %d|%d", i*2+1, i*2+2)
 		if i >= spec.NumOutPairs {
@@ -489,8 +436,6 @@ func (u *evoUI) flatMx() []evoMxSection {
 	}
 	return out
 }
-
-// --- value access -----------------------------------------------------------
 
 func evoElemValueIn(st drivers.Status, e evoElement) float64 {
 	if e.chanOut {
@@ -518,7 +463,7 @@ func evoElemValueIn(st drivers.Status, e evoElement) float64 {
 		if len(st.Outputs) > 0 {
 			return st.Outputs[0].VolumeDb
 		}
-	default: // outputN
+	default:
 		var n int
 		fmt.Sscanf(e.key, "output%d", &n)
 		if n-1 >= 0 && n-1 < len(st.Outputs) {
@@ -649,8 +594,6 @@ func (m model) evoMxCell(section, param string) float64 {
 	return 0
 }
 
-// --- renderer ---------------------------------------------------------------
-
 type evoHint struct {
 	key, desc string
 	col       int
@@ -672,17 +615,9 @@ func evoPalette() [10]lipgloss.Color {
 	p[cRed] = tuikit.ColorRed
 	p[cCyan] = tuikit.ColorCyan
 	p[cYellow] = tuikit.ColorYellow
-	// Body text and structural lines are the theme's own foreground
-	// (bright_foreground), not ColorBorder/ColorSubtle: on achraf67 the
-	// former is muted green (#4e9237) and the latter a warm grey, which is
-	// exactly the "green lines / grey text" the EVO panel must not show.
 	p[cWhite] = tuikit.ColorOnSurface
 	p[cBlue] = tuikit.ColorBlue
 	p[cAccent] = tuikit.ColorAccent
-	// Text ON an accent fill cannot use the theme foreground: some themes
-	// (kanagawa and friends) have an accent very close to white, so cream
-	// text on it is invisible. Compute black/white from the accent itself,
-	// the same way the shared confirm buttons do.
 	p[cOnAccent] = tuikit.BestContrastOn(tuikit.ColorAccent)
 	p[cBorder] = tuikit.ColorOnSurface
 	return p
@@ -700,7 +635,6 @@ func (r *evoRender) panHalf() int   { _, ph := evoSecDim(r.spec); return ph }
 func (r *evoRender) maxPan() int    { return 2 }
 
 func evoMeterRows(spec drivers.Spec) int {
-	// EVO 4 and EVO 8 both expose USB monitor/capture streams now.
 	return 1
 }
 
@@ -735,9 +669,6 @@ func (r *evoRender) boxBot(row, cx, iw int) {
 	r.put(cx, row, string(boxBL)+strings.Repeat(string(boxH), iw)+string(boxBR), r.boxAttr)
 }
 
-// hslider is evotui's half-block fader: 2 cells per slider cell, the odd cell
-// shown as a half block, filled red when muted. clip paints the last cell red
-// for the shared hold window; it wins over both the fill and mute colours.
 func (r *evoRender) hslider(row, x int, frac float64, muted, clip, sel bool, color, w int) {
 	slots := w * 2
 	filled := int(math.Round(float64(slots) * frac))
@@ -771,8 +702,6 @@ func (r *evoRender) hslider(row, x int, frac float64, muted, clip, sel bool, col
 	}
 }
 
-// panSlider is evotui's centre-origin pan fader: fill grows from ±100 toward
-// the centre, with a bold centre tick.
 func (r *evoRender) panSlider(row, x int, frac float64, sel bool, color, w int) {
 	half := w / 2
 	fillSt := evoStyle{col: color, dim: !sel}
@@ -821,8 +750,6 @@ func (r *evoRender) phantomInd(row, x int, on bool) {
 
 func (r *evoRender) drawTabBar(row, cx, sectionW int) {
 	lineAttr := evoStyle{col: cAccent}
-	// The selected tab is an accent block; its text uses the contrast colour
-	// computed from the accent so a near-white accent gets dark text.
 	active := evoStyle{col: cOnAccent, bg: cAccent, bold: true}
 	pages := r.m.pages()
 	x := cx + 1
@@ -836,9 +763,6 @@ func (r *evoRender) drawTabBar(row, cx, sectionW int) {
 		r.put(x, row, p.label, attr)
 		x += len([]rune(p.label)) + 1
 	}
-	// Connection dot + device name, right-aligned. Offline is always accent
-	// (hollow); online pulses accent <-> white. The name carries the Mixbay
-	// integration version, and blinks red while the card is offline.
 	name := r.spec.Display
 	if r.spec.Version != "" {
 		name += " - " + r.spec.Version
@@ -848,8 +772,6 @@ func (r *evoRender) drawTabBar(row, cx, sectionW int) {
 	nameAttr := evoStyle{col: cAccent, bold: true}
 	if !r.m.status.Online {
 		dot, dotAttr = "○ ", evoStyle{col: cAccent}
-		// Only the hollow connection indicator blinks; the name and its
-		// version stay readable.
 		if r.u.dotLit {
 			dotAttr.col = cRed
 		}
@@ -859,7 +781,6 @@ func (r *evoRender) drawTabBar(row, cx, sectionW int) {
 	rightX := cx + sectionW - len([]rune(name)) - len([]rune(dot))
 	r.put(rightX, row, dot, dotAttr)
 	r.put(rightX+len([]rune(dot)), row, name, nameAttr)
-	// The panel's top separator is accent; the active tab sits on a gap in it.
 	r.c.repeat(cx, row+1, sectionW, boxH, lineAttr)
 	if activeX >= 0 {
 		r.put(activeX, row+1, strings.Repeat(" ", activeW), lineAttr)
@@ -978,8 +899,6 @@ func (r *evoRender) drawControlsTwoCol(row, cx, mixerW int) int {
 
 func (r *evoRender) drawMixerSection(topRow, cx, secIdx int, compact bool) {
 	sections := r.u.flatMx()
-	// Defensive: never index past the spec the UI is bound to (a stale spec
-	// from the previously selected interface used to panic here).
 	if secIdx < 0 || secIdx >= len(sections) {
 		return
 	}
@@ -1012,8 +931,6 @@ func (r *evoRender) drawMixerSection(topRow, cx, secIdx int, compact bool) {
 	siw := r.sectionIW()
 	r.boxTop(topRow, cx, s.label, selSec, siw, boxAttr)
 	if muted && siw-len([]rune(s.label))-2 >= 4 {
-		// The [m] is the mute indicator: right-aligned on the frame line so
-		// every cell shows it in the same column, whatever the name length.
 		r.put(cx+siw-3, topRow, " [m]", evoStyle{col: cRed, bold: true})
 	}
 	row := topRow + 1
@@ -1106,8 +1023,6 @@ func evoMixOutputLabel(spec drivers.Spec, i int) string {
 
 func (r *evoRender) drawBusRoute(row, cx, width int) {
 	secOW := r.sectionIW() + 3
-	// The bus is the panel's accent route; only the unselected branch turns
-	// white, so the eye follows the selected MIX without losing the fork.
 	busAttr := evoStyle{col: cAccent}
 	rows := evoMixerRows(r.spec)
 	wall := map[int]bool{}
@@ -1128,8 +1043,6 @@ func (r *evoRender) drawBusRoute(row, cx, width int) {
 			up, down := wall[p], outWall[p]
 			switch {
 			case p == 0 && !up:
-				// Start the bus at the same column as the separator under
-				// the tabs ("la flèche doit commencer un peu plus tôt").
 				sb.WriteRune(busH)
 			case p == 0:
 				sb.WriteRune(busJStart)
@@ -1164,13 +1077,9 @@ func (r *evoRender) drawBusRoute(row, cx, width int) {
 	}
 	jx := cx + width - (3 + labelW)
 	mixOutput := r.u.mixBus
-	// Selected route: accent triangle + title. The other bus keeps its title
-	// in white (no triangle): the accent marks where the selection is, while
-	// both destinations stay readable.
 	selAttr := evoStyle{col: cAccent, bold: true}
 	unselAttr := evoVal
 	if !r.u.artistMix {
-		// Linked: both buses receive the same route, so both branches exist.
 		r.put(cx, row+1, busChars(jx-cx), busAttr)
 		r.put(jx, row+1, string(busJTDown), busAttr)
 		r.put(jx+1, row+1, string(arrowR)+" "+mixLabels[0], selAttr)
@@ -1179,17 +1088,11 @@ func (r *evoRender) drawBusRoute(row, cx, width int) {
 		return
 	}
 	if mixOutput == 0 {
-		// MIX 1|2: one straight horizontal run, no fork at all. MIX 3|4 is
-		// still named below in white as the inactive legend.
 		r.put(cx, row+1, busChars(jx-cx+1), busAttr)
 		r.put(jx+1, row+1, string(arrowR)+" "+mixLabels[0], selAttr)
-		// Reserve the arrow cell too, so the unselected title starts on the
-		// same column as the selected one instead of drifting left.
 		r.put(jx+3, row+2, mixLabels[1], unselAttr)
 		return
 	}
-	// MIX 3|4: the horizontal run ends ON the fork, which turns down to the
-	// selected label. MIX 1|2 stays named to the right of the corner in white.
 	r.put(cx, row+1, busChars(jx-cx), busAttr)
 	r.put(jx, row+1, string(busTR), busAttr)
 	r.put(jx+3, row+1, mixLabels[0], unselAttr)
@@ -1260,8 +1163,6 @@ func (r *evoRender) drawStatusBar(row, cx, sectionW int) int {
 		[]evoHint{{key: "s", desc: " save"}, {key: "o", desc: " load"}, {key: "q", desc: " close"}}, false)
 }
 
-// drawStatusBarWith is the EVO separator line and its right-aligned hints.
-// The UGM192 uses it too: same place for q close, without save/load.
 func (r *evoRender) drawStatusBarWith(row, cx, sectionW int, numBuf, unit string, hints []evoHint, vim bool) int {
 	dim := evoDim
 	if numBuf != "" {
@@ -1288,7 +1189,6 @@ func (r *evoRender) drawStatusBarWith(row, cx, sectionW int, numBuf, unit string
 	if numBuf != "" {
 		setKey, cancelKey := "↵", "Esc"
 		if vim {
-			// The UGM screen is not a 2D grid: l confirms and h cancels.
 			setKey, cancelKey = "↵/l", "Esc/h"
 		}
 		hints = append([]evoHint{
@@ -1343,8 +1243,6 @@ func (r *evoRender) controlsHelp() ([]evoHint, []evoHint) {
 			nav = append(nav, evoHint{key: "P", desc: " 48V"})
 		}
 	}
-	// The same evoAdjustStep table feeds the labels, so the legend shows the
-	// exact numbers the keys apply (dB/percent here, pans on the mixer).
 	set := []evoHint{
 		{key: "Ctrl+←→", desc: evoStepLabel("volume", true)},
 		{key: "Ctrl+Shift+←→", desc: evoStepLabel("volume", false)},
@@ -1376,8 +1274,6 @@ func (r *evoRender) mixerHelp() ([]evoHint, []evoHint) {
 		{key: "Ctrl+Shift+←→", desc: evoStepLabel(param, false)},
 		{key: "0-9", desc: " dial"},
 	}
-	// Two output pairs own the extra mix/artist actions. On a single-pair
-	// interface they are omitted, which also keeps the footer inside 59 cols.
 	if r.spec.NumOutPairs > 1 {
 		nav = append(nav,
 			evoHint{key: "M", desc: " mix", col: cCyan},
@@ -1419,7 +1315,6 @@ func (m model) evoConfigDir() string {
 }
 
 func (m model) evoScanFiles() []string {
-	// The built-in preset is always offered and can never be overwritten.
 	out := []string{drivers.ProtectedConfigName + ".json"}
 	entries, err := os.ReadDir(m.evoConfigDir())
 	if err != nil {
@@ -1437,17 +1332,12 @@ func (m model) evoScanFiles() []string {
 	return append(out, rest...)
 }
 
-// evoView renders the EVO screens with evotui's exact frame.
 func (m model) evoView() string {
 	w, h := m.contentSize()
 	pal := evoPalette()
 	if m.evo.mode != 0 {
 		return m.evoFilePicker(w, h, pal)
 	}
-	// The renderer must drive BOTH the layout and activeElements() from the
-	// same spec. Using m.status.Spec here while evo.spec was still empty (the
-	// device-selection loading window) made drawControlsTwoCol iterate the old
-	// device's groups against an empty activeElements() list and panic.
 	spec := m.evo.spec
 	if spec.ID == "" {
 		c := newEvoCanvas(w, h)
@@ -1473,8 +1363,6 @@ func (m model) evoView() string {
 	if cx < 0 {
 		cx = 0
 	}
-	// The renderer must drive both the layout and the body from the same
-	// resolved page: an old window id survives a card rebind.
 	u := m.evo
 	page, ok := m.currentPage()
 	if ok {
@@ -1482,8 +1370,6 @@ func (m model) evoView() string {
 	}
 	bodyH := evoControlsBodyH(u.groups())
 	if !m.hasBlock("controlsGrid") && m.hasBlock("mixerGrid") {
-		// drawMixerBody draws two sections around the bus; sectionH() is
-		// fixed at 10 columns-row (maxPan 2, evoMeterRows 1).
 		bodyH = 2*10 + 2
 	}
 	header := 0
@@ -1552,8 +1438,6 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 		row = 0
 	}
 	dim := evoDim
-	// The panel frame is the one accent surface here; everything inside it is
-	// plain white so the preset list reads like the rest of the interface.
 	frame := evoStyle{col: cAccent, bold: true}
 	pathStr := m.evoConfigDir() + "/"
 	maxPath := evoBoxIW - len([]rune(action)) - 5
@@ -1686,8 +1570,6 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 		{key: "↵/l", desc: " " + act},
 		{key: "q", desc: " close"},
 	}
-	// While a name is being typed, h/j/k/l/q are literal letters — do not
-	// promise them as back/confirm on this screen.
 	if (u.mode == 1 || u.renaming) && u.pickerEditable() {
 		hints[1].key, hints[2].key, hints[2].desc = "↵", "Esc", " cancel"
 	}
@@ -1713,11 +1595,6 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 	return c.render(pal)
 }
 
-// --- keys -------------------------------------------------------------------
-
-// evoAdjustKey maps the modified horizontal keys to a signed direction and
-// whether the coarse (Ctrl) step applies. Plain arrows/h/l are deliberately
-// absent: they keep navigating the panel.
 func evoAdjustKey(k string) (dir int, coarse bool, ok bool) {
 	switch k {
 	case "ctrl+left", "ctrl+h":
@@ -1732,8 +1609,6 @@ func evoAdjustKey(k string) (dir int, coarse bool, ok bool) {
 	return 0, false, false
 }
 
-// evoAdjustStep is the single step table: the legend is built from the same
-// numbers, so it cannot drift from the dispatch.
 func evoAdjustStep(param string, coarse bool) float64 {
 	switch param {
 	case "pan", "pan_l", "pan_r":
@@ -1748,9 +1623,6 @@ func evoAdjustStep(param string, coarse bool) float64 {
 	return evoFineDb
 }
 
-// evoOffline is true when a real session lost its interface. Writes are
-// refused then: they would otherwise land in the persistent DEMO state while
-// the panel still shows the last real values.
 func (m model) evoOffline() bool { return !m.session.canWrite() }
 
 func (u *evoUI) setStatus(msg string, err bool) {
@@ -1758,33 +1630,23 @@ func (u *evoUI) setStatus(msg string, err bool) {
 	u.statusGen++
 }
 
-// evoStatusExpireMsg clears an EVO status line once its timer fires. The TUI's
-// View runs on a model copy, so the status cannot be aged out at draw time the
-// way evotui's curses loop does; a tick carries the expiry instead.
 type evoStatusExpireMsg struct{ gen int }
 
 func evoStatusTick(gen int) tea.Cmd {
 	return tea.Tick(3*time.Second, func(time.Time) tea.Msg { return evoStatusExpireMsg{gen: gen} })
 }
 
-// evoDotBlinkMsg drives the online connection dot's accent/white pulse. It is
-// deliberately a model tick, not a render-time animation: Bubble Tea only
-// repaints when a message arrives.
 type evoDotBlinkMsg struct{}
 
 func evoDotBlinkTick() tea.Cmd {
 	return tea.Tick(700*time.Millisecond, func(time.Time) tea.Msg { return evoDotBlinkMsg{} })
 }
 
-// evoStatus sets a status line and returns the cmd that will expire it.
 func (u *evoUI) evoStatus(msg string, err bool) tea.Cmd {
 	u.setStatus(msg, err)
 	return evoStatusTick(u.statusGen)
 }
 
-// isEvoDevice reports whether the selected interface is an Audient EVO
-// (EVO 4 / EVO 8). Those screens are drawn by the faithful evotui port in
-// this file instead of the tui-kit picker.
 func (m model) isEvoDevice() bool {
 	switch m.preset {
 	case "evo8", "evo4":
@@ -1794,7 +1656,6 @@ func (m model) isEvoDevice() bool {
 	case "auto":
 		return m.status.Spec.Backend == drivers.BackendEvoRaw
 	}
-	// Tests and very early startup have no card bound yet.
 	return m.deviceID == drivers.DevEVO8 || m.deviceID == drivers.DevEVO4
 }
 
@@ -1827,10 +1688,6 @@ func (m *model) evoEnter() {
 	m.evo.clearAnims()
 }
 
-// evoRebindSpec re-points the EVO view at the current status's spec without
-// resetting the screen the user is on. A device swap (EVO 4 -> EVO 8) can
-// change the mixer's section count, so every index is re-clamped: indexing the
-// old spec's section list against the new layout was a hard panic.
 func (m *model) evoRebindSpec() {
 	m.evo.spec = m.status.Spec
 	if groups := len(evoGroups(m.evo.spec)); m.evo.sub >= groups {
@@ -1870,13 +1727,9 @@ func (m *model) evoQuitConfirm() tea.Cmd {
 	return nil
 }
 
-// evoCloseCard leaves a card interface from any page. `q` uses it everywhere;
-// Esc uses it after clearing a numeric buffer or a transient status line.
 func (m *model) evoCloseCard() tea.Cmd {
 	u := &m.evo
 	m.pop()
-	// Keep the rendered screen and the nav stack in step: leaving the mixer
-	// with close must land on CONTROLS, not keep the mixer on screen.
 	if m.top() == scrMixer {
 		u.setWindow(evoWinMixer)
 	} else if m.hasBlock("controlsGrid") {
@@ -1899,8 +1752,6 @@ func (m *model) evoKey(k string) tea.Cmd {
 	}
 	switch k {
 	case "q":
-		// On card surfaces q is CLOSE, from any page: no quit prompt and no
-		// two-step Esc dance around a status line or numeric buffer.
 		return m.evoCloseCard()
 	case "esc", "backspace":
 		if k == "backspace" && u.numBuf != "" {
@@ -1970,8 +1821,6 @@ func (m *model) evoKey(k string) tea.Cmd {
 	return m.evoMixerKey(k)
 }
 
-// evoClampCursor keeps the row index when crossing columns: IN 3 -> OUT 3|4
-// where possible, clamped to the shorter column.
 func (m *model) evoClampCursor() {
 	els := m.evo.activeElements()
 	if len(els) == 0 {
@@ -1986,8 +1835,6 @@ func (m *model) evoClampCursor() {
 func (m *model) evoControlsKey(k string) tea.Cmd {
 	els := m.evo.activeElements()
 	ngroups := len(evoGroups(m.evo.spec))
-	// Ctrl/Ctrl+Shift + horizontal edits the selected value; plain arrows and
-	// h/l keep moving the cursor exactly as before.
 	if dir, coarse, ok := evoAdjustKey(k); ok {
 		return m.evoAdjust(dir, coarse)
 	}
@@ -2013,8 +1860,6 @@ func (m *model) evoControlsKey(k string) tea.Cmd {
 	case "O":
 		return m.evoToggleMonoStereo()
 	case "r":
-		// One value back to its neutral: input gains 0 dB, output volumes at
-		// the minimum, monitor 50.
 		if m.evo.cursor >= len(els) {
 			return nil
 		}
@@ -2189,8 +2034,6 @@ func (m *model) evoSelectMx(idx int) {
 	m.evo.mxParam = len(sections[idx].params) - 1
 }
 
-// readBus is the bus whose state the mixer panel shows. With Artist Mix off
-// both output pairs are unified, so the panel always reads bus 0.
 func (u *evoUI) readBus() int {
 	if !u.artistMix {
 		return 0
@@ -2198,16 +2041,10 @@ func (u *evoUI) readBus() int {
 	return u.mixBus
 }
 
-// evoMxMuted reads a mixer section's return mute. Every row, including the PC
-// playback sources, is muted here: the mixer's mute silences the send into the
-// bus without touching the output master the Controls page owns.
 func (m *model) evoMxMuted(key string) bool {
 	return m.status.Mixer[drivers.MixerKey(key, m.evo.readBus())].Muted
 }
 
-// evoMxToggleMute silences the selected source's send on the mix bus (its
-// return mute), so a PC row mutes the PC audio without dropping a hardware
-// output. The record path and the Controls output mute are untouched.
 func (m *model) evoMxToggleMute() tea.Cmd {
 	if m.evoOffline() {
 		return m.evo.evoStatus("interface offline — reconnecting", true)
@@ -2248,8 +2085,6 @@ func (m *model) evoMixerKey(k string) tea.Cmd {
 		return nil
 	}
 	nparams := len(sections[m.evo.mxSection].params)
-	// Ctrl/Ctrl+Shift + horizontal edits the selected parameter. Plain arrows
-	// and h/l keep their column/source navigation.
 	if dir, coarse, ok := evoAdjustKey(k); ok {
 		return m.evoMxAdjust(dir, coarse)
 	}
@@ -2399,8 +2234,6 @@ func (m *model) evoMxSetValTo(key, param string, val float64) tea.Cmd {
 	return nil
 }
 
-// evoMxMaxForKey: mixer outputs (PC/LOOP sources) stop at 0 dB; only the
-// input sends keep the +6 dB headroom.
 func evoMxMaxForKey(key string) float64 {
 	if strings.HasPrefix(key, "output") {
 		return 0
@@ -2422,7 +2255,6 @@ func evoMxDefault(param string) float64 {
 	return 0
 }
 
-// evoResetMxParam resets the selected mixer parameter to its neutral default.
 func (m *model) evoResetMxParam() tea.Cmd {
 	sections := m.evo.flatMx()
 	if m.evo.mxSection >= len(sections) {
@@ -2436,8 +2268,6 @@ func (m *model) evoResetMxParam() tea.Cmd {
 	return m.evoMxSetValTo(s.key, param, evoMxDefault(param))
 }
 
-// evoResetMixer resets the active mixer only: the selected Artist Mix bus
-// when it is on, or both linked buses when it is off.
 func (m *model) evoResetMixer() tea.Cmd {
 	if m.evoOffline() {
 		return m.evo.evoStatus("interface offline — reconnecting", true)
@@ -2483,7 +2313,6 @@ func (m *model) evoResetMixer() tea.Cmd {
 	}, what)
 }
 
-// evoResetControls resets only the Controls page and leaves the mixer alone.
 func (m *model) evoResetControls() tea.Cmd {
 	if m.evoOffline() {
 		return m.evo.evoStatus("interface offline — reconnecting", true)
@@ -2505,8 +2334,6 @@ func (m *model) evoResetControls() tea.Cmd {
 	}, "controls reset")
 }
 
-// evoToggleMonoStereo links or splits the input/output pair under the cursor.
-// Only 1|2 and 3|4 are legal: no cross-pair combinations exist.
 func (m *model) evoToggleMonoStereo() tea.Cmd {
 	els := m.evo.activeElements()
 	if m.evo.cursor >= len(els) {
@@ -2526,8 +2353,6 @@ func (m *model) evoToggleMonoStereo() tea.Cmd {
 	} else {
 		return nil
 	}
-	// Keep the value set of the mode we are leaving, then restore the one we
-	// are entering: neither layout may overwrite the other.
 	if m.evo.modesSet {
 		if isInput {
 			m.evoCaptureInputPair(pair)
@@ -2564,8 +2389,6 @@ func (m *model) evoToggleMonoStereo() tea.Cmd {
 	return m.evoApplyModePair(pair, false, fmt.Sprintf("OUT %d|%d: %s", a, b, state))
 }
 
-// evoSeedModeValues snapshots the current hardware levels into both layouts.
-// Called once, so a first split/link never discards either mode's settings.
 func (m *model) evoSeedModeValues() {
 	st := m.status
 	for p := 0; p < st.Spec.NumOutPairs; p++ {
@@ -2590,8 +2413,6 @@ func (m *model) evoSeedModeValues() {
 	m.evo.modesSet = true
 }
 
-// evoCaptureInputPair stores the current gain/mute of one input pair in the
-// layout it is currently using. The other layout keeps its snapshot.
 func (m *model) evoCaptureInputPair(pair int) {
 	st := m.status
 	if m.evo.inStereo[pair] {
@@ -2607,7 +2428,6 @@ func (m *model) evoCaptureInputPair(pair int) {
 	}
 }
 
-// evoCaptureOutputPair is the same for one output pair.
 func (m *model) evoCaptureOutputPair(pair int) {
 	st := m.status
 	if m.evo.outMono[pair] {
@@ -2623,7 +2443,6 @@ func (m *model) evoCaptureOutputPair(pair int) {
 	}
 }
 
-// evoApplyModePair pushes the newly selected layout of one pair to hardware.
 func (m *model) evoApplyModePair(pair int, isInput bool, what string) tea.Cmd {
 	u := &m.evo
 	spec := m.evo.spec
@@ -2706,8 +2525,6 @@ func (u *evoUI) pickerMove(delta int, wrap bool) {
 
 func (m *model) evoPickerKey(k string) tea.Cmd {
 	u := &m.evo
-	// In the live name field h/j/k/l are letters, not navigation. Handle them
-	// before the switch so a preset called "jack" can be typed.
 	if (u.mode == 1 || u.renaming) && u.pickerEditable() {
 		switch k {
 		case "h", "j", "k", "l", "q":
@@ -2784,8 +2601,6 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 		u.mode = 0
 		return nil
 	case "q":
-		// q closes the preset picker from any row, like everywhere else on
-		// the card; it is a literal letter only while a name is being typed.
 		u.mode = 0
 		u.renaming = false
 		return nil
@@ -2847,7 +2662,6 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 			return u.evoStatus("name your config first", true)
 		}
 		if strings.EqualFold(name, drivers.ProtectedConfigName) {
-			// Never overwrite the built-in preset: force a fresh name.
 			u.fileInput = ""
 			u.caretPos = 0
 			return u.evoStatus("“"+drivers.ProtectedConfigName+"” is read-only — name a new config", true)
@@ -2877,9 +2691,6 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 	return nil
 }
 
-// pickerInsertChar inserts one printable character at the caret, capped to
-// the field. Shared by ordinary typing and the h/j/k/l letters that would
-// otherwise be swallowed by the list keys.
 func (u *evoUI) pickerInsertChar(k string) {
 	maxLen := evoBoxIW - len("File: ") - len(".json") - 1
 	if len(u.fileInput) < maxLen {
@@ -2888,8 +2699,6 @@ func (u *evoUI) pickerInsertChar(k string) {
 	}
 }
 
-// pickerEditable reports whether the save picker's name field accepts typing:
-// while renaming, or while the "new preset" slot is selected.
 func (u *evoUI) pickerEditable() bool {
 	return u.renaming || u.fileCursor >= len(u.fileList)
 }
@@ -2901,7 +2710,6 @@ func evoValidName(name string) error {
 	return nil
 }
 
-// evoCommitRename renames the file picked for rename, then re-reads the list.
 func (m *model) evoCommitRename(name string) tea.Cmd {
 	u := &m.evo
 	if name == "" {
@@ -2964,7 +2772,6 @@ func (m *model) evoLoadFrom(path string) tea.Cmd {
 	}, "")
 }
 
-// evoLoadDefault applies the built-in, read-only preset.
 func (m *model) evoLoadDefault() tea.Cmd {
 	if m.evoOffline() {
 		return m.evo.evoStatus("interface offline — default not applied", true)

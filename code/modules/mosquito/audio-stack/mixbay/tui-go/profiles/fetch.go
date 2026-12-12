@@ -19,27 +19,20 @@ import (
 	"time"
 )
 
-// DefaultRepoURL is the community repo. It can be replaced with
-// $MIXBAY_PROFILES_URL or profiles-set-url, so a fork/mirror works unchanged.
 const DefaultRepoURL = "https://raw.githubusercontent.com/kepalegars/mosquito-mixbay-profiles/main"
 
-// IndexCard is one row of index.json. sha256 makes a download verifiable even
-// when the index and card come from different requests.
 type IndexCard struct {
-	ID      string `json:"id"`
-	Display string `json:"display"`
-	Vendor  string `json:"vendor"`
-	Version string `json:"version"`
-	Native  bool   `json:"native"`
-	Path    string `json:"path"`
-	SHA256  string `json:"sha256"`
-	// Upstream is the optional direct card URL exported from the card, so a
-	// fresh install learns it even before opening the card.
+	ID       string  `json:"id"`
+	Display  string  `json:"display"`
+	Vendor   string  `json:"vendor"`
+	Version  string  `json:"version"`
+	Native   bool    `json:"native"`
+	Path     string  `json:"path"`
+	SHA256   string  `json:"sha256"`
 	Upstream string  `json:"upstream,omitempty"`
 	Credits  Credits `json:"credits,omitempty"`
 }
 
-// Index is the repo entry point.
 type Index struct {
 	SchemaVersion int                    `json:"schema_version"`
 	Name          string                 `json:"name"`
@@ -48,13 +41,10 @@ type Index struct {
 	Integrations  map[string]Integration `json:"integrations,omitempty"`
 }
 
-// Integration is the profile-owned tooling a card asks for by name
-// (spec.setup). Its files are code, so they live outside cards/ and every file
-// is pinned by sha256 in the index.
 type Integration struct {
 	Version string            `json:"version"`
 	Path    string            `json:"path"`
-	Files   map[string]string `json:"files"` // file name -> sha256
+	Files   map[string]string `json:"files"`
 }
 
 func (ix Index) Card(id string) (IndexCard, bool) {
@@ -66,7 +56,6 @@ func (ix Index) Card(id string) (IndexCard, bool) {
 	return IndexCard{}, false
 }
 
-// RepoURL resolves the configured raw base URL.
 func RepoURL() string {
 	if v := strings.TrimSpace(os.Getenv("MIXBAY_PROFILES_URL")); v != "" {
 		return normalizeRepoURL(v)
@@ -83,8 +72,6 @@ func RepoURL() string {
 	return DefaultRepoURL
 }
 
-// RepoPageURL is the browser page matching the configured raw base, so opening
-// the community repo also works with a fork or mirror.
 func RepoPageURL() string {
 	u := RepoURL()
 	if rest, ok := strings.CutPrefix(u, "https://raw.githubusercontent.com/"); ok {
@@ -96,10 +83,6 @@ func RepoPageURL() string {
 	return u
 }
 
-// SetRepoURL persists a mirror/repo URL and returns the normalized value.
-// The index is the root of trust (card and integration checksums come from
-// it), so plain http is refused except for a loopback mirror, where there is
-// no network to intercept.
 func SetRepoURL(raw string) (string, error) {
 	target := normalizeRepoURL(strings.TrimSpace(raw))
 	u, err := url.Parse(target)
@@ -116,10 +99,10 @@ func SetRepoURL(raw string) (string, error) {
 	if err := WriteFileAtomic(path, append(data, '\n')); err != nil {
 		return "", err
 	}
+	_ = os.Remove(revisionFile())
 	return target, nil
 }
 
-// loopbackHost reports whether a mirror host cannot leave the machine.
 func loopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -128,8 +111,6 @@ func loopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// normalizeRepoURL turns a GitHub web URL into its raw base so users can paste
-// the address they see in a browser.
 func normalizeRepoURL(u string) string {
 	u = strings.TrimSuffix(strings.TrimSpace(u), "/")
 	u = strings.TrimSuffix(u, "/index.json")
@@ -146,7 +127,6 @@ func normalizeRepoURL(u string) string {
 	return u
 }
 
-// HTTPClient is replaceable in tests.
 var HTTPClient = &http.Client{Timeout: 15 * time.Second}
 
 func get(ctx context.Context, url string) ([]byte, error) {
@@ -169,8 +149,6 @@ func get(ctx context.Context, url string) ([]byte, error) {
 	return body, nil
 }
 
-// ValidateIndex rejects an index with duplicate ids, unsafe paths or bad
-// digests before anything touches the local store.
 func ValidateIndex(ix Index) error {
 	if ix.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("index schema_version = %d, want %d", ix.SchemaVersion, SchemaVersion)
@@ -217,8 +195,6 @@ func ValidateIndex(ix Index) error {
 	return nil
 }
 
-// IntegrationDir is where a profile-owned integration is unpacked, one folder
-// per setup name (oscmix, evo-raw). Nothing here ships with Mixbay.
 func IntegrationDir(name string) string {
 	dir := os.Getenv("XDG_DATA_HOME")
 	if dir == "" {
@@ -228,8 +204,6 @@ func IntegrationDir(name string) string {
 	return filepath.Join(dir, "mosquitomixbay", "integrations", name)
 }
 
-// EnsureIntegration downloads the files a setup name needs, verifying each
-// sha256 from the index. A matching local copy is reused without a download.
 func EnsureIntegration(ctx context.Context, name string) (string, error) {
 	if !ValidID(name) {
 		return "", fmt.Errorf("invalid integration name %q", name)
@@ -295,16 +269,18 @@ func integrationReady(dir string, integ Integration) bool {
 		if got.Files[file] != sum {
 			return false
 		}
-		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return false
+		}
+		h := sha256.Sum256(data)
+		if hex.EncodeToString(h[:]) != sum {
 			return false
 		}
 	}
 	return true
 }
 
-// FetchUpstreamCard downloads a card from the direct URL it declares. The URL
-// must belong to the official profiles repo, and the card is validated like
-// any import before it can replace anything.
 func FetchUpstreamCard(ctx context.Context, id, url string) (Card, error) {
 	if !ValidUpstreamURL(url) {
 		return Card{}, fmt.Errorf("%s: refusing upstream URL %q", id, url)
@@ -326,9 +302,6 @@ func FetchUpstreamCard(ctx context.Context, id, url string) (Card, error) {
 	return c, nil
 }
 
-// CheckUpstreams fetches the direct URL of every installed card that declares
-// one. A failure is not an error: offline is normal and the published index
-// stays the fallback.
 func CheckUpstreams(ctx context.Context) map[string]Card {
 	out := map[string]Card{}
 	ix, _ := FetchIndex(ctx)
@@ -358,8 +331,6 @@ func CheckUpstreams(ctx context.Context) map[string]Card {
 	return out
 }
 
-// DeployCard installs a card that was already fetched and validated (the
-// direct-upstream update path). It follows the same rules as an import.
 func DeployCard(c Card) error {
 	if errs := Errors(Validate(c)); len(errs) > 0 {
 		return fmt.Errorf("%s: %s", c.Spec.ID, errs[0])
@@ -368,14 +339,29 @@ func DeployCard(c Card) error {
 	return deployCard(c, IndexCard{ID: c.Spec.ID, SHA256: hex.EncodeToString(sum[:])}, "upstream")
 }
 
-// FetchIndex downloads and validates index.json.
 func FetchIndex(ctx context.Context) (Index, error) {
 	return FetchIndexAt(ctx, RepoURL())
+}
+
+func loopbackBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	return u.Scheme == "http" && loopbackHost(u.Hostname())
 }
 
 func FetchIndexAt(ctx context.Context, base string) (Index, error) {
 	body, err := get(ctx, strings.TrimSuffix(base, "/")+"/index.json")
 	if err != nil {
+		return Index{}, err
+	}
+	sigBody, sigErr := get(ctx, strings.TrimSuffix(base, "/")+"/"+IndexSigFile)
+	if sigErr != nil {
+		if !loopbackBase(base) {
+			return Index{}, fmt.Errorf("index.json: missing %s (unsigned repo refused)", IndexSigFile)
+		}
+	} else if err := VerifyIndexSignature(body, sigBody); err != nil {
 		return Index{}, err
 	}
 	var ix Index
@@ -385,7 +371,11 @@ func FetchIndexAt(ctx context.Context, base string) (Index, error) {
 	if err := ValidateIndex(ix); err != nil {
 		return Index{}, err
 	}
-	_ = saveIndexCache(body)
+	if err := checkRevision(ix.Revision); err != nil {
+		return Index{}, err
+	}
+	_ = saveIndexCache(body, sigBody)
+	_ = recordRevision(ix.Revision)
 	return ix, nil
 }
 
@@ -398,22 +388,72 @@ func indexCacheFile() string {
 	return filepath.Join(dir, "mosquitomixbay", "profiles-index.json")
 }
 
-func saveIndexCache(data []byte) error {
-	return WriteFileAtomic(indexCacheFile(), data)
+func indexSigCacheFile() string { return indexCacheFile() + ".sig" }
+
+func saveIndexCache(data, sig []byte) error {
+	if err := WriteFileAtomic(indexCacheFile(), data); err != nil {
+		return err
+	}
+	if len(sig) == 0 {
+		return os.Remove(indexSigCacheFile())
+	}
+	return WriteFileAtomic(indexSigCacheFile(), sig)
 }
 
-// CachedIndex returns the last successfully fetched index, so the library
-// screen still lists known cards offline.
 func CachedIndex() (Index, error) {
 	data, err := os.ReadFile(indexCacheFile())
 	if err != nil {
+		return Index{}, err
+	}
+	sig, sigErr := os.ReadFile(indexSigCacheFile())
+	if sigErr != nil {
+		if !loopbackBase(RepoURL()) {
+			return Index{}, fmt.Errorf("cached index: missing %s", IndexSigFile)
+		}
+	} else if err := VerifyIndexSignature(data, sig); err != nil {
 		return Index{}, err
 	}
 	var ix Index
 	if err := json.Unmarshal(data, &ix); err != nil {
 		return Index{}, err
 	}
-	return ix, ValidateIndex(ix)
+	if err := ValidateIndex(ix); err != nil {
+		return Index{}, err
+	}
+	if err := checkRevision(ix.Revision); err != nil {
+		return Index{}, err
+	}
+	return ix, nil
+}
+
+func revisionFile() string { return filepath.Join(ConfigDir(), "profiles-revision") }
+
+func checkRevision(rev string) error {
+	if rev == "" {
+		return nil
+	}
+	last, err := os.ReadFile(revisionFile())
+	if err != nil {
+		return nil
+	}
+	if strings.TrimSpace(string(last)) <= rev {
+		return nil
+	}
+	if strings.TrimSpace(os.Getenv("MIXBAY_ALLOW_DOWNGRADE")) != "" {
+		return nil
+	}
+	return fmt.Errorf("index revision %s is older than the last accepted %s (set MIXBAY_ALLOW_DOWNGRADE=1 to override)", rev, strings.TrimSpace(string(last)))
+}
+
+func recordRevision(rev string) error {
+	if rev == "" {
+		return nil
+	}
+	last, _ := os.ReadFile(revisionFile())
+	if strings.TrimSpace(string(last)) >= rev {
+		return nil
+	}
+	return WriteFileAtomic(revisionFile(), []byte(rev+"\n"))
 }
 
 func fetchCard(ctx context.Context, base string, ic IndexCard) (Card, error) {
@@ -438,30 +478,23 @@ func fetchCard(ctx context.Context, base string, ic IndexCard) (Card, error) {
 	return c, nil
 }
 
-// ImportResult reports one card of a bulk import.
 type ImportResult struct {
 	ID      string `json:"id"`
 	Display string `json:"display"`
 	Version string `json:"version"`
 	Updated bool   `json:"updated"`
-	// Setup is the card's named integration to run after the download
-	// ("oscmix", "douze"), empty when it needs none.
-	Setup string `json:"setup,omitempty"`
-	Err   error  `json:"-"`
+	Setup   string `json:"setup,omitempty"`
+	Err     error  `json:"-"`
 }
 
 // Import downloads the selected profiles from the repo and deploys them.
 // Only the card JSON is fetched; captures and raw sessions stay remote.
 //
 // shortcut: card.json only; add opt-in capture download when a screen uses it
-// (TODO-PROFILES.md §7).
+// (TODO-PROFILES.md §5).
 func Import(ctx context.Context, ids []string) ([]ImportResult, error) {
 	var out []ImportResult
 	var remote []string
-	// A card shipped in the binary installs without the network. That path is
-	// the one the Move takes at plug-in: the profile must exist before the
-	// user answers anything, and waiting on a repo fetch there is a delay for
-	// nothing. An installed card still goes through the repo, so updates work.
 	for _, id := range ids {
 		if _, err := os.Stat(upstreamFile(id)); err != nil && IsNative(id) {
 			c, was, err := InstallNative(id)
@@ -519,7 +552,6 @@ func Import(ctx context.Context, ids []string) ([]ImportResult, error) {
 	return out, nil
 }
 
-// deployCard writes one card atomically, preserving the user override folder.
 func deployCard(c Card, ic IndexCard, revision string) error {
 	id := c.Spec.ID
 	if err := os.MkdirAll(filepath.Dir(upstreamFile(id)), 0o755); err != nil {
@@ -539,19 +571,14 @@ func deployCard(c Card, ic IndexCard, revision string) error {
 	return writeMeta(id, best)
 }
 
-// Offer is the connection-time suggestion: install a missing profile or update
-// a stale one.
 type Offer struct {
 	ID      string    `json:"id"`
 	Display string    `json:"display"`
 	Version string    `json:"version"`
-	Kind    string    `json:"kind"` // install | update
+	Kind    string    `json:"kind"`
 	Index   IndexCard `json:"-"`
 }
 
-// CheckUpdates compares connected interface ids/names with the repo index.
-// Network failures are swallowed (offline is normal); the caller keeps the
-// local profiles it already has.
 func CheckUpdates(ctx context.Context, entries []ConnEntry) ([]Offer, error) {
 	ix, err := FetchIndex(ctx)
 	if err != nil {
@@ -579,15 +606,12 @@ func CheckUpdates(ctx context.Context, entries []ConnEntry) ([]Offer, error) {
 	return out, nil
 }
 
-// ConnEntry is the subset of the connection log this package needs.
 type ConnEntry struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Match string `json:"match"`
 }
 
-// MatchEntry resolves a connected interface against the repo index with the
-// same longest-display rule the hotplug prompt uses.
 func MatchEntry(ix Index, e ConnEntry) (IndexCard, bool) { return matchEntry(ix, e) }
 
 func matchEntry(ix Index, e ConnEntry) (IndexCard, bool) {
@@ -599,19 +623,13 @@ func matchEntry(ix Index, e ConnEntry) (IndexCard, bool) {
 	if name == "" {
 		return IndexCard{}, false
 	}
-	// ALSA often reports a compact model ("EVO8", "UGM192", "SSL12") while the
-	// display has spaces ("Audient EVO 8"). Compare a spacing-punctuation-free
-	// form too, or those native cards never match the repo.
 	nName, nEntry := alnum(name), alnum(entryName)
-	// Exact display first: "RME Fireface UFX" must never resolve to "…UFX II".
 	for _, ic := range ix.Cards {
 		d := strings.ToLower(ic.Display)
 		if d != "" && (d == name || d == entryName) {
 			return ic, true
 		}
 	}
-	// Then the LONGEST display contained in the entry: the RME names nest, so
-	// "RME Fireface UFX III" has to beat "RME Fireface UFX II" and "…UFX".
 	best, bestLen := IndexCard{}, 0
 	for _, ic := range ix.Cards {
 		d := strings.ToLower(ic.Display)
@@ -622,7 +640,6 @@ func matchEntry(ix Index, e ConnEntry) (IndexCard, bool) {
 	if bestLen > 0 {
 		return best, true
 	}
-	// Same two passes on the compact form.
 	for _, ic := range ix.Cards {
 		d := alnum(strings.ToLower(ic.Display))
 		if d != "" && (d == nName || d == nEntry) {
@@ -639,8 +656,6 @@ func matchEntry(ix Index, e ConnEntry) (IndexCard, bool) {
 	if bestLen > 0 {
 		return best, true
 	}
-	// Finally a short entry name inside a display, and only when exactly one
-	// card matches: an ambiguous family must not offer the wrong mixer.
 	var only IndexCard
 	matches := 0
 	for _, ic := range ix.Cards {
@@ -655,7 +670,6 @@ func matchEntry(ix Index, e ConnEntry) (IndexCard, bool) {
 	return IndexCard{}, false
 }
 
-// alnum keeps only a-z0-9 so "EVO8", "EVO 8" and "Evo-8" compare equal.
 func alnum(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -666,11 +680,8 @@ func alnum(s string) string {
 	return b.String()
 }
 
-// VersionLess compares dotted numeric versions ("1.2.0" < "1.10.0").
 func VersionLess(a, b string) bool { return versionLess(a, b) }
 
-// versionLess compares dotted numeric versions ("1.2.0" < "1.10.0"). Missing
-// or non-numeric parts compare as 0, which is fine for card metadata.
 func versionLess(a, b string) bool {
 	as, bs := strings.Split(strings.TrimPrefix(a, "v"), "."), strings.Split(strings.TrimPrefix(b, "v"), ".")
 	for i := 0; i < len(as) || i < len(bs); i++ {
@@ -688,7 +699,6 @@ func versionLess(a, b string) bool {
 	return false
 }
 
-// SortedOffers is a small helper for stable UI messages.
 func SortedOffers(in []Offer) []Offer {
 	out := append([]Offer(nil), in...)
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

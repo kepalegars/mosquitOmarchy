@@ -53,8 +53,6 @@ func TestLiveSessionFreezesAndReconnects(t *testing.T) {
 	}
 }
 
-// A user refresh after unplugging asks Status(), which returns DEMO. That
-// payload must not demote a live session.
 func TestLiveSessionDemoCannotDemoteLive(t *testing.T) {
 	s := liveSession{}
 	live := drivers.Status{Online: true, Inputs: []drivers.InputState{{GainDb: 12}}}

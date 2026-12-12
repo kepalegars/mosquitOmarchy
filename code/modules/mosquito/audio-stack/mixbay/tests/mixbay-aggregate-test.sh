@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Guard smoke test: one pw-mon removal event must trigger exactly one repair.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Restore must execute every install.list row and report module failures.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -136,9 +135,6 @@ YES=1 RESTORE_DEPLOY_HYPRLAND=no RESTORE_DEPLOY_VST=no RESTORE_DEPLOY_REAPER=yes
   restore_backup "$TMP/restore.tar.gz"
 [[ $sudo_primes == 1 && $module_runs == 1 && $reaper_runs == 1 ]]
 
-# Preinstalls are recorded as the stock packages the user UNchecked; a restore
-# removes exactly those, in one call, without a package install or a pacman
-# database sync (a removal does not need the sync DB).
 dropped=()
 run_remove_preinstalls(){ dropped+=("$*"); }
 sync_before=$package_sync_calls

@@ -6,9 +6,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// Starting a rescan shows progress in place: the cursor turns into a
-// spinner on the row, a toast says what is happening, and the cursor
-// never leaves the option.
 func TestRescanShowsProgressInPlace(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings}
@@ -27,7 +24,6 @@ func TestRescanShowsProgressInPlace(t *testing.T) {
 	}
 }
 
-// Esc mid-scan cancels and STAYS in Settings: no pop, no late results.
 func TestEscCancelsRescanAndStays(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings}
@@ -43,7 +39,6 @@ func TestEscCancelsRescanAndStays(t *testing.T) {
 	if got2.scanBusy {
 		t.Fatal("scanBusy still set after Esc")
 	}
-	// The late result of the cancelled sweep is dropped.
 	mm3, _ := got2.update(rescanMsg{gen: gen, items: []Item{{Display: "X", Value: "vst:vst2:/x/X.dll"}}})
 	got3, _ := mm3.(model)
 	if got3.top() != scrSettings {
@@ -51,8 +46,6 @@ func TestEscCancelsRescanAndStays(t *testing.T) {
 	}
 }
 
-// A rescan that finds orphans REPLACES settings instead of pushing over
-// it: one Esc leaves the untracked page, not two.
 func TestRescanOrphansReplaceSettings(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings}

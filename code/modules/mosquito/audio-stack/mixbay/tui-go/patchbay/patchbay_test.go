@@ -67,7 +67,6 @@ func TestSaveAndApply(t *testing.T) {
 	}
 	defer func() { runCommand = old }()
 
-	// Pretend nothing is linked yet, but the hardware/ports are present.
 	empty := g
 	empty.Links = nil
 	res, err := Apply(p, empty, false)
@@ -192,8 +191,6 @@ func TestListEmpty(t *testing.T) {
 	}
 }
 
-// pw-dump sometimes stringifies audio.position; it must become real channels,
-// not one string per bracket and comma.
 func TestRawStringsParsesStringifiedPosition(t *testing.T) {
 	got := rawStrings(map[string]any{"audio.position": `["FC", "LFE"]`}, "audio.position")
 	if strings.Join(got, ",") != "FC,LFE" {

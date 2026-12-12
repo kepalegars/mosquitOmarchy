@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# live-mode — Omarchy live mode orchestrator (performance-audio session).
-# Invoked by user: live-mode on|off|status|toggle|manage
-# sudoers NOPASSWD entry for live-mode-root handles privileged ops.
-# Managed by code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh
-#
-# Live mode deliberately does NOT run mega-caffeine. It replicates only
-# mega-caffeine's sleep management (lid-close inhibition + stay-awake
-# indicator) under its own name, never applies a screen tint, and turns any
-# running mega-caffeine session off when it ends. The manage TUI configures
-# the NEXT session and is meant to be used while live mode is off.
 
 set -euo pipefail
 
@@ -26,7 +16,6 @@ MEGA_CAFFEINE="$HOME/.local/bin/mega-caffeine"
 PIPEWIRE_SETTINGS="$REAL_HOME/.local/bin/mosquitomarchy-pipewire-settings"
 CAFFEINE_STATE_DIR="$REAL_HOME/.local/state/caffeine"
 
-# Single-instance PID file for the Live Manager TUI (see the gate below).
 MANAGER_PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/mosquito-live-mode.pid"
 MANAGER_SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
 
@@ -50,9 +39,6 @@ EOF
   exit 1
 }
 
-# ---------------------------------------------------------------------------
-# Settings (written by the Live Manager TUI, read here and by the watchdog)
-# ---------------------------------------------------------------------------
 
 THERMAL_LIMIT_C=85
 CLOSE_APPS=yes
@@ -68,21 +54,10 @@ PIPEWIRE_AUTOLOCK=yes
 LOCK_OUTPUT_VOLUME=yes
 AGGREGATE_LOCK=yes
 GUARD_AUDIO=yes
+PIN_AUDIO_DEFAULTS=yes
+MUTE_SYSTEM_SOUNDS=no
 
 load_settings() {
-  # Defaults FIRST, then the file, then normalisation.
-  #
-  # The order matters under `set -u`: the normalisation lines used to reference
-  # each variable before anything had assigned it, so a settings file written by
-  # an older version — one missing a key — aborted the whole command with
-  # "VAR: unbound variable". Reading a variable is what trips it, not the
-  # assignment that would have supplied the default. Assigning first means a
-  # partial file is a normal file.
-  #
-  # The fence default is "no" and, unlike the others, only an explicit "yes"
-  # turns it on: this one blocks pacman, and defaulting a setting that breaks
-  # package management because a file says nothing is exactly the mistake the
-  # unconditional fence already made once.
   THERMAL_LIMIT_C=85
   CLOSE_APPS=yes
   CLOSE_APPS_LIST="Superwhisper"
@@ -98,57 +73,33 @@ load_settings() {
   LOCK_OUTPUT_VOLUME=yes
   AGGREGATE_LOCK=yes
   GUARD_AUDIO=yes
+  PIN_AUDIO_DEFAULTS=yes
+  MUTE_SYSTEM_SOUNDS=no
   FENCE_PACKAGES=no
   [[ -f $CONFIG_FILE ]] && source "$CONFIG_FILE" || true
 
   case $THERMAL_LIMIT_C in 95|90|85|80|75) ;; *) THERMAL_LIMIT_C=85 ;; esac
   [[ $CLOSE_APPS == no ]] || CLOSE_APPS=yes
-  # Keep every saved name, installed or not. The Live Manager only lists
-  # installed apps, but a name whose app is temporarily gone must survive here
-  # so it is still selected when the app comes back. Never filter it against a
-  # hardcoded list.
-  # The remaining four: only an explicit "no" turns them off, so a settings file
-  # written by an older version keeps the behaviour it had.
   [[ $ROUTING_TOOL == no ]] || ROUTING_TOOL=yes
-  # Which apps fill the patchbay slot: mixbay+qpwgraph (mosquito mixbay
-  # plus the qpwgraph PipeWire graph, the default), mixbay or qpwgraph alone,
-  # or mosquito-patchbay (the future native routing surface). Anything else
-  # falls back to the combo default; a choice that is not installed falls
-  # through to whatever IS, inside patchbay_specs — the setting names the
-  # preference, not a hard requirement.
   case $PATCHBAY_APP in mixbay+qpwgraph|mixbay|qpwgraph|mosquito-patchbay) ;; *) PATCHBAY_APP=mixbay+qpwgraph ;; esac
   [[ $NO_GAPS == no ]] || NO_GAPS=yes
   [[ $SILENCE_NOTIFICATIONS == no ]] || SILENCE_NOTIFICATIONS=yes
   [[ $SWITCH_THEME == no ]] || SWITCH_THEME=yes
-  # Opt-in: only an explicit "yes" relaunches the apps the session closed.
   [[ $RELAUNCH_APPS == yes ]] || RELAUNCH_APPS=no
-  # On by default: only an explicit "no" keeps broad passwordless sudo.
   [[ $DISABLE_PASSWORDLESS_SUDO == no ]] || DISABLE_PASSWORDLESS_SUDO=yes
   [[ $PIPEWIRE_AUTOLOCK == no ]] || PIPEWIRE_AUTOLOCK=yes
-  # On by default: only an explicit "no" leaves the native volume free.
   [[ $LOCK_OUTPUT_VOLUME == no ]] || LOCK_OUTPUT_VOLUME=yes
-  # On by default: freeze aggregate creation/activation/deletion for the
-  # session. Only an explicit "no" leaves the aggregate screen editable.
   [[ $AGGREGATE_LOCK == no ]] || AGGREGATE_LOCK=yes
-  # On by default: release the Ableton Move's interface for the session. The
-  # Move is fixed at 44.1 kHz; leaving it selected would pin the whole graph
-  # (and the session) there. Only an explicit "no" keeps it.
   [[ $MOVE_AUDIO == no ]] || MOVE_AUDIO=yes
-  # On by default: the audio-cut guard blocks udev/PipeWire/service changes
-  # while a session runs. Only an explicit "no" turns it off.
   [[ $GUARD_AUDIO == no ]] || GUARD_AUDIO=yes
-  # The fence inverts that rule on purpose — see above.
+  [[ $PIN_AUDIO_DEFAULTS == no ]] || PIN_AUDIO_DEFAULTS=yes
+  [[ $MUTE_SYSTEM_SOUNDS == yes ]] || MUTE_SYSTEM_SOUNDS=no
   [[ $FENCE_PACKAGES == yes ]] || FENCE_PACKAGES=no
 }
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 is_active() { [[ -f "$ACTIVE_FLAG" ]]; }
 
-# A laptop reports a lid switch under /proc/acpi; a desktop does not. Used to
-# say only what is true in the activation card (no lid = no lid sentence).
 has_lid() {
   local f
   for f in /proc/acpi/button/lid/*/state; do
@@ -178,8 +129,6 @@ confirm() {
   [[ "$ans" == "yes" ]]
 }
 
-# Single-button notice via the same confirm overlay (okOnly): shows an OK-only
-# card, waits for the user to acknowledge. Used for "can't do this" notices.
 confirm_ok() {
   local message="$1" payload sel="$STATE_DIR/confirm_sel" donef="$STATE_DIR/confirm_done"
   rm -f "$sel" "$donef"
@@ -193,18 +142,7 @@ confirm_ok() {
   rm -f "$sel" "$donef"
 }
 
-# ── Single-instance handling for the Live Manager TUI (manage only) ─────────
-# One TUI per manager: a normal `manage` that finds another copy already
-# running asks whether to close it first; `manage --replace` closes it
-# without asking; answering no abandons the new instance. Detection is an
-# exact /proc/<pid>/cmdline argv-field match on the TUI binary (absolute path
-# or bare basename), so a plain pgrep substring hit can never match an
-# unrelated wrapper that merely mentions the path. A PID file records the
-# live instance; a stale record is dropped rather than trusted, so a crashed
-# instance never blocks a new launch. The on/off/status paths never reach this.
 manager_is_our_pid() {
-  # True when PID carries the manager TUI binary or this dispatcher as a
-  # whole, exact argv field — never on a mere substring.
   local p="$1" field
   [[ -r /proc/$p/cmdline ]] || return 1
   while IFS= read -r -d '' field; do
@@ -263,14 +201,7 @@ manager_single_instance_gate() {
   printf '%s\n' "$$" > "$MANAGER_PIDFILE"
 }
 
-# One entry per installed app in the Omarchy app menu, as
-#   Name<TAB>match1 match2
-# where the matches are the Exec basename and StartupWMClass, lowercased. The
-# fixed process-name table this replaces missed every app installed outside it.
 app_catalog() {
-  # Built once per run: the prompt and the actual close both need it, and
-  # scanning every .desktop file twice cost a second before the confirmation
-  # card even appeared.
   [[ -n ${APP_CATALOG:-} ]] || APP_CATALOG="$(_app_catalog_build)"
   printf '%s\n' "$APP_CATALOG"
 }
@@ -296,10 +227,6 @@ _app_catalog_build() {
         END {
           if (name == "" || type != "Application" || hidden) exit
           raw = exec
-          # Strip quoted arguments before splitting: Exec values such as
-          # --font="JetBrainsMono Nerd Font" hold spaces INSIDE the quotes, and
-          # a raw split then takes "Nerd" for the program name and the whole
-          # entry never matches the process it is supposed to close.
           gsub(/"[^"]*"/, "", exec)
           gsub(/\047[^\047]*\047/, "", exec)
           n = split(exec, part, /[ \t]+/)
@@ -308,11 +235,6 @@ _app_catalog_build() {
             t = part[i]
             if (t == "" || t ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || t ~ /^-/) continue
             sub(/.*\//, "", t)
-            # Skip the wrappers, not the program they start. The Superwhisper
-            # desktop entry is Exec=foot ... env SW_TUI_LOGO=font superwhisper
-            # settings: stopping at "foot" made the app catalog match EVERY
-            # terminal on the machine, so "close Superwhisper" would have
-            # killed every foot window and left Superwhisper running.
             if (tolower(t) ~ /^(sh|bash|dash|zsh|python|python3|flatpak|env|uwsm|uwsm-app|gio|gtk4-launch|xdg-terminal-exec|foot|alacritty|kitty|ghostty|wezterm|xterm|konsole|gnome-terminal|terminator|tilix)$/) continue
             exe = t
             break
@@ -327,8 +249,6 @@ _app_catalog_build() {
   done | sort -u
 }
 
-# Saved list: current "|" format (names may contain spaces), falling back to the
-# old space-separated one.
 app_selected() {
   local name="$1"
   case "$CLOSE_APPS_LIST" in
@@ -337,13 +257,6 @@ app_selected() {
   esac
 }
 
-# Print "pid<TAB>app name" for each running menu app whose executable or WM
-# class matches the catalog entry. The process is identified by /proc/<pid>/comm
-# too, because pgrep -a prints the full argv (wrappers change argv[0]).
-#
-# Lookup table, not a nested loop: the catalog was walked once per process
-# (hundreds × hundreds of entries), 1.4 s per call on this machine, twice
-# before the activation prompt even appeared.
 _running_menu_apps() {
   local catalog pid rest base comm name
   catalog="$(app_catalog)"
@@ -358,8 +271,6 @@ _running_menu_apps() {
     base="${rest%% *}"; base="${base##*/}"; base="${base,,}"
     name="${tok[$base]:-}"
     if [[ -z $name ]]; then
-      # /proc/<pid>/comm only when argv[0] did not match: a fork per process
-      # otherwise, and nearly every entry already matches on its executable.
       comm="$(cat "/proc/$pid/comm" 2>/dev/null || true)"; comm="${comm,,}"
       name="${tok[$comm]:-}"
     fi
@@ -368,7 +279,6 @@ _running_menu_apps() {
 }
 
 detect_background_apps() {
-  # Names only (no pid), so the kill prompt reads cleanly.
   local selected pid name
   declare -A seen=()
   while IFS=$'\t' read -r pid name; do
@@ -379,28 +289,16 @@ detect_background_apps() {
   printf '%s\n' "${!seen[@]}" | sort
 }
 
-# The apps a session closed, in a form `off` can undo/relaunch them from. One
-# line per app: "<unit|exec>\t<name>\t<command>". A systemd user unit is
-# preferred (Superwhisper ships one, and starting it brings back the daemon AND
-# its bar indicator); a plain desktop Exec is the fallback for apps started
-# directly.
 CLOSED_APPS_RECORD="$STATE_DIR/closed_apps"
 
 app_exec() {
-  # The desktop entry's Exec line, for the relaunch fallback.
   app_catalog | awk -F'\t' -v n="$1" '$1 == n { print $3; exit }'
 }
 
-# The systemd user unit a process belongs to, if any.
 pid_unit() {
   sed -n 's|.*/\([^/]*\.service\)$|\1|p' "/proc/$1/cgroup" 2>/dev/null | head -n1
 }
 
-# True when a unit plausibly belongs to the app, never to the session around
-# it. A process can live under the compositor's or the terminal's service
-# (Superwhisper's shortcut bridge ran under wayland-wm@hyprland.desktop.service),
-# and masking THAT would take the desktop down. Require the unit name to carry
-# one of the app's own executable/WM-class tokens.
 unit_matches_app() {
   local unit="${1,,}" name="$2" m
   [[ -n $unit ]] || return 1
@@ -414,17 +312,12 @@ unit_matches_app() {
   return 1
 }
 
-# exec_of_app <name> — the desktop Exec with the menu field codes (%f, %U, …)
-# stripped: they are placeholders the shell would have expanded, and running
-# them literally opens a file named "%f".
 exec_of_app() {
   local e
   e=$(app_exec "$1")
   printf '%s' "$e" | sed -E 's/%[fFuUdDnNickvm]//g; s/^ +| +$//g'
 }
 
-# App names closed by a session that died before `off` are still masked (a
-# runtime mask under /run). Clear those before a new session reuses the record.
 clear_stale_app_masks() {
   [[ -s $CLOSED_APPS_RECORD ]] || return 0
   local kind name cmd
@@ -456,9 +349,6 @@ close_background_apps() {
   done < <(_running_menu_apps)
   for name in "${!pids[@]}"; do
     if [[ -n ${units[$name]:-} ]]; then
-      # A plain kill is not enough for a supervised app: systemd brings
-      # Superwhisper back two seconds later (Restart=on-failure). A RUNTIME
-      # mask under /run keeps it down for the session; `off` always removes it.
       if systemctl --user mask --runtime --now "${units[$name]}" >/dev/null 2>&1 \
         || [[ $(systemctl --user is-enabled "${units[$name]}" 2>/dev/null) == masked* ]]; then
         printf 'unit\t%s\t%s\n' "$name" "${units[$name]}" >> "$CLOSED_APPS_RECORD"
@@ -490,8 +380,6 @@ relaunch_closed_apps() {
     [[ -n $kind && -n $cmd ]] || continue
     case $kind in
       unit)
-        # Always unmask: keeping a service masked is never the point of
-        # closing it, whether or not the user asked for a relaunch.
         systemctl --user unmask --runtime "$cmd" >/dev/null 2>&1 || true
         [[ $RELAUNCH_APPS == yes ]] || continue
         systemctl --user is-active --quiet "$cmd" 2>/dev/null && continue
@@ -515,9 +403,6 @@ relaunch_closed_apps() {
   rm -f "$CLOSED_APPS_RECORD"
 }
 
-# ---------------------------------------------------------------------------
-# Screen tint — live mode must NEVER show the warm/red caffeine tint
-# ---------------------------------------------------------------------------
 
 current_tint() {
   hyprctl hyprsunset temperature 2>/dev/null | grep -oE '[0-9]+' | head -n1 || true
@@ -526,7 +411,6 @@ current_tint() {
 neutralize_tint() {
   local cur
   cur=$(current_tint)
-  # Only neutralize when a warm tint is actually applied (≠ 6500K identity).
   if [[ -n $cur && $cur != 6500 ]]; then
     echo "$cur" > "$STATE_DIR/tint_before"
     hyprctl hyprsunset temperature 6500 >/dev/null 2>&1 || true
@@ -544,25 +428,14 @@ restore_tint() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# Gaps
-# ---------------------------------------------------------------------------
 
 gaps_are_off() {
   [[ -f "$REAL_HOME/.local/state/omarchy/toggles/hypr/window-no-gaps.lua" ]]
 }
 
-# Gaps are restored by TOGGLING BACK, so the only thing that matters is
-# remembering whether WE turned them off. Without that record, deactivation
-# either leaves the desktop gapless forever or re-enables gaps the user had
-# already turned off themselves. The flag is per-session state, so it is
-# removed at the start of every activation (see snapshot_scratchpad's
-# neighbours) and written only when the toggle actually fires.
 toggle_gaps_off() {
   if ! gaps_are_off; then
     omarchy-hyprland-window-gaps-toggle >/dev/null 2>&1 || true
-    # The flag means "gaps were ON before this session, so this session owes a
-    # toggle back". It is CREATED here and consumed by toggle_gaps_on.
     touch "$GAPS_WERE_ON_FLAG"
     ok "Window gaps disabled (restored on exit)."
   else
@@ -571,40 +444,13 @@ toggle_gaps_off() {
 }
 
 toggle_gaps_on() {
-  # Only ever touches gaps this session removed. A user who already had no gaps
-  # keeps no gaps after live mode, which is their own setting and not ours to
-  # undo.
   [[ -f "$GAPS_WERE_ON_FLAG" ]] || return 0
   omarchy-hyprland-window-gaps-toggle >/dev/null 2>&1 || true
   rm -f "$GAPS_WERE_ON_FLAG"
   ok "Window gaps restored."
 }
 
-# ---------------------------------------------------------------------------
-# Scratchpad helpers
-# ---------------------------------------------------------------------------
 
-# move_scratchpad_windows: the pre-live convention pushes windows whose title
-# starts with "-scratch" onto the last empty workspace so they stop stealing
-# focus during the session.
-# hypr_dispatch <lua-expression> [classic-fallback] — run a Hyprland dispatcher.
-#
-# WHY THIS EXISTS. Every call in this file used the classic one-token syntax
-# (`hyprctl dispatch movetoworkspacesilent "special:scratchpad,address:0x..."`).
-# Hyprland 0.56 (this machine) no longer accepts it: the argument goes through a
-# Lua parser, and "special:scratchpad" is a Lua SYNTAX ERROR because of the
-# colon, so the call died with
-#
-#   error: [string "return hl.dispatch(movetoworkspacesilent spec..."]:1:
-#          ')' expected near 'special'
-#
-# Every one of those calls was silenced with `>/dev/null 2>&1 || true`, so the
-# patchbay simply never got parked and the scratchpad lifecycle did nothing
-# while reporting nothing. The Lua form is
-# `hl.dsp.window.move({ window = "address:0x..", workspace = "special:.." })`.
-#
-# The classic form is kept as a fallback so the script still works on an older
-# Hyprland. Returns 0 when a dispatcher was accepted; never prints, never fatal.
 hypr_dispatch() {
   local out
   command -v hyprctl >/dev/null 2>&1 || return 1
@@ -621,7 +467,6 @@ hypr_dispatch() {
   return 0
 }
 
-# park_in_scratchpad <address> — move one window to the scratchpad silently.
 park_in_scratchpad() {
   local addr="$1"
   [[ -n $addr ]] || return 1
@@ -630,10 +475,6 @@ park_in_scratchpad() {
     "movetoworkspacesilent special:scratchpad,address:$addr"
 }
 
-# tile_window <address> — force a patchbay window back into the tiling layout.
-# mixbay carries a float+center window rule (its scratchpad variant), so
-# without this the scratchpad showed a floating mixer on top of a tiled graph
-# instead of the two side by side.
 tile_window() {
   local addr="$1"
   [[ -n $addr ]] || return 1
@@ -642,7 +483,6 @@ tile_window() {
     "settiled address:$addr"
 }
 
-# close_window <address>
 close_window() {
   local addr="$1"
   [[ -n $addr ]] || return 1
@@ -675,55 +515,20 @@ move_scratchpad_windows() {
   ok "Scratchpad windows moved to workspace $last_empty."
 }
 
-# ---------------------------------------------------------------------------
-# mosquito patchbay + scratchpad lifecycle
-#
-# The patchbay is the PipeWire routing surface, started by live mode and
-# parked in Omarchy's scratchpad (SUPER + S to toggle). It is our own
-# `mosquito-patchbay` when it is installed, qpwgraph until then.
-# The scratchpad's pre-session contents are snapshotted so deactivation
-# returns the workspace to exactly what it was before (a tool that was
-# running before keeps running; nothing is left behind if the scratchpad
-# was empty).
-# ---------------------------------------------------------------------------
 
 GAPS_WERE_ON_FLAG="$STATE_DIR/gaps_were_on"
 
 SCRATCHPAD_SNAPSHOT="$STATE_DIR/scratchpad_before.json"
 PATCHBAY_ADDR_FILE="$STATE_DIR/patchbay_addr"
-# Where this session's audio apps belong: "scratchpad" or "workspace". The
-# watchdog reads it so a relaunch goes to the same place activation chose.
 PATCHBAY_TARGET_FILE="$STATE_DIR/patchbay_target"
 PATCHBAY_PREEXISTED="$STATE_DIR/patchbay_preexisting"
 
 special_clients() {
-  # Lists scratchpad clients as "address|class|initial_title|pid".
   hyprctl -j clients 2>/dev/null | jq -r '
     .[] | select(.workspace.name == "scratchpad")
     | "\(.address)|\(.class)|\(.initialTitle // .title)|\(.pid)"' 2>/dev/null
 }
 
-# mosquito patchbay — WHICH commands provide it.
-#
-# The PATCHBAY_APP setting (Live Mode Manager settings, default
-# mixbay+qpwgraph) names the preference: mosquito-mixbay (the mosquito USB
-# audio bay, the session's desk tool) plus qpwgraph (the PipeWire graph),
-# either one alone, or mosquito-patchbay (the future native routing surface).
-# The setting is a preference, not a hard requirement: a choice that is not
-# installed falls through to whatever IS, in the old priority order, and a
-# machine with nothing installed is told how to get it.
-#
-# Echoes one "<command>|<class-regex>" line per provider: the launcher and
-# the window-class matcher differ per provider, and a provider whose window
-# cannot be recognised is worse than none at all (it would be launched and
-# never parked).
-#
-# MixBay ships TWO window classes: its normal TUI and the scratchpad variant
-# (mixbay-startup spawns that one when launch_in_scratchpad is on). Matching
-# only -tui made the scratchpad window invisible to live mode: activation
-# waited 15 s for a window that was already there, and the watchdog then
-# counted one provider missing on every pass and asked the same "close the
-# audio apps?" question forever.
 patchbay_have_mixbay() {
   [[ -x $REAL_HOME/.local/bin/mosquito-mixbay ]] \
     || command -v mosquito-mixbay >/dev/null 2>&1
@@ -758,7 +563,6 @@ patchbay_specs() {
         printf 'mosquito-patchbay|mosquito[_-]?patchbay\n'; return 0
       fi ;;
   esac
-  # The choice is not installed: fall back to whatever is, native first.
   if patchbay_have_native; then
     printf 'mosquito-patchbay|mosquito[_-]?patchbay\n'; return 0
   fi
@@ -770,8 +574,6 @@ patchbay_specs() {
   fi
   return 1
 }
-# patchbay_provider — the first spec, for call sites that only need one.
-# Prefer patchbay_specs when the combo can yield two.
 patchbay_provider() {
   local first
   first="$(patchbay_specs | head -n 1)"
@@ -779,15 +581,11 @@ patchbay_provider() {
   printf '%s\n' "$first"
 }
 
-# patchbay_install_hint — what to run when neither provider is installed.
 patchbay_install_hint() {
   printf 'run the mixbay module (Setup > mosquito), or pacman -S qpwgraph as fallback'
 }
 
 patchbay_addr() {
-  # Addresses of the running patchbay windows (any workspace), one per line,
-  # empty if none. The class list is built from every active provider, so a
-  # mixbay+qpwgraph combo matches both windows.
   local spec re combined=""
   while IFS= read -r spec; do
     [[ -n $spec ]] || continue
@@ -799,29 +597,19 @@ patchbay_addr() {
     .[] | select((.class // "") | test($re)) | .address' 2>/dev/null
 }
 
-# Backwards-compatible alias: qpwgraph was the only provider for a long time,
-# and live-mode-watch referenced the old name.
 qpwgraph_addr() { patchbay_addr; }
 
-# patchbay_spec_running <class-regex> — does that provider have a window?
 patchbay_spec_running() {
   hyprctl -j clients 2>/dev/null | jq -e --arg re "^($1)$" \
     'any(.[]; (.class // "") | test($re))' >/dev/null 2>&1
 }
 
-# The commands that launch the patchbay providers for the current choice.
-# With "scratchpad" the window is BORN there through an exec rule: the app no
-# longer flashes on the current workspace and gets moved afterwards.
 patchbay_launch() {
   local where="${1:-}" spec bin launched=0
   while IFS= read -r spec; do
     [[ -n $spec ]] || continue
     bin="${spec%%|*}"
     if [[ $where == scratchpad ]]; then
-      # No uwsm-app here: it hands the launch to systemd, so the window is not
-      # the exec's child and the workspace rule would be dropped.
-      # Classic `exec [workspace …]` is a Lua syntax error on Hyprland 0.56;
-      # the Lua dispatcher comes first and the old form is the fallback.
       if hypr_dispatch \
            "hl.dsp.exec_cmd(\"[workspace special:scratchpad silent] $bin\")" \
            "exec [workspace special:scratchpad silent] $bin"; then
@@ -836,11 +624,6 @@ patchbay_launch() {
   (( launched )) || return 1
 }
 
-# patchbay_launch_missing <scratchpad|workspace> — start only the providers
-# that have no window. Activation can find one of two already open (MixBay
-# left from the desk, qpwgraph closed): the session wants both, and the
-# missing one is launched now rather than five seconds later by the watchdog.
-# Returns 0 when it launched anything.
 patchbay_launch_missing() {
   local where="${1:-}" spec bin launched=0
   while IFS= read -r spec; do
@@ -863,22 +646,12 @@ patchbay_launch_missing() {
 snapshot_scratchpad() {
   : > "$PATCHBAY_ADDR_FILE"
   rm -f "$PATCHBAY_PREEXISTED"
-  # Per-session state: a previous session that died without restoring must not
-  # make this one think it owes a gap toggle — same for the power-profile
-  # question, which re-arms every session — nor relaunch apps it never closed.
-  # Seen/closed provider lists are per session too: a provider closed last
-  # night must be launched (and offered) again tonight.
   rm -f "$GAPS_WERE_ON_FLAG" "$STATE_DIR/profile_asked" "$CLOSED_APPS_RECORD"
   rm -f "$PATCHBAY_TARGET_FILE" "$STATE_DIR/patchbay_have" \
         "$STATE_DIR/patchbay_seen" "$STATE_DIR/patchbay_closed"
   special_clients > "$SCRATCHPAD_SNAPSHOT"
 }
 
-# scratchpad_occupied_by_others: reports the class|initialTitle lines of
-# scratchpad clients other than the patchbay itself (so a provider's own
-# window already there does not count as "occupied"). Matched against the
-# CURRENT providers' class regexes, so a mixbay parked by an earlier session
-# is recognised just like qpwgraph is.
 scratchpad_occupied_by_others() {
   local spec re combined=""
   while IFS= read -r spec; do
@@ -899,12 +672,8 @@ scratchpad_occupied_by_others() {
 }
 
 open_patchbay() {
-  # Returns 0 = patched (parked in scratchpad or opened in current
-  # workspace after user consent), 1 = user refused (activation must abort),
-  # 2 = skipped (config disabled / no provider installed / not needed).
   [[ $ROUTING_TOOL == no ]] && return 2
 
-  # Already parked in the scratchpad under this session → nothing to do.
   local existing addr all_pre=1
   existing=$(patchbay_addr)
   if [[ -n "$existing" ]]; then
@@ -921,8 +690,6 @@ open_patchbay() {
       fi
     done <<< "$existing"
     printf 'scratchpad\n' > "$PATCHBAY_TARGET_FILE"
-    # The session wants every provider, and one of them may not be running
-    # (e.g. MixBay was already open, qpwgraph was closed). Launch it now.
     patchbay_launch_missing scratchpad && all_pre=0
     record_patchbay_windows 1 &
     if (( all_pre )); then
@@ -935,17 +702,11 @@ open_patchbay() {
   fi
 
   if ! patchbay_specs >/dev/null 2>&1 || [[ -z $(patchbay_specs 2>/dev/null) ]]; then
-    # No provider installed. Say so and say how to fix it: a silently missing
-    # patchbay reads as "live mode just does not do that any more".
     warn "No scratchpad audio app available — the scratchpad step is skipped."
     warn "  Install one with: $(patchbay_install_hint)"
     return 2
   fi
 
-  # The scratchpad may already hold another app (a chat, a music player, a
-  # scratch terminal…) → ask the user BEFORE moving anything there. The apps
-  # open in the current workspace instead, on accept; refuse → the caller
-  # aborts the whole activation.
   local occupants="" free=1
   occupants=$(scratchpad_occupied_by_others | sort -u | tr '\n' ' ')
   if [[ -n "$occupants" ]]; then
@@ -971,18 +732,10 @@ open_patchbay() {
     patchbay_launch
   fi
 
-  # Record what appears in the BACKGROUND. Blocking here is what made an
-  # activation sit up to 15 s on a window that the exec rule had already put
-  # in the right place; the only things still needed are the address list
-  # (teardown at `off`) and the tile fix for MixBay's float rule.
   record_patchbay_windows "$free" &
   return 0
 }
 
-# record_patchbay_windows <free> — collect the launched windows as they map,
-# tile them (MixBay carries a float+center rule and would otherwise sit
-# floating over qpwgraph) and park only as the fallback for a Hyprland that
-# refused the exec rule. Runs detached, so activation never waits on it.
 record_patchbay_windows() {
   local free="$1" i want found addr a
   want=$(patchbay_specs 2>/dev/null | grep -c .)
@@ -995,7 +748,6 @@ record_patchbay_windows() {
   [[ -n $addr ]] || return 0
   while IFS= read -r a; do
     [[ -n $a ]] || continue
-    # A window seen on an earlier pass is already recorded and placed.
     grep -qF -- "$a" "$PATCHBAY_ADDR_FILE" 2>/dev/null && continue
     printf '%s\n' "$a" >> "$PATCHBAY_ADDR_FILE"
     tile_window "$a" >/dev/null 2>&1 || true
@@ -1003,9 +755,6 @@ record_patchbay_windows() {
   done <<< "$addr"
 }
 
-# restore_scratchpad: at deactivation, remove what live mode added and put
-# back what was there before. A patchbay already there is left alone; ones
-# the session spawned are closed so an empty scratchpad returns empty.
 restore_scratchpad() {
   local ours
   while IFS= read -r ours; do
@@ -1022,17 +771,6 @@ restore_scratchpad() {
 }
 
 
-# ---------------------------------------------------------------------------
-# Notifications DND
-#
-# Omarchy keeps the do-not-disturb state in
-# ~/.local/state/omarchy/notifications/quiet.json and exposes
-# `notifications isDnd` / `setDnd` on the shell IPC. This module used to read
-# and write the LEGACY ~/.local/state/omarchy/notifications.json, which the
-# current shell never touches: the guard therefore always saw "off" and
-# toggled DND on every pass — twice a second — which is the blinking icon.
-# The pre-session state is recorded so `off` can put DND back where it was.
-# ---------------------------------------------------------------------------
 
 DND_STATE_FILE="$REAL_HOME/.local/state/omarchy/notifications/quiet.json"
 DND_PREV_FILE="$STATE_DIR/dnd_before"
@@ -1047,8 +785,6 @@ dnd_is_on() {
   [[ -f $DND_STATE_FILE ]] && jq -e '.dnd == true' "$DND_STATE_FILE" >/dev/null 2>&1
 }
 
-# dnd_write <on|off> — last resort when the IPC is unavailable: write the
-# state file the shell reads, keeping the other keys quiet.json carries.
 dnd_write() {
   local want="$1" val tmp
   [[ -f $DND_STATE_FILE ]] || return 0
@@ -1061,9 +797,6 @@ dnd_write() {
   rm -f "$tmp"
 }
 
-# dnd_set <on|off> — idempotent through the shell IPC. The old code called the
-# TOGGLE command, so a guard that ran while the state it expected was not
-# visible flipped DND on and off continuously.
 dnd_set() {
   local want="$1" cur
   cur=$(omarchy-shell notifications setDnd "$want" 2>/dev/null || true)
@@ -1078,8 +811,6 @@ save_dnd_state() {
   dnd_is_on && echo on > "$DND_PREV_FILE" || echo off > "$DND_PREV_FILE"
 }
 
-# FORCE DND ON for the session. The watchdog re-asserts it on its own fast
-# loop, so the only way out of DND is to end live mode, which is the point.
 force_dnd_on() {
   [[ $SILENCE_NOTIFICATIONS == no ]] && return 0
   save_dnd_state
@@ -1088,9 +819,6 @@ force_dnd_on() {
   ok "Notifications silenced (forced for the whole session)."
 }
 
-# Put back the state the session found. Only a pre-session "off" needs
-# undoing: forcing DND on is ours, leaving an already-on DND on is the user's
-# own setting.
 restore_dnd_state() {
   if [[ $SILENCE_NOTIFICATIONS == no ]]; then
     rm -f "$DND_PREV_FILE"
@@ -1103,34 +831,72 @@ restore_dnd_state() {
   return 0
 }
 
-# ---------------------------------------------------------------------------
-# PipeWire settings widget
-#
-# When the pipewire-settings module is installed, its backend owns the graph's
-# rate/quantum. Live mode puts it in live mode: the values are frozen (forced)
-# for the session and the persisted config is set aside, so the bar widget can
-# lock its controls and nothing writes a new "remember on restart" file behind
-# the session's back. `off` restores both states.
-# ---------------------------------------------------------------------------
 pipewire_live_on() {
   [[ -x $PIPEWIRE_SETTINGS ]] || return 0
-  "$PIPEWIRE_SETTINGS" live-on >/dev/null 2>&1 || warn "PipeWire settings: live mode could not be applied."
+  "$PIPEWIRE_SETTINGS" live-on >/dev/null 2>&1 || warn "PipeWire Settings: live mode could not be applied."
 }
 
 pipewire_live_off() {
   [[ -x $PIPEWIRE_SETTINGS ]] || return 0
-  "$PIPEWIRE_SETTINGS" live-off >/dev/null 2>&1 || warn "PipeWire settings: pre-live state could not be restored."
+  "$PIPEWIRE_SETTINGS" live-off >/dev/null 2>&1 || warn "PipeWire Settings: pre-live state could not be restored."
 }
 
-# ---------------------------------------------------------------------------
-# Mixbay output volume lock
-#
-# With LOCK_OUTPUT_VOLUME on (the default), the session really flips
-# ~/.config/mosquitomixbay/ui.json to the "hardware & UI exclusive" value, so
-# Mixbay itself reads exclusive even if it was free before. The previous JSON
-# value is kept in STATE_DIR and put back on deactivation (or on the next `on`
-# after a crash); the levels-guard live flag stays the enforcement layer.
-# ---------------------------------------------------------------------------
+AUDIO_SOURCE_BEFORE="$STATE_DIR/audio_source_before"
+SOUND_PREV="$STATE_DIR/sound_before"
+
+snapshot_audio_source() {
+  [[ $PIN_AUDIO_DEFAULTS == no ]] && return 0
+  command -v pw-metadata >/dev/null 2>&1 || return 0
+  local value
+  value="$(pw-metadata -n default 2>/dev/null \
+    | sed -n "s/.*key:'default.configured.audio.source' value:'\(.*\)' type:.*/\1/p" | head -1)"
+  printf '%s' "$value" > "$AUDIO_SOURCE_BEFORE"
+}
+
+pin_audio_defaults() {
+  [[ $PIN_AUDIO_DEFAULTS == no ]] && return 0
+  local pin="$REAL_HOME/.local/bin/levels-guard-output-pin"
+  [[ -x $pin ]] || return 0
+  "$pin" --once >/dev/null 2>&1 || true
+}
+
+restore_audio_source() {
+  [[ -f $AUDIO_SOURCE_BEFORE ]] || return 0
+  local value name
+  value="$(cat "$AUDIO_SOURCE_BEFORE" 2>/dev/null || true)"
+  if [[ -n $value ]] && command -v pactl >/dev/null 2>&1; then
+    name="$(jq -r '.name // empty' <<<"$value" 2>/dev/null || true)"
+    [[ -n $name ]] && pactl set-default-source "$name" >/dev/null 2>&1 || true
+  elif command -v pw-metadata >/dev/null 2>&1; then
+    pw-metadata -n default -d 0 default.configured.audio.source >/dev/null 2>&1 || true
+  fi
+  rm -f "$AUDIO_SOURCE_BEFORE"
+}
+
+mute_system_sounds() {
+  [[ $MUTE_SYSTEM_SOUNDS == yes ]] || return 0
+  command -v gsettings >/dev/null 2>&1 || return 0
+  {
+    gsettings get org.gnome.desktop.sound event-sounds 2>/dev/null
+    gsettings get org.gnome.desktop.sound input-feedback-sounds 2>/dev/null
+  } > "$SOUND_PREV" 2>/dev/null || return 0
+  gsettings set org.gnome.desktop.sound event-sounds false 2>/dev/null || true
+  gsettings set org.gnome.desktop.sound input-feedback-sounds false 2>/dev/null || true
+}
+
+restore_system_sounds() {
+  [[ -f $SOUND_PREV ]] || return 0
+  local event feedback
+  { read -r event; read -r feedback; } < "$SOUND_PREV" 2>/dev/null || true
+  case ${event:-} in
+    true|false) gsettings set org.gnome.desktop.sound event-sounds "$event" 2>/dev/null || true ;;
+  esac
+  case ${feedback:-} in
+    true|false) gsettings set org.gnome.desktop.sound input-feedback-sounds "$feedback" 2>/dev/null || true ;;
+  esac
+  rm -f "$SOUND_PREV"
+}
+
 MIXBAY_PREFS="$REAL_HOME/.config/mosquitomixbay/ui.json"
 MIXBAY_VOLUME_PREV="$STATE_DIR/mixbay_volume_before"
 
@@ -1164,15 +930,6 @@ release_mixbay_volume() {
   if [[ -s $tmp ]]; then mv "$tmp" "$MIXBAY_PREFS"; else rm -f "$tmp"; fi
 }
 
-# ---------------------------------------------------------------------------
-# Aggregate devices fence
-#
-# Creating, activating, deleting or repairing an aggregate mid-session can cut
-# every card that feeds it. The Mixbay CLI checks this lock before any write;
-# live mode owns the lock file and the per-session unlock. Unlike the volume
-# preference, the active recipe is NOT restored on exit: a deliberate unlock
-# followed by a change must survive the session.
-# ---------------------------------------------------------------------------
 MIXBAY_AGG_DIR="${XDG_CONFIG_HOME:-$REAL_HOME/.config}/mosquitomixbay/aggregate"
 MIXBAY_AGG_LOCK="$MIXBAY_AGG_DIR/lock"
 MIXBAY_AGG_UNLOCK="$MIXBAY_AGG_DIR/unlocked"
@@ -1183,7 +940,6 @@ lock_aggregate() {
   [[ $AGGREGATE_LOCK == no ]] && return 0
   [[ -x $MIXBAY_ACTIONS ]] || return 0
   mkdir -p "$MIXBAY_AGG_DIR"
-  # Snapshot only for diagnostics after a crash; never restored automatically.
   jq -r '.name // ""' "$MIXBAY_AGG_DIR/active.json" 2>/dev/null > "$MIXBAY_AGG_BEFORE" || true
   "$MIXBAY_ACTIONS" aggregate-release >/dev/null 2>&1 || true
   "$MIXBAY_ACTIONS" aggregate-lock >/dev/null 2>&1 \
@@ -1204,16 +960,6 @@ repair_aggregate() {
   "$MIXBAY_ACTIONS" aggregate-repair >/dev/null 2>&1 || true
 }
 
-# ---------------------------------------------------------------------------
-# Sleep management — replicated from mega-caffeine, under live mode's name
-#
-# • systemd-inhibit blocks the lid from suspending (computer stays on with
-#   the lid closed).
-# • The stay-awake indicator file is forced on and restored afterwards, so
-#   the bar shows the red coffee icon with the "Live Mode ON" tooltip.
-# • No tint, no toast, no duration prompt — that is regular mega-caffeine
-#   behaviour, which live mode must not trigger.
-# ---------------------------------------------------------------------------
 
 STAYAWAKE_FILE="$REAL_HOME/.local/state/omarchy/indicators/stay-awake"
 STAYAWAKE_PREV_FILE="$CAFFEINE_STATE_DIR/stayawake_prev"
@@ -1234,8 +980,6 @@ apply_stayawake() {
 }
 
 start_sleep_management() {
-  # If a regular mega-caffeine session is running, end it first — its tint
-  # and its own stay-awake bookkeeping would fight this session.
   if "$MEGA_CAFFEINE" --status 2>/dev/null | grep -q '"enabled":true'; then
     CAFFEINE_LIVE_FORCE_OFF=1 "$MEGA_CAFFEINE" off >/dev/null 2>&1 || true
     ok "Running mega-caffeine session ended (live mode manages sleep itself)."
@@ -1266,15 +1010,11 @@ stop_sleep_management() {
   rm -f "$STAYAWAKE_PREV_FILE"
   apply_stayawake "$prev"
 
-  # Mega caffeine must not survive the live session either.
   if "$MEGA_CAFFEINE" --status 2>/dev/null | grep -q '"enabled":true'; then
     CAFFEINE_LIVE_FORCE_OFF=1 "$MEGA_CAFFEINE" off >/dev/null 2>&1 || true
   fi
 }
 
-# ---------------------------------------------------------------------------
-# Frame overlay
-# ---------------------------------------------------------------------------
 
 frame_show() {
   omarchy-shell shell summon "$FRAME_OVERLAY_ID" '{"visible":true}' >/dev/null 2>&1 || true
@@ -1284,22 +1024,7 @@ frame_hide() {
   omarchy-shell shell summon "$FRAME_OVERLAY_ID" '{"visible":false}' >/dev/null 2>&1 || true
 }
 
-# ---------------------------------------------------------------------------
-# Theme (live mode: branded black wallpaper + all accents red)
-#
-# The Live theme is stored OUTSIDE ~/.config/omarchy/themes/ (at
-# $STATE_DIR/theme), so it never shows up in `omarchy theme list` / the theme
-# switcher. Omarchy resolves a theme name only from the two scanned
-# directories, so a symlink ~/.config/omarchy/themes/live is created for the
-# DURATION OF THE `theme set` CALL ONLY, then removed: theme set copies the
-# directory into current/theme at the start, the name is all it needs.
-# Keeping the link for the whole session (the old behaviour) is what made
-# "Live" appear in the picker.
-# ---------------------------------------------------------------------------
 
-# omarchy theme set lowercases its argument and writes the lowercase name
-# into theme.name (e.g. "live"), so every comparison below — including the
-# self-heal confirm and the restore gate — must use the same exact case.
 LIVE_THEME_NAME="live"
 LIVE_THEME_DIR="$STATE_DIR/theme"
 LIVE_THEME_LINK="$REAL_HOME/.config/omarchy/themes/live"
@@ -1310,7 +1035,6 @@ theme_current() {
   cat "$REAL_HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true
 }
 
-# The link only ever exists for the duration of a theme set: remove it.
 drop_live_theme_link() { rm -f "$LIVE_THEME_LINK" 2>/dev/null || true; }
 
 save_current_theme() {
@@ -1320,9 +1044,6 @@ save_current_theme() {
 }
 
 ensure_live_theme() {
-  # Create the Live theme on demand if it isn't installed yet. The installer
-  # ships the branded wallpaper; this is the fallback for a state dir the
-  # user wiped by hand.
   if [[ ! -f "$LIVE_THEME_DIR/colors.toml" ]]; then
     mkdir -p "$LIVE_THEME_DIR" "$LIVE_THEME_DIR/backgrounds"
     cat > "$LIVE_THEME_DIR/colors.toml" <<LIVETHEME
@@ -1368,15 +1089,11 @@ LIVETHEME
 
 switch_to_live_theme() {
   ensure_live_theme
-  # A link left behind by an interrupted run must not make the theme visible.
   drop_live_theme_link
   local current
   current=$(theme_current)
   if [[ "$current" != "$LIVE_THEME_NAME" ]]; then
     save_current_theme
-    # Detached + self-healing (same rationale as restore_previous_theme:
-    # theme-set post-hooks restart terminals and can race the write). The
-    # script is detached, so the helper is inlined rather than sourced.
     setsid --fork bash -lc '
       link="'"$LIVE_THEME_LINK"'"
       theme="'"$LIVE_THEME_DIR"'"
@@ -1398,8 +1115,6 @@ restore_previous_theme() {
   local prev
   prev=$(cat "$PRE_THEME_FILE" 2>/dev/null || true)
   if [[ -z $prev || "$prev" == "$LIVE_THEME_NAME" ]]; then
-    # No usable memory (state wiped, interrupted activation). Fall back to the
-    # last theme this script restored, then to any installed non-Live theme.
     prev=$(cat "$STATE_DIR/last_theme" 2>/dev/null || true)
     if [[ -z $prev || "$prev" == "$LIVE_THEME_NAME" || ! -d "${OMARCHY_PATH:-/usr/share/omarchy}/themes/$prev" && ! -d "$REAL_HOME/.config/omarchy/themes/$prev" ]]; then
       prev=$(find "$REAL_HOME/.config/omarchy/themes" "${OMARCHY_PATH:-/usr/share/omarchy}/themes" \
@@ -1411,10 +1126,6 @@ restore_previous_theme() {
   local current
   current=$(theme_current)
   if [[ "$current" == "$LIVE_THEME_NAME" && -n $prev ]]; then
-    # Detached + self-healing: omarchy-theme-set's post-hooks restart
-    # terminals (killing this script's terminal mid-OFF if run inline), and
-    # the first write can be raced by other hooks — the background job
-    # keeps setting until the theme.name lands on the pre-live value.
     setsid --fork bash -lc '
       local_restored="'"$prev"'"
       for i in $(seq 1 30); do
@@ -1427,16 +1138,9 @@ restore_previous_theme() {
     ok "Restoring theme: $prev."
   fi
   rm -f "$PRE_THEME_FILE"
-  # Drop the link so the Live theme entry disappears from the theme picker.
   drop_live_theme_link
 }
 
-# release_move_audio — hand the graph back if the Ableton Move is the chosen
-# interface. The Move is fixed at 44.1 kHz and the watcher pins the graph to it;
-# a live session runs at its own rate, so the Move must let go BEFORE the
-# session snapshots and forces the PipeWire values. Deactivation never
-# re-selects the Move: that is the watcher's decision, not a side effect of
-# ending a session. Helper absent = nothing to release.
 release_move_audio() {
   [[ $MOVE_AUDIO == no ]] && return 0
   local helper
@@ -1450,7 +1154,6 @@ release_move_audio() {
   return 0
 }
 
-# wait_theme_left_live — bounded wait for the detached theme restore to land.
 wait_theme_left_live() {
   local i
   for i in $(seq 1 30); do
@@ -1460,17 +1163,6 @@ wait_theme_left_live() {
   return 1
 }
 
-# ---------------------------------------------------------------------------
-# Theme / background default keybinds, blocked for the session
-#
-# `omarchy theme set` is re-asserted by the watchdog, so a theme picked from the
-# menu would flick back seconds later (restarting every terminal on the way).
-# Blocking the FUNCTION would also break a shortcut the user bound himself, so
-# only Omarchy's four DEFAULT combos are unbound, and only while they still
-# carry the Theme/Background action. Any other chord bound to those menus by
-# the user keeps working; `hyprctl reload` at the end of the session restores
-# the defaults from the config file.
-# ---------------------------------------------------------------------------
 
 THEME_KEYS_FLAG="$STATE_DIR/theme_keys_blocked"
 
@@ -1498,18 +1190,12 @@ block_theme_keys() {
 }
 
 unblock_theme_keys() {
-  # Only reload when this session actually unbound something: a reload is
-  # harmless but it is not something to run on every `off` of a machine that
-  # never blocked anything.
   [[ -f $THEME_KEYS_FLAG ]] || return 0
   rm -f "$THEME_KEYS_FLAG"
   command -v hyprctl >/dev/null 2>&1 || return 0
   hyprctl reload >/dev/null 2>&1 || true
 }
 
-# ---------------------------------------------------------------------------
-# Watchdog
-# ---------------------------------------------------------------------------
 
 start_watchdog() {
   if [[ -x "$WATCHER" ]]; then
@@ -1521,15 +1207,6 @@ start_watchdog() {
 }
 
 stop_watchdog() {
-  # The watchdog re-creates the stay-awake indicator file on every tick
-  # (reassert_state), so if cmd_off doesn't wait for it to actually exit
-  # before removing that file, the watchdog's next tick re-creates it and
-  # the red coffee icon stays on long after deactivation. We both (a) wait
-  # for the watchdog process to fully exit and (b) drop the active flag
-  # while we wait — the flag is the watchdog's loop condition, so as soon
-  # as it's gone the watchdog's next is_active check fails and reassert_state
-  # never runs again. Result: the red coffee icon disappears immediately,
-  # not after the next watchdog tick.
   pkill -f "live-mode-watch" 2>/dev/null || true
   rm -f "$ACTIVE_FLAG"
   local i
@@ -1539,9 +1216,6 @@ stop_watchdog() {
   done
 }
 
-# ---------------------------------------------------------------------------
-# ON
-# ---------------------------------------------------------------------------
 
 cmd_on() {
   local force="${1:-}"
@@ -1551,9 +1225,6 @@ cmd_on() {
     return 0
   fi
 
-  # A crashed session must not leave the theme shortcuts blocked, a runtime
-  # app mask behind, the Live theme linked into the theme picker, or Mixbay's
-  # volume setting pinned to exclusive.
   unblock_theme_keys
   clear_stale_app_masks
   drop_live_theme_link
@@ -1561,19 +1232,6 @@ cmd_on() {
 
   load_settings
 
-  # Step 1 — confirm activation (unless forced).
-  #
-  # The bullet list is BUILT from the effective settings, not written out. It
-  # used to be one hardcoded string that always announced the patchbay, the
-  # notification silencing and the gap removal — whatever the manager was
-  # actually configured to do — and said nothing at all about the background
-  # apps it closes, the theme it switches, or the package fence. So the prompt
-  # was wrong in both directions at once: it claimed things that would not
-  # happen, and stayed silent about things that would.
-  #
-  # Same rule as the power-profile question: say what will be done, or do not
-  # claim it. Each line is kept short enough to fit the card width on one line
-  # (the screen is narrow — a wrapped bullet breaks the prompt).
   if [[ "$force" != "yes" ]]; then
     _lm_bullets=(
       "Max performance (audio optimized)"
@@ -1585,9 +1243,6 @@ cmd_on() {
       _lm_bullets+=("Always awake")
     fi
     [[ $CLOSE_APPS == yes ]] && {
-      # The prompt names the apps actually RUNNING and selected, not the
-      # stored list: the old line announced six apps the machine did not even
-      # have while silently ignoring the one that would be closed.
       _lm_closing=$(detect_background_apps | paste -sd, - | sed 's/,/, /g')
       [[ -n $_lm_closing ]] && _lm_bullets+=("Close $_lm_closing")
     }
@@ -1603,11 +1258,11 @@ cmd_on() {
     [[ $SILENCE_NOTIFICATIONS == yes ]] && _lm_bullets+=("Notifications silenced")
     [[ $LOCK_OUTPUT_VOLUME == yes ]] && _lm_bullets+=("Mixbay output volume locked")
     [[ $AGGREGATE_LOCK == yes ]] && _lm_bullets+=("Aggregate devices locked")
+    [[ $PIN_AUDIO_DEFAULTS == yes ]] && _lm_bullets+=("Default input/output pinned")
+    [[ $MUTE_SYSTEM_SOUNDS == yes ]] && _lm_bullets+=("System sounds muted")
     [[ $GUARD_AUDIO == yes ]] && _lm_bullets+=("Audio-cut guard ON (udev/PipeWire changes blocked)")
     [[ $SWITCH_THEME == yes ]] && _lm_bullets+=("Switch to the Live theme")
     [[ $DISABLE_PASSWORDLESS_SUDO == yes ]] && _lm_bullets+=("Disable passwordless sudo")
-    # The fence is the one line that must be visible when it is on, because it
-    # is the one that makes the machine refuse to install anything.
     [[ $FENCE_PACKAGES == yes ]] && _lm_bullets+=("Package installation BLOCKED for the session")
     _lm_card="Activate Live Mode?"
     for _lm_b in "${_lm_bullets[@]}"; do
@@ -1619,40 +1274,25 @@ cmd_on() {
     fi
   fi
 
-  # on_failure() removes the session flag so a failed/crashed activation can
-  # never strand the "manage only while off" gate or the toggle logic, and
-  # gives the theme/background shortcuts back.
-  on_fail() { rm -f "$ACTIVE_FLAG"; unblock_theme_keys; release_mixbay_volume; release_aggregate; }
+  on_fail() { rm -f "$ACTIVE_FLAG"; unblock_theme_keys; release_mixbay_volume; release_aggregate; restore_system_sounds; restore_audio_source; }
   trap on_fail EXIT
 
-  # A new session gets a fresh audio-configuration baseline; the watchdog uses
-  # it to report (not prevent) changes made outside this repo.
   rm -f "$STATE_DIR/audio_guard_baseline" "$STATE_DIR/audio_guard_notified"
 
-  # Mark active first: every helper below (sleep management, watchdog,
-  # theme) treats the flag as the source of truth for the session.
+  snapshot_audio_source
+
   echo on > "$ACTIVE_FLAG"
 
-  # The theme/background switchers are refused for the session. Only the
-  # Omarchy default chords are unbound — a shortcut the user bound himself
-  # keeps working (see block_theme_keys).
+  pin_audio_defaults
+
   block_theme_keys
 
   ok "Activating Live Mode..."
 
-  # Snapshot what is ALREADY in the scratchpad so deactivation can put it
-  # back exactly (see restore_scratchpad).
   snapshot_scratchpad
 
-  # 1. Close the selected background apps (the activation card listed them).
   close_background_apps
 
-  # 1b. Live theme FIRST. omarchy-theme-set's post-hooks restart terminals, so
-  #     anything launched before the theme lands (a foot-hosted MixBay, a
-  #     patchbay) is killed by the switch — that is why the theme used to be
-  #     applied last, and why it used to appear only after the apps. The setter
-  #     is detached because it can also kill the terminal running THIS
-  #     activation, so wait on the resulting theme name, not on the job.
   if [[ $SWITCH_THEME == yes ]]; then
     switch_to_live_theme
     local themed=0 i
@@ -1669,52 +1309,31 @@ cmd_on() {
     ok "Theme switch skipped (SWITCH_THEME=no)."
   fi
 
-  # 2. Privileged setup (profile/audio/usb/battery/fence) runs while the
-  #    rest of the activation proceeds — serialized steps made startup feel
-  #    slow.
   sudo -n "$ROOT_HELPER" apply >/dev/null 2>&1 &
   root_job=$!
 
-  # 3. Neutralize any warm screen tint for the session (restored afterwards).
   neutralize_tint
 
-  # 4. Sleep management replicated from mega-caffeine (no tint, no toast).
   start_sleep_management
 
-  # 5. Independent cosmetic/setup steps concurrently.
   [[ $NO_GAPS == yes ]] && { toggle_gaps_off & }
   { [[ $SILENCE_NOTIFICATIONS == yes ]] && force_dnd_on & } >/dev/null 2>&1
+  mute_system_sounds
   release_move_audio
   pipewire_live_on
   lock_mixbay_volume
   lock_aggregate
   frame_show &
 
-  # 6. Scratchpad windows out of the way.
   move_scratchpad_windows
 
-  # 7. mosquito patchbay into the scratchpad (idempotent). If the user
-  #    refuses the scratchpad-occupied prompt, abort the whole activation.
-  #    The status is captured: `if ! open_patchbay; then ... $?` reads the
-  #    status of `!`, which is always 0, so the refusal branch never ran.
   local patchbay_rc=0
   open_patchbay || patchbay_rc=$?
   if (( patchbay_rc == 1 )); then
     return 0
   fi
-  # qpwgraph may have been opened after an aggregate was activated. Restore any
-  # link it dropped while setting up the scratchpad; the guard service keeps
-  # watching removals for the rest of the session.
   repair_aggregate
 
-  # 8. Thermal watchdog (last: it reasserts everything above). Re-block the
-  #    theme shortcuts first: the gaps toggle above is an Omarchy config toggle
-  #    and reloads Hyprland, which restores the default binds.
-  #
-  #    The performance profile is set DIRECTLY here, before the watchdog's
-  #    first pass: the watchdog's power-profile question is for a hand change
-  #    mid-session, not for starting the session (it used to fire seconds after
-  #    `on` because the root helper runs in the background).
   block_theme_keys
   powerprofilesctl set performance 2>/dev/null || true
   start_watchdog
@@ -1724,16 +1343,10 @@ cmd_on() {
     warn "System state could not be applied (sudo denied) — performance steps inactive."
   fi
 
-  # One-way hardening: after the privileged work is done, install the scoped
-  # live-mode-root grant and remove every broad NOPASSWD: ALL drop-in. Nothing
-  # puts them back; the session (and later `off`/the thermal guard) keeps
-  # working through the scoped rule.
   if [[ $DISABLE_PASSWORDLESS_SUDO == yes ]]; then
     if ! sudo -n "$ROOT_HELPER" harden-sudo >/dev/null 2>&1; then
       warn "Passwordless sudo could not be disabled."
     fi
-    # Drop the cached sudo timestamp too, so the change is immediate; the
-    # scoped live-mode-root rule (NOPASSWD for its commands) is unaffected.
     sudo -k 2>/dev/null || true
   fi
 
@@ -1741,23 +1354,19 @@ cmd_on() {
   ok "Live Mode is ON."
 }
 
-# ---------------------------------------------------------------------------
-# OFF
-# ---------------------------------------------------------------------------
 
 cmd_off() {
   local force="${1:-}"
   if ! is_active; then
-    # A crashed session may still have left the theme shortcuts blocked or
-    # Mixbay's volume pinned to exclusive.
     unblock_theme_keys
     release_mixbay_volume
     release_aggregate
+    restore_system_sounds
+    restore_audio_source
     ok "Live Mode is already off."
     return 0
   fi
 
-  # Simple confirmation only.
   if [[ "$force" != "yes" ]]; then
     if ! confirm "Deactivate Live Mode?"; then
       ok "Aborted."
@@ -1767,71 +1376,42 @@ cmd_off() {
 
   ok "Deactivating Live Mode..."
 
-  # 1. Stop watchdog
   stop_watchdog
 
-  # 2. Give the theme/background shortcuts back. AFTER stop_watchdog: the
-  #    watchdog re-blocks them on every pass, so unblocking first let it
-  #    re-unbind between the reload and its own death.
   unblock_theme_keys
 
-  # 3. Frame hide
   frame_hide
 
-  # 4. Restore the theme that was in use before activation
   restore_previous_theme
 
-  # 4b. The coffee icon stops WHEN the desktop leaves the Live theme. It is the
-  #     session's own indicator: dropping it earlier left it gone while the red
-  #     theme was still on screen, and dropping it at the very end made it blink
-  #     seconds after the switch. The restore is detached, so wait on its result.
   wait_theme_left_live
   stop_sleep_management
 
-  # 5. Notifications back to the state the session found. Forcing DND on is
-  #    ours to undo; an already-on DND was the user's own setting.
   restore_dnd_state
+  restore_system_sounds
 
-  # 5b. Gaps, only if this session is the reason they are off.
   toggle_gaps_on
 
-  # 5c. The scratchpad back to its pre-live contents.
-  #
-  # This step was DEFINED and never CALLED. The patchbay the session launched
-  # therefore stayed parked in the scratchpad after deactivation, holding a
-  # window the user had not asked to keep, and the recorded address survived
-  # into the next session — which is what makes "an empty scratchpad returns
-  # empty" untrue. A patchbay that was ALREADY there before the session is left
-  # alone, because the user put it there.
   restore_scratchpad
 
-  # 5d. Opt-in: start again the apps this session closed at activation.
   relaunch_closed_apps
 
-  # 6. Restore the screen tint that was neutralized
   restore_tint
 
-  # 7b. PipeWire settings: give back the pre-live force/persist state.
   pipewire_live_off
 
-  # 7c. Mixbay's own volume choice: put back what the session overrode.
   release_mixbay_volume
 
-  # 7d. Aggregate fence: the recipe itself is never auto-restored.
   release_aggregate
 
-  # 8. Privileged: restore profile, audio, usb, battery, thermal, fence
   sudo -n "$ROOT_HELPER" restore >/dev/null 2>&1 || warn "Partial restore (sudo denied for some ops)."
 
-  # 9. Remove active flag
   rm -f "$ACTIVE_FLAG"
+  restore_audio_source
 
   ok "Live Mode is OFF."
 }
 
-# ---------------------------------------------------------------------------
-# STATUS
-# ---------------------------------------------------------------------------
 
 cmd_status() {
   load_settings
@@ -1842,6 +1422,12 @@ cmd_status() {
     else
       echo "Audio-cut guard: ON (udev / PipeWire / audio-service changes are blocked)"
     fi
+    if [[ $PIN_AUDIO_DEFAULTS == no ]]; then
+      echo "Default input/output pin: OFF"
+    else
+      echo "Default input/output pin: ON"
+    fi
+    [[ $MUTE_SYSTEM_SOUNDS == yes ]] && echo "System sounds: muted"
     sudo -n "$ROOT_HELPER" status 2>/dev/null || echo "{}"
   else
     echo "Live Mode: OFF"
@@ -1849,12 +1435,6 @@ cmd_status() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# MANAGE
-# ---------------------------------------------------------------------------
-# The Live Manager TUI configures the NEXT session and is meant to be used
-# while live mode is OFF. While a session is active, opening it would fight
-# the running watchdog, so an OK notice explains that instead.
 
 cmd_manage() {
   local replace="${1:-}"
@@ -1866,13 +1446,7 @@ cmd_manage() {
     err "Manage TUI not found: $TUI_BIN"
     return 1
   fi
-  # One TUI per manager: --replace closes any other copy silently, otherwise
-  # ask before taking over.
   manager_single_instance_gate "$replace"
-  # Launch the manager in a terminal (foot, falling back to xterm) when this
-  # call is detached — e.g. from the Omarchy menu. No geometry override: foot
-  # keeps Omarchy's own font, padding and scale. The TUI runs as a child (not
-  # exec) so the EXIT trap can drop the PID file when it ends.
   if [[ -t 0 && -t 1 ]]; then
     "$TUI_BIN"
     exit $?
@@ -1888,31 +1462,12 @@ cmd_manage() {
   fi
 }
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 case "${1:-}" in
   on)      cmd_on "${2:-}" ;;
   off)     cmd_off "${2:-}" ;;
   status)  cmd_status ;;
   --active)
-    # THE ANSWER IS THE EXIT CODE, NOT THE OUTPUT.
-    #
-    # The omarchy menu batches every row's "checked" expression into one script
-    # and evaluates each as `if { <expression>; } then echo <id>:c:1; ...`, so
-    # what decides a tick is the command's STATUS. Printing "false" and exiting
-    # 0 therefore reads as TRUE: the row sat permanently ticked, claiming a
-    # live session when none was, and clicking it offered to turn off
-    # something that had never been on. The comment that used to sit here
-    # claimed the menu took stdout as the boolean, which is exactly backwards
-    # and is why the bug survived.
-    #
-    # mega-caffeine's --active already answers by exit status (1 when
-    # inactive), which is why only this one row was stuck on.
-    # exit, not return: this dispatch is a bare `case` at the top level, not a
-    # function body. Anything else is a shell error and exits non-zero, which
-    # would have read as "active" — the same bug as before, in a new costume.
     if is_active; then
       exit 0
     fi

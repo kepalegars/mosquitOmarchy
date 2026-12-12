@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Regression: the root helper must still run valid requests, but a broken FIFO
-# (instant empty reads) must not leave it spinning forever at 100 % CPU.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'kill -9 ${hp:-} ${wp:-} 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
-# 1. A normal NUL-terminated argv list is executed.
 mkdir "$TMP/mq"
 printf '%s\n' "$$" > "$TMP/mq/owner"
 mkfifo "$TMP/mq/req" "$TMP/mq/resp"
@@ -23,7 +20,6 @@ done
 kill "$hp" 2>/dev/null || true
 wait "$hp" 2>/dev/null || true
 
-# 2. Empty records used to make `read` return instantly and the loop spin.
 mkdir "$TMP/mq2"
 printf '%s\n' "$$" > "$TMP/mq2/owner"
 mkfifo "$TMP/mq2/req" "$TMP/mq2/resp"

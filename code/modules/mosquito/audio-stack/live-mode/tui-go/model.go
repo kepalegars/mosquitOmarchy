@@ -10,24 +10,12 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// settingsDwell is how long a Left/Right-adjusted settings value is shown as
-// "pending" before it is written automatically. Every fresh Left/Right
-// restarts the clock (see settingsDwellMsg/cycleSetting).
 const settingsDwell = 800 * time.Millisecond
 
-// settingsDwellMsg fires when a pending settings value has been left alone
-// for settingsDwell. seq guards against stale timers: every Left/Right bumps
-// dwellSeq, so an older tick whose seq no longer matches is ignored.
 type settingsDwellMsg struct {
 	row string
 	seq int
 }
-
-// One persistent Bubble Tea program mirrors the audio/move managers: a main
-// settings screen plus the background-apps chooser. Enter on a main-screen
-// item toggles or cycles it (thermal limit also obeys Left/Right), writes
-// the settings file immediately, and confirms with a toast. Reset defaults
-// restores the shipped defaults in one press.
 
 type screen int
 
@@ -39,16 +27,6 @@ const (
 	scrConfirm
 )
 
-// thermalSteps is what Left/Right cycle through on the thermal-limit row, in
-// ASCENDING order.
-//
-// The order is the arrow direction. Right must RAISE the limit and Left must
-// LOWER it, so a control that is higher on screen is a hotter setting and →
-// goes up — the same relationship every physical knob and every Omarchy setting
-// has. The list used to run 95→75, which made → step DOWN the numbers: the
-// arrows were correct in code (idx+dir) and inverted in meaning, because the
-// table it walked was descending. Sorted ascending, the existing arithmetic is
-// right by construction.
 var thermalSteps = []int{75, 80, 85, 90, 95}
 
 type model struct {
@@ -64,17 +42,9 @@ type model struct {
 	toast       tuikit.Toast
 	quit        bool
 
-	// pending holds a Left/Right-adjusted but not-yet-saved value per
-	// settings row (the target: "on"/"off", or the thermal step as a
-	// string). The label is overridden from it immediately; the value is
-	// written on the dwell timer, when the cursor leaves the row, or when
-	// the screen is left. dwellSeq invalidates older dwell timers.
 	pending  map[string]string
 	dwellSeq int
 
-	// appsSnapshot is the close-list before the add screen toggles it, so Esc
-	// on that screen restores the previous choice instead of silently keeping
-	// half-applied toggles.
 	appsSnapshot []string
 }
 
@@ -82,10 +52,6 @@ func initialModel() model {
 	m := model{nav: []screen{scrMain}, settings: loadSettings(), cursor: tuikit.NewCursorMemory()}
 	m.picker = tuikit.NewPicker("", m.mainItems()).SetSize(m.contentSize()).
 		SetHelpKeys(mainHelpKeys()...)
-	// Build the apps picker up front: Update() calls SetSize on both pickers
-	// for every WindowSizeMsg, and a zero Picker has no delegate — SetSize on
-	// it would nil-deref inside bubbles' updatePagination and crash the TUI
-	// on the very first size message (the launch-blocking bug).
 	m.appsPicker = tuikit.NewPicker("",
 		m.settings.selectedAppItems(),
 	).SetSize(m.contentSize())
@@ -105,8 +71,6 @@ func (m *model) pop() {
 	m.picker = m.cursor.Restore(screenKey(m.top()), m.picker)
 }
 
-// screenKey names a screen for the cursor memory. screen is an int, so
-// string(...) would hand the kit one rune.
 func screenKey(s screen) string { return strconv.Itoa(int(s)) }
 
 func (m model) mainItems() []tuikit.PickerItem {
@@ -137,8 +101,10 @@ func (m model) mainItems() []tuikit.PickerItem {
 		{Display: "Audio", Heading: true, Section: true},
 		{Display: "Audio mixer/patchbay in the scratchpad: " + boolLabel(s.RoutingTool), Value: "routing", Disabled: locked, Suffix: lockedSuffix},
 		{Display: "Scratchpad app: " + patchbayLabel(s.PatchbayApp), Value: "patchbay", Disabled: locked, Suffix: lockedSuffix},
-		{Display: "Lock PipeWire settings during live mode: " + boolLabel(s.PipewireAutolock), Value: "pipewire_lock"},
+		{Display: "Lock PipeWire Settings during live mode: " + boolLabel(s.PipewireAutolock), Value: "pipewire_lock"},
 		volumeLockItem(s.LockOutputVolume),
+		pinAudioItem(s.PinAudioDefaults),
+		{Display: "Mute system sounds during the session: " + boolLabel(s.MuteSystemSounds), Value: "mute_sounds"},
 		{Display: "Lock aggregate devices during live mode: " + boolLabel(s.AggregateLock), Value: "aggregate_lock", Disabled: aggLocked, Suffix: aggSuffix},
 		moveAudioItem(s.MoveAudio),
 
@@ -151,9 +117,6 @@ func (m model) mainItems() []tuikit.PickerItem {
 	}
 }
 
-// selectedAppItems is the background-apps page: one "add" row followed by the
-// installed apps that are currently selected. Missing apps stay in the saved
-// list but are not shown; they reappear ticked after a reinstall.
 func (s Settings) selectedAppItems() []tuikit.PickerItem {
 	items := []tuikit.PickerItem{{Display: "+ Add an app to close", Value: "add_app"}}
 	for _, name := range installedApps() {
@@ -164,7 +127,6 @@ func (s Settings) selectedAppItems() []tuikit.PickerItem {
 	return items
 }
 
-// allAppItems is the add screen: every installed app, ticked when selected.
 func (s Settings) allAppItems() []tuikit.PickerItem {
 	apps := installedApps()
 	items := make([]tuikit.PickerItem, len(apps))
@@ -185,9 +147,6 @@ func boolLabel(b bool) string {
 	return "Off"
 }
 
-// volumeLockItem is the live output-volume lock row. Levels Guard and Mixbay
-// read LOCK_OUTPUT_VOLUME to enforce it, so without the guard the row is greyed
-// instead of promising a lock nothing applies.
 func volumeLockItem(on bool) tuikit.PickerItem {
 	it := tuikit.PickerItem{
 		Display: "Lock output volume to hardware & UI: " + boolLabel(on),
@@ -200,9 +159,18 @@ func volumeLockItem(on bool) tuikit.PickerItem {
 	return it
 }
 
-// moveAudioItem is the "release the Move" row. The Move is fixed at 44.1 kHz;
-// a live session must not inherit that pin. Greyed without the profile: there
-// is nothing to release.
+func pinAudioItem(on bool) tuikit.PickerItem {
+	it := tuikit.PickerItem{
+		Display: "Keep the default input/output when devices connect: " + boolLabel(on),
+		Value:   "pin_audio",
+	}
+	if !levelsGuardInstalled() {
+		it.Disabled = true
+		it.Suffix = "  (needs Levels Guard)"
+	}
+	return it
+}
+
 func moveAudioItem(on bool) tuikit.PickerItem {
 	it := tuikit.PickerItem{
 		Display: "Release the Ableton Move audio interface at start: " + boolLabel(on),
@@ -215,7 +183,6 @@ func moveAudioItem(on bool) tuikit.PickerItem {
 	return it
 }
 
-// liveToggleTarget maps a boolean state to its pending-string target.
 func liveToggleTarget(on bool) string {
 	if on {
 		return "on"
@@ -223,8 +190,6 @@ func liveToggleTarget(on bool) string {
 	return "off"
 }
 
-// mainItemsWithPending overlays the not-yet-saved Left/Right value on the
-// settings rows so the label moves the instant an arrow is pressed.
 func (m model) mainItemsWithPending() []tuikit.PickerItem {
 	items := m.mainItems()
 	for i := range items {
@@ -244,7 +209,7 @@ func (m model) mainItemsWithPending() []tuikit.PickerItem {
 		case "patchbay":
 			items[i].Display = "Scratchpad app: " + patchbayLabel(target)
 		case "pipewire_lock":
-			items[i].Display = "Lock PipeWire settings during live mode: " + boolLabel(target == "on")
+			items[i].Display = "Lock PipeWire Settings during live mode: " + boolLabel(target == "on")
 		case "volume_lock":
 			items[i] = volumeLockItem(target == "on")
 		case "aggregate_lock":
@@ -273,7 +238,6 @@ func (m *model) rebuildMainPicker() {
 	m.picker = m.picker.SelectIndex(idx)
 }
 
-// setPending applies one pending row onto s (no persistence).
 func setPending(s Settings, row, target string) Settings {
 	switch row {
 	case "thermal":
@@ -294,6 +258,10 @@ func setPending(s Settings, row, target string) Settings {
 		s.PipewireAutolock = target == "on"
 	case "volume_lock":
 		s.LockOutputVolume = target == "on"
+	case "pin_audio":
+		s.PinAudioDefaults = target == "on"
+	case "mute_sounds":
+		s.MuteSystemSounds = target == "on"
 	case "aggregate_lock":
 		s.AggregateLock = target == "on"
 	case "move_audio":
@@ -316,7 +284,6 @@ func setPending(s Settings, row, target string) Settings {
 	return s
 }
 
-// applyPendingRow writes the pending value of one row (if any) and clears it.
 func (m *model) applyPendingRow(row string) {
 	target, ok := m.pending[row]
 	if !ok {
@@ -332,8 +299,6 @@ func (m *model) applyPendingRow(row string) {
 	m.toast, _ = m.toast.SetOK("Settings saved")
 }
 
-// applyAllPending writes every pending row in one save, used when the screen
-// is left.
 func (m *model) applyAllPending() {
 	if len(m.pending) == 0 {
 		return
@@ -351,11 +316,8 @@ func (m *model) applyAllPending() {
 	m.toast, _ = m.toast.SetOK("Settings saved")
 }
 
-// applyAllPendingExcept writes every pending row except the one the user is
-// acting on with Enter (that row's own handler is the apply).
 func (m *model) applyAllPendingExcept(except string) {
 	delete(m.pending, except)
-	// Save whatever remains in one save.
 	if len(m.pending) == 0 {
 		return
 	}
@@ -372,15 +334,6 @@ func (m *model) applyAllPendingExcept(except string) {
 	m.toast, _ = m.toast.SetOK("Settings saved")
 }
 
-// cycleSetting steps the row under the cursor, shows the new value as a
-// pending label without saving it, and arms the dwell timer that writes it
-// if the user leaves the value alone.
-// It is a VALUE method, like every other step in this app, and returns the
-// value. It used to be a pointer method returning `m`, so it handed the
-// runtime a *model where it expects a model: Bubble Tea type-asserts the
-// result of Update back to the concrete type, so pressing Left or Right — the
-// only path that reaches this function — panicked with "interface
-// conversion: tea.Model is *main.model, not main.model" and the TUI died.
 func (m model) cycleSetting(dir int) (tea.Model, tea.Cmd) {
 	row := m.picker.SelectedValue()
 	if m.pending == nil {
@@ -461,6 +414,22 @@ func (m model) cycleSetting(dir int) (tea.Model, tea.Cmd) {
 			cur = p == "on"
 		}
 		m.pending[row] = liveToggleTarget(!cur)
+	case "pin_audio":
+		if !levelsGuardInstalled() {
+			m.toast, _ = m.toast.SetWarn("Default pin needs Levels Guard")
+			return m, nil
+		}
+		cur := m.settings.PinAudioDefaults
+		if p, ok := m.pending[row]; ok {
+			cur = p == "on"
+		}
+		m.pending[row] = liveToggleTarget(!cur)
+	case "mute_sounds":
+		cur := m.settings.MuteSystemSounds
+		if p, ok := m.pending[row]; ok {
+			cur = p == "on"
+		}
+		m.pending[row] = liveToggleTarget(!cur)
 	case "move_audio":
 		if !moveAudioInstalled() {
 			m.toast, _ = m.toast.SetWarn("Release needs the Move profile (MixBay)")
@@ -496,10 +465,6 @@ func (m model) cycleSetting(dir int) (tea.Model, tea.Cmd) {
 		}
 		m.pending[row] = liveToggleTarget(!cur)
 	case "fence":
-		// The fence is a setting like the rest, so ← / → must reach it. It was
-		// added to the saved-settings switch, to Enter, and to the menu row,
-		// but never to this one — which is why it was the only toggle in the
-		// list that the arrows silently did nothing to.
 		cur := m.settings.FencePackages
 		if p, ok := m.pending[row]; ok {
 			cur = p == "on"
@@ -541,7 +506,6 @@ func (m *model) apply(choice string) {
 	}
 	switch choice {
 	case "choose_apps":
-		// Leaving the settings screen commits any pending value first.
 		m.applyAllPending()
 		m.appsPicker = tuikit.NewPicker("",
 			m.settings.selectedAppItems(),
@@ -550,9 +514,6 @@ func (m *model) apply(choice string) {
 		m.nav = append(m.nav, scrApps)
 		return
 	case "quit":
-		// "Close" asks the same quit confirmation Esc does (user's rule:
-		// nothing exits without one confirm), so both paths land on the
-		// same screen instead of quitting directly.
 		m.applyAllPending()
 		m.confirm = tuikit.NewConfirm("Quit mosquito Live Mode Manager?", "No", "Yes")
 		m.nav = append(m.nav, scrQuit)
@@ -561,7 +522,6 @@ func (m *model) apply(choice string) {
 		s = defaultSettings()
 		m.pending = map[string]string{}
 	case "thermal":
-		// Enter also advances the thermal step so the row is key-only usable.
 		idx := 0
 		for i, v := range thermalSteps {
 			if v == s.ThermalLimitC {
@@ -577,7 +537,6 @@ func (m *model) apply(choice string) {
 	case "routing":
 		s.RoutingTool = !s.RoutingTool
 	case "patchbay":
-		// Enter cycles the app too, so the row is key-only usable.
 		s.PatchbayApp = nextPatchbayApp(s.PatchbayApp)
 	case "pipewire_lock":
 		s.PipewireAutolock = !s.PipewireAutolock
@@ -593,6 +552,14 @@ func (m *model) apply(choice string) {
 			return
 		}
 		s.LockOutputVolume = !s.LockOutputVolume
+	case "pin_audio":
+		if !levelsGuardInstalled() {
+			m.toast, _ = m.toast.SetWarn("Default pin needs Levels Guard")
+			return
+		}
+		s.PinAudioDefaults = !s.PinAudioDefaults
+	case "mute_sounds":
+		s.MuteSystemSounds = !s.MuteSystemSounds
 	case "move_audio":
 		if !moveAudioInstalled() {
 			m.toast, _ = m.toast.SetWarn("Release needs the Move profile (MixBay)")
@@ -621,10 +588,6 @@ func (m *model) apply(choice string) {
 		return
 	}
 	m.settings = s
-	// Preserve the cursor across the rebuild: the picker is re-created
-	// with the fresh row labels after every save, and a no-position
-	// rebuild sent the cursor flying back to the top of the list on
-	// every settings change (the user's complaint).
 	m.rebuildMainPicker()
 	if choice == "reset" {
 		m.toast, _ = m.toast.SetOK("Defaults restored")
@@ -633,11 +596,6 @@ func (m *model) apply(choice string) {
 	}
 }
 
-// Update wraps update so every toast gets a matching expiry timer. The
-// Set*/ClearNonCritical call sites only assign m.toast, so the generation
-// bump is detected here and ToastExpireCmd is batched onto whatever command
-// update already returned. ToastExpireMsg carries the generation it was
-// scheduled for, so an older toast's timer can never clear a newer toast.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if em, ok := msg.(tuikit.ToastExpireMsg); ok {
 		m.toast = m.toast.Expire(em.Gen)
@@ -661,8 +619,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		if m.top() == scrMain && (msg.String() == "R" || msg.String() == "shift+r") {
-			// Reset is a shortcut, never a row: it is destructive, so it
-			// gets the same two-button confirm as EVO's R.
 			m.applyAllPending()
 			m.resetAsking = true
 			m.confirm = tuikit.NewConfirm("Reset all settings to defaults?", "Cancel", "Reset")
@@ -670,9 +626,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.String() == "ctrl+c" {
-			// Any deeper screen: back out one level, like the other managers.
 			if len(m.nav) == 1 {
-				// Leaving the settings screen commits any pending value.
 				m.applyAllPending()
 				m.quit = true
 				return m, tea.Quit
@@ -685,8 +639,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tuikit.ApplyTheme()
 		return m, tuikit.ThemeWatchCmd()
 	case settingsDwellMsg:
-		// Dwell elapsed: write the pending value of the row the user
-		// stopped on (stale timers are dropped).
 		if m.top() == scrMain && msg.seq == m.dwellSeq {
 			m.applyPendingRow(msg.row)
 			m.rebuildMainPicker()
@@ -694,13 +646,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tuikit.PickerSortMsg:
 		if m.top() == scrMain {
-			// Left/Right shows the next value as a pending label only; the
-			// value is written on the dwell timer / blur / leave.
 			return m.cycleSetting(msg.Dir)
 		}
 		return m, nil
 	case tuikit.PickerToggleMsg:
-		// Only the add screen consumes Tab toggles.
 		if m.top() == scrAppAdd {
 			name := msg.Value
 			if hasApp(m.settings.CloseAppsList, name) {
@@ -726,16 +675,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.top() {
 		case scrMain:
 			if msg.Canceled {
-				// Esc on the home screen asks the same quit-confirmation
-				// as the "Close" item — never a silent exit (user rule).
-				// Leaving commits every pending value first.
 				m.applyAllPending()
 				m.confirm = tuikit.NewConfirm("Quit mosquito Live Mode Manager?", "No", "Yes")
 				m.nav = append(m.nav, scrQuit)
 				return m, nil
 			}
-			// Enter acts on this row directly: commit the other pending
-			// rows, drop this one's mark to avoid a double apply.
 			m.applyAllPendingExcept(msg.Value)
 			m.apply(msg.Value)
 			if m.quit {
@@ -755,8 +699,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.nav = append(m.nav, scrAppAdd)
 				return m, nil
 			}
-			// Enter on a selected app removes it and STAYS here, so several
-			// can be removed without going back and forth.
 			var next []string
 			for _, a := range m.settings.CloseAppsList {
 				if a != msg.Value {
@@ -779,7 +721,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pop()
 				return m, nil
 			}
-			// Enter commits the Tab toggles and returns to the selected list.
 			if err := saveSettings(m.settings); err != nil {
 				m.toast, _ = m.toast.SetErr("Could not save settings: " + err.Error())
 				return m, nil
@@ -812,28 +753,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	var cmd tea.Cmd
 	if m.top() == scrQuit || m.top() == scrConfirm {
-		// A confirmation owns every key while it's up (left/right
-		// tab the buttons, enter answers, y/n shortcut) — the pickers
-		// underneath must not also react to a plain Enter.
 		m.confirm, cmd = m.confirm.Update(msg)
 		m.toast = m.toast.Update(msg)
 		return m, cmd
 	}
-	// Only feed the message to the picker that's actually on top of the
-	// navigation stack — both pickers are kept in the model (one for the
-	// home menu, one for the apps chooser) and both would otherwise react
-	// to a single Enter, with the appsPicker's response overwriting the
-	// home picker's and silently swallowing the action the user actually
-	// intended (the user's report: "aucun des boutons [...] ne fonctionne
-	// sauf le thermal" — Enter on a non-thermal row fired both pickers;
-	// the appsPicker always won because it's processed last).
 	switch m.top() {
 	case scrMain:
 		before := m.picker.SelectedValue()
 		m.picker, cmd = m.picker.Update(msg)
 		after := m.picker.SelectedValue()
 		if before != "" && before != after {
-			// Cursor moved to a different row: write what was left behind.
 			m.applyPendingRow(before)
 			m.rebuildMainPicker()
 		}

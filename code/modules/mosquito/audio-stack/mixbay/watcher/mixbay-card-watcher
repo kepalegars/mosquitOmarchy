@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mixbay-card-watcher — notify when a Mixbay-supported interface is plugged in
-# =============================================================================
-# Installed as a systemd user service by setup-mosquitomixbay.sh. It listens to
-# PipeWire card events (pactl subscribe) instead of polling, so an idle desktop
-# costs nothing and a card is seen as soon as PipeWire sees it.
-#
-# Behavior follows ~/.config/mosquitomixbay/ui.json:
-#   watcher_mode       always | only_open | off
-#   detect_cards       false → nothing is detected or logged
-#   notify_cards       false → Settings "Notify when an interface is
-#                               connected" off:
-#                               detection still logs, but no connection notice
-#   notify_disconnected false → no notice when an interface goes away
-#   notify_sticky      true  → notices stay until dismissed (6 s otherwise)
-#
-# A missing profile makes the notification's "Install it" button open Mixbay
-# and install it; an installed card's "Open UI & Use it" opens that page (or
-# the card's default UI) and "Use it" only makes it the default interface.
-# Notices close themselves after six seconds unless "Keep notifications on
-# screen" is on; an unplug notice is informational like any other.
-#
-# Levels Guard: when the plugin is installed but its audio panel is not in the
-# Omarchy bar (a restored shell.json, a shell reload, a removed clone), the
-# watcher raises one notice with "Repair now" / "Stop asking" — at every
-# service start, when the bar or plugin files change, and once when the state
-# goes from ok to partial. "Stop asking" creates
-# ~/.config/mosquitomixbay/levels-guard-off; delete it to ask again. A
-# completely absent Levels Guard is never reported here (Mixbay's Settings
-# page says why instead).
-# =============================================================================
 set -uo pipefail
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -43,9 +12,6 @@ MOVE_AUDIO="$BIN/move-audio"          # Mixbay's Move profile helper
 MOVE_STATE="$CONF/mosquitomixbay/watcher-move"
 MOVE_AT="$(dirname "$MOVE_STATE")/move-connected-at"
 MOVE_PREV="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/move-previous-default"
-# Levels Guard: the helper/plugin pair the guard installs, the bar layout that
-# must place its widget, and the watcher's own state (last seen state + the
-# user's "stop asking" sentinel).
 LEVELS_HELPER="$BIN/levels-guard"
 LEVELS_PLUGIN="$CONF/omarchy/plugins/mosquito.levels-guard"
 LEVELS_PLUGIN_ID="mosquito.levels-guard"
@@ -64,14 +30,10 @@ pref(){
   fi
 }
 
-# Same six-second default for every watcher notice; the settings switch makes
-# them stay until dismissed.
 notice_timeout(){
   [[ "$(pref notify_sticky false)" == true ]] && printf '0' || printf '6000'
 }
 
-# Mixbay is open when the dispatcher pidfile points at a live process, or a
-# TUI runs without the dispatcher (a plain `mosquito-mixbay-tui` in a terminal).
 mixbay_open(){
   local p="${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay.pid" pid
   if [[ -f $p ]]; then
@@ -81,10 +43,6 @@ mixbay_open(){
   pgrep -f -- "${BIN}/mosquito-mixbay-tui" >/dev/null 2>&1
 }
 
-# mixbay_refresh: ask a running Mixbay to re-read the interface list, so its
-# home page (online badge, "connected only" list) follows a plug or an unplug
-# without a manual "r". SIGUSR1 is the wake-up Mixbay already handles for
-# notification clicks. Quiet when Mixbay is closed: it probes at startup.
 mixbay_refresh(){
   local pidfile="${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid" pid
   pid="$(cat "$pidfile" 2>/dev/null || true)"
@@ -93,9 +51,6 @@ mixbay_refresh(){
   kill -USR1 "$pid" 2>/dev/null || true
 }
 
-# Icons follow the desktop's Nerd Font: a speaker for a card that appeared,
-# the same speaker crossed out when it goes away. Monochrome, so the shell
-# tints them with the active Omarchy theme like its own bar icons.
 ICON_CARD='󰓃'
 ICON_CARD_OFF='󰓄'
 
@@ -112,13 +67,7 @@ notify_body(){
 send_notification(){
   local id="$1" display="$2" kind="$3" body headline glyph args=() exec=()
   local urgency timeout
-  # Omarchy's shell pins every CRITICAL notification on screen, whatever -t
-  # the sender asks for. Card notices must be NORMAL to expire on their own;
-  # only "Keep notifications on screen" raises them to critical (sticky).
   if [[ "$(pref notify_sticky false)" == true ]]; then urgency=critical; else urgency=normal; fi
-  # Gate HERE as well as in announce(): the Move and other callers reach this
-  # function directly, so a switch off in Settings must silence every card
-  # notice, not just the ones from the PipeWire loop.
   case $kind in
     install|installed|update|unsupported)
       [[ "$(pref notify_cards true)" == true ]] || return 0 ;;
@@ -131,8 +80,6 @@ send_notification(){
   glyph="$ICON_CARD"
   case $kind in
     installed|update)
-      # A card that already has a profile: Mixbay is the title, the state is
-      # the body.
       headline=Mixbay
       ;;
     disconnected)
@@ -147,8 +94,6 @@ send_notification(){
         exec=(--action "Install it" "$STARTUP" --install-card "$id")
         ;;
       installed|update)
-        # First button (also the card click) opens the UI the profile's
-        # default_ui choice names; the second only makes the card default.
         exec=(--action "Open UI & Use it" "$STARTUP" --use-card "$id"
               --action "Use it" "$STARTUP" --select-card "$id")
         ;;
@@ -156,7 +101,6 @@ send_notification(){
         exec=(--exec "$STARTUP" --open)
         ;;
     esac
-    # --exec consumes the rest of the line, so headline and body come first.
     omarchy-notification-send "${args[@]}" "$headline" "$body" "${exec[@]}" >/dev/null 2>&1 || true
   elif command -v notify-send >/dev/null 2>&1; then
     args=(-a Mixbay -i audio-card-symbolic -u "$urgency" -t "$timeout")
@@ -165,40 +109,27 @@ send_notification(){
   fi
 }
 
-# rows <json>: accept both the current row objects and the old key-only seen
-# file, so an upgrade does not misread every card as still present.
 rows(){
   jq -c '[.[] | if type=="string" then {key:.} else . end]' <<<"$1" 2>/dev/null \
     || printf '[]\n'
 }
 
-# new_cards <current-json> <previous-rows-json>: the rows that were not there
-# before. A card that raises several connect events still notifies once.
 new_cards(){
   jq -c --argjson prev "$2" \
     '[.[] | select(.key as $k | ($prev | map(.key) | index($k) | not))]' <<<"$1" 2>/dev/null \
     || printf '[]\n'
 }
 
-# gone_cards <current-json> <previous-rows-json>: rows that disappeared. Old
-# key-only entries have no display name, so an upgrade does not announce them.
 gone_cards(){
   jq -c --argjson cur "$1" \
     '[.[] | select((.display // "") != "") | select(.key as $k | ($cur | map(.key) | index($k) | not))]' <<<"$2" 2>/dev/null \
     || printf '[]\n'
 }
 
-# scan: every connected USB interface, supported or not (--all). The watcher
-# must stay useful for an unrecognized card too: it still says it was seen.
 scan(){
   timeout 20 "$ACTIONS" cards-connected-json --all 2>/dev/null
 }
 
-# ── Ableton Move ───────────────────────────────────────────────────────────
-# The Move gets the same connection notice as any other card: its profile is
-# the card page plus the move-audio helper, and "Open UI & Use it" runs that
-# helper. Only the unplug needs its own repair: moving the default devices
-# back is a decision no other card has to offer.
 
 move_connected(){
   command -v lsusb >/dev/null 2>&1 || return 1
@@ -206,9 +137,6 @@ move_connected(){
   grep -qi 'ableton move' /proc/asound/cards 2>/dev/null
 }
 
-# The audio offer belongs to the Move profile, which is the card page AND the
-# helper: uninstalling the profile in the library must silence it, or "remove"
-# would only hide the page.
 move_installed(){
   [[ -x $MOVE_AUDIO ]] || return 1
   "$ACTIONS" profiles-list-local 2>/dev/null | jq -e 'any(.[]; .id == "move")' >/dev/null 2>&1
@@ -224,9 +152,6 @@ khz(){
 move_notice_disconnect(){
   move_installed || return 0
   local st switched prev cur state_file asked=0 urgency=normal
-  # This notice sends through its own omarchy-notification-send call (it has
-  # the "Go back" action), so honour both the switch and the sticky setting
-  # here too — critical would pin it on screen forever.
   [[ "$(pref notify_disconnected true)" == true ]] || return 0
   [[ "$(pref notify_sticky false)" == true ]] && urgency=critical
   state_file="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/move-audio-state"
@@ -235,15 +160,8 @@ move_notice_disconnect(){
   switched=$(jq -r '.switched // false' <<<"$st" 2>/dev/null || echo false)
   prev=$(jq -r '.prev_rate // empty' <<<"$st" 2>/dev/null || true)
   cur=$(jq -r '.current_rate // empty' <<<"$st" 2>/dev/null || true)
-  # Offer the way back only when there IS one: the Move had been chosen, our
-  # 44.1 kHz pin is still what the graph runs on, and the rate to return to is
-  # neither that pin nor the current one. A stale state file must not raise a
-  # "go back to 48 kHz" for a session that never pinned anything, and the rate
-  # named is the one measured before the switch — never a constant.
   if [[ $asked == 0 && $switched == true && -n $prev && $prev != 0 && $prev != 44100 \
         && $cur == 44100 ]] && command -v omarchy-notification-send >/dev/null 2>&1; then
-    # One question per switch, not per unplug: an ignored offer leaves the pin
-    # in place, and re-asking on every later unplug is nagging.
     printf 'asked=1\n' >> "$state_file"
     omarchy-notification-send --app-name Mixbay -g "$ICON_CARD_OFF" -u "$urgency" \
       -t "$(notice_timeout)" \
@@ -251,14 +169,9 @@ move_notice_disconnect(){
       --action "Go back" "$MOVE_AUDIO" --revert >/dev/null 2>&1 || true
     return 0
   fi
-  # Nothing to undo: the plain unplug notice every other interface gets, so
-  # the Move is never the one card that leaves no trace.
   send_notification move "Ableton Move" disconnected
 }
 
-# announce_move: the Move's connect notice is the generic one; only the unplug
-# has a Move-specific answer (put the previous default back). The state file is
-# seeded at service start, so logging in with the Move plugged stays quiet.
 announce_move(){
   local now prev
   move_connected && now=connected || now=disconnected
@@ -270,8 +183,6 @@ announce_move(){
     date +%s > "$MOVE_AT"
     return 0
   fi
-  # The same switches as any other card: a muted watcher says nothing, and the
-  # state above is still kept current for the next read.
   local mode open=false
   mode="$(pref watcher_mode always)"
   [[ $mode == off ]] && return 0
@@ -284,24 +195,16 @@ announce_move(){
   move_notice_disconnect
 }
 
-# announce <current-json> <previous-json>: update the seen set and notify for
-# cards that just appeared or disappeared, subject to the settings.
 announce(){
   local current="$1" previous="$2" prev new gone mode open id display kind
   prev="$(rows "$previous")"
   new="$(new_cards "$current" "$prev")"
   gone="$(gone_cards "$current" "$prev")"
-  # With the Move profile installed, its unplug offer is sent by announce_move
-  # below, so it is kept out of the generic gone list to avoid two notices for
-  # one unplug. Without the profile the Move is just another card and keeps
-  # the normal unplug notice.
   if move_installed; then
     local move_filter='[.[] | select((((.key // "") + " " + (.display // "")) | test("move"; "i")) | not)]'
     gone="$(jq -c "$move_filter" <<<"$gone" 2>/dev/null || printf '[]\n')"
   fi
   jq -c . <<<"$current" > "$SEEN" 2>/dev/null || true
-  # Tracked before the switches below, so muting the watcher never leaves a
-  # stale "connected" behind to announce later.
   announce_move
 
   mode="$(pref watcher_mode always)"
@@ -309,15 +212,10 @@ announce(){
   [[ "$(pref detect_cards true)" == true ]] || return 0
   open=false; mixbay_open && open=true
   [[ $mode == only_open && $open == false ]] && return 0
-  # Only a card appearing or going away changes the home page. Detection (not
-  # the notice): the foundation's connection history also stays current while
-  # Mixbay is closed.
   if [[ $new != '[]' || $gone != '[]' ]]; then mixbay_refresh; fi
   "$FOUNDATION" --track >/dev/null 2>&1 || true
 
   if [[ -n $new && $new != '[]' && "$(pref notify_cards true)" == true ]]; then
-    # No empty middle field here: bash treats a tab as IFS whitespace and would
-    # collapse consecutive tabs, shifting an unsupported card's empty version.
     while IFS=$'\t' read -r id display kind; do
       send_notification "$id" "$display" "$kind"
     done < <(jq -r '.[] | [.id,.display,.kind]|@tsv' <<<"$new")
@@ -329,21 +227,11 @@ announce(){
   fi
 }
 
-# The audio panel selects a device by changing the default sink/source; no
-# panel code belongs to Mixbay, so the selection is read from PipeWire. Picking
-# the Move there pins 44.1 kHz exactly like the notification does. Picking
-# anything else changes NOTHING: only an unplug may put the previous rate back.
-# move_remember_default: keep the last default devices seen while the Move is
-# NOT selected. The panel changes the default before move-audio --use runs, so
-# this record is the only way --use can still name what it replaced (the device
-# to go back to on unplug).
 move_remember_default(){
   move_installed || return 0
   local sink source ps pv
   sink=$(pactl get-default-sink 2>/dev/null || true)
   source=$(pactl get-default-source 2>/dev/null || true)
-  # Each side on its own: a Move still selected on one side must not hide the
-  # other side's real previous default, nor erase a known one.
   ps=$(sed -n 's/^sink=//p' "$MOVE_PREV" 2>/dev/null | head -1)
   pv=$(sed -n 's/^source=//p' "$MOVE_PREV" 2>/dev/null | head -1)
   [[ -n $sink && ${sink,,} != *move* ]] && ps=$sink
@@ -353,9 +241,6 @@ move_remember_default(){
   printf 'sink=%s\nsource=%s\n' "$ps" "$pv" > "$MOVE_PREV"
 }
 
-# A plug can make WirePlumber pick the new card. That is not a user choice:
-# while the Move is freshly connected, put the remembered previous default
-# back instead of adopting it.
 move_unsteal_default(){
   [[ -f $MOVE_PREV ]] || return 0
   local ps pv sink source
@@ -363,14 +248,10 @@ move_unsteal_default(){
   pv=$(sed -n 's/^source=//p' "$MOVE_PREV" 2>/dev/null | head -1)
   sink=$(pactl get-default-sink 2>/dev/null || true)
   source=$(pactl get-default-source 2>/dev/null || true)
-  # Only undo the side PipeWire took. A Move the user picked for one side
-  # stays there; the other side goes back to what it was.
   [[ -n $ps && ${sink,,} == *move* ]] && pactl set-default-sink "$ps" >/dev/null 2>&1 || true
   [[ -n $pv && ${source,,} == *move* ]] && pactl set-default-source "$pv" >/dev/null 2>&1 || true
 }
 
-# move_fresh: the Move was plugged in the last few seconds, so a default-device
-# change right now came from PipeWire, not from the user opening the panel.
 move_fresh(){
   local at
   at=$(cat "$MOVE_AT" 2>/dev/null || true)
@@ -379,9 +260,6 @@ move_fresh(){
 
 move_pinned_by_panel(){
   move_installed || return 0
-  # Only ever answer a choice the user made: with no remembered previous
-  # default, nothing was selected before, so pinning here would be Mixbay
-  # taking the lead on its own.
   [[ -f $MOVE_PREV ]] || return 0
   local sink source
   sink=$(pactl get-default-sink 2>/dev/null || true)
@@ -395,10 +273,6 @@ move_pinned_by_panel(){
   "$MOVE_AUDIO" --use >/dev/null 2>&1 || true
 }
 
-# ── Levels Guard ───────────────────────────────────────────────────────────
-# The guard is installed, but is its audio panel actually in the bar? A missing
-# widget while the plugin stays installed is the silent breakage (a restored
-# shell.json drops widgets for plugins the restorer did not know).
 bar_widget_present(){
   [[ -f $SHELL_JSON ]] || return 1
   jq -e --arg id "$LEVELS_PLUGIN_ID" \
@@ -406,8 +280,6 @@ bar_widget_present(){
     "$SHELL_JSON" >/dev/null 2>&1
 }
 
-# absent | partial | ok. "absent" is never reported by the watcher: without
-# Levels Guard at all, Mixbay's Settings page owns the explanation.
 levels_guard_state(){
   [[ -x $LEVELS_HELPER || -d $LEVELS_PLUGIN ]] || { echo absent; return; }
   [[ -x $LEVELS_HELPER && -d $LEVELS_PLUGIN ]] || { echo partial; return; }
@@ -420,10 +292,6 @@ levels_guard_state(){
   echo ok
 }
 
-# levels_guard_notice <state> [force]: remember the state and raise the notice
-# when it is partial. Startup passes force=1 so a still-broken bar is shown at
-# every login; later checks notify only on an ok → partial transition (a shell
-# reload or a removed plugin), so unrelated bar edits do not nag.
 levels_guard_notice(){
   local state="$1" force="${2:-0}" prev mode
   mkdir -p "$(dirname "$LEVELS_STATE")"
@@ -445,9 +313,6 @@ levels_guard_notice(){
     >/dev/null 2>&1 || true
 }
 
-# Re-check when the bar config or the plugin directory changes (Quickshell
-# reload, repair, clone removal). Without inotifywait the startup check and
-# the PipeWire server events are the only re-checks.
 levels_guard_watch(){
   command -v inotifywait >/dev/null 2>&1 || return 0
   local -a paths=("$CONF/omarchy")
@@ -479,9 +344,6 @@ main(){
   local current
   if current="$(scan)"; then
     if [[ -f $SEEN ]]; then
-      # A restart (PipeWire, update) can happen right after a plug: compare
-      # with the last run so that card is not silently swallowed. On the very
-      # first run there is no seen set, so the desk waking up stays quiet.
       announce "$current" "$(cat "$SEEN" 2>/dev/null || printf '[]\n')"
     else
       jq -c . <<<"$current" > "$SEEN" 2>/dev/null || true
@@ -492,15 +354,11 @@ main(){
   pactl subscribe 2>/dev/null | while IFS= read -r line; do
     case $line in
       *"on card"*)
-        # One plug raises several events in a row: let them settle, then read
-        # the real card list once.
         sleep 0.8
         current="$(scan)" || continue
         announce "$current" "$(cat "$SEEN" 2>/dev/null || printf '[]\n')"
         ;;
       *"on server"*)
-        # Default device changed (the Omarchy audio panel). Only the Move
-        # needs an action here.
         sleep 0.4
         move_pinned_by_panel
         move_remember_default
@@ -529,11 +387,8 @@ self_test(){
   gone="$(gone_cards "$cur" "$prev")"
   [[ $(jq length <<<"$new") == 1 && $(jq -r '.[0].id' <<<"$new") == ugm192 ]] || fail=1
   [[ $(jq length <<<"$gone") == 1 && $(jq -r '.[0].id' <<<"$gone") == ssl12 ]] || fail=1
-  # An old key-only seen file must not announce every old card as unplugged.
   gone="$(gone_cards "$cur" '["a","c"]')"
   [[ $(jq length <<<"$gone") == 0 ]] || fail=1
-  # A freshly plugged Move is "fresh" (PipeWire chose it, not the user); an
-  # old timestamp is a real panel choice.
   tmp_at="$(mktemp)"
   MOVE_AT="$tmp_at"
   date +%s > "$tmp_at"
@@ -541,8 +396,6 @@ self_test(){
   printf '0\n' > "$tmp_at"
   move_fresh && fail=1
   rm -f "$tmp_at"
-  # mixbay_refresh: SIGUSR1 reaches the TUI named by its pidfile, and a stale
-  # pidfile is a quiet no-op rather than an error.
   local rt_home rt_got rt_pid rt_xdg i
   rt_xdg="${XDG_RUNTIME_DIR-}"
   rt_home="$(mktemp -d)"; rt_got="$rt_home/got"
@@ -559,8 +412,6 @@ self_test(){
   mixbay_refresh   # stale pidfile
   XDG_RUNTIME_DIR="$rt_xdg"
   rm -rf "$rt_home"
-  # One notice per connection: title, state line, buttons and timeout. A card
-  # with a profile gets two buttons; an unplug closes itself.
   if command -v omarchy-notification-send >/dev/null 2>&1; then
     local stub argv=() i head_i=-1 labels="" actions=0 never=0
     stub="$(mktemp)"
@@ -580,14 +431,11 @@ self_test(){
       ((actions == want_actions && never == want_never)) || fail=1
       [[ $labels == "$want_labels" ]] || fail=1
     }
-    # A private ui.json: the real one says whether notices are sticky, and
-    # this test has to cover both answers.
     local ui_saved="$UI" ui_tmp
     ui_tmp="$(mktemp)"; UI="$ui_tmp"; printf '{}\n' > "$ui_tmp"
     display='Audient EVO 8'
     send_notification evo8 "$display" install
     assert_notice "$display connected" "No Mixbay profile installed." "Install it|" 1 0
-    # Omarchy pins CRITICAL toasts forever; a normal card notice must expire.
     mapfile -t argv <"$stub"
     [[ " ${argv[*]} " == *" normal "* ]] || fail=1
     [[ " ${argv[*]} " == *" critical "* ]] && fail=1
@@ -595,15 +443,11 @@ self_test(){
     assert_notice Mixbay "$display connected" "Open UI & Use it|Use it|" 2 0
     send_notification evo8 "$display" disconnected
     assert_notice Mixbay "$display unconnected" "" 0 0
-    # Settings → Keep notifications on screen: every notice refuses to expire.
     printf '{"notify_sticky":true}\n' > "$ui_tmp"
     send_notification evo8 "$display" installed
     assert_notice Mixbay "$display connected" "Open UI & Use it|Use it|" 2 1
     mapfile -t argv <"$stub"
     [[ " ${argv[*]} " == *" critical "* ]] || fail=1
-    # Settings → "Notify when an interface is connected" off (and disconnect off):
-    # every notice kind must stay silent, including direct callers such as
-    # the Move path. Gating only in announce() let those through.
     printf '{"notify_sticky":true,"notify_cards":false,"notify_disconnected":false}\n' > "$ui_tmp"
     : > "$stub"
     send_notification evo8 "$display" install
@@ -612,8 +456,6 @@ self_test(){
     send_notification evo8 "$display" disconnected
     [[ ! -s $stub ]] || fail=1
     printf '{"notify_sticky":true}\n' > "$ui_tmp"
-    # Levels Guard: absent is silent, an installed clone with no bar entry is
-    # partial, and the notice carries the two answer buttons.
     local lg_plugin="$LEVELS_PLUGIN" lg_helper="$LEVELS_HELPER" lg_shell="$SHELL_JSON"
     local lg_state="$LEVELS_STATE" lg_stop="$LEVELS_STOP" lg_home
     lg_home="$(mktemp -d)"
@@ -628,17 +470,14 @@ self_test(){
     printf 'ok\n' > "$LEVELS_STATE"
     levels_guard_notice partial
     assert_notice "Levels Guard needs repair" "The audio panel is missing from the Omarchy bar." "Repair now|Stop asking|" 2 0
-    # Same state again: no second nag. A forced check (login) does show it.
     : > "$stub"
     levels_guard_notice partial
     [[ ! -s $stub ]] || fail=1
     levels_guard_notice partial 1
     assert_notice "Levels Guard needs repair" "The audio panel is missing from the Omarchy bar." "Repair now|Stop asking|" 2 0
-    # Stop asking silences even a forced check.
     : > "$stub"; : > "$LEVELS_STOP"
     levels_guard_notice partial 1
     [[ ! -s $stub ]] || fail=1
-    # Widget back in the bar: healthy.
     rm -f "$LEVELS_STOP"
     printf '{"bar":{"layout":{"right":[{"id":"mosquito.levels-guard"}]}}}\n' > "$SHELL_JSON"
     [[ $(levels_guard_state) == ok ]] || fail=1

@@ -10,9 +10,6 @@ var ansiSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 func stripANSI(s string) string { return ansiSGR.ReplaceAllString(s, "") }
 
-// TestTrailingBadgeRendersAfterTitle pins the requirement that a
-// TrailingBadge is a suffix of the row's own label ("name  ■"), never a
-// leading column: the Display must come first and the marker after it.
 func TestTrailingBadgeRendersAfterTitle(t *testing.T) {
 	items := []PickerItem{
 		{Display: "Vital", Value: "vst:vst3:/x/Vital.vst3", TrailingBadge: "■"},
@@ -32,11 +29,6 @@ func TestTrailingBadgeRendersAfterTitle(t *testing.T) {
 	}
 }
 
-// TestTrailingBadgeDoesNotMoveLabels pins the reported symptom: the Update
-// row's square slid the other options to the left. The row block is centered,
-// so letting a marker widen the block re-centered the entire list. The
-// trailing column is now reserved on every picker, which means a label must
-// keep its exact column whether a marker is shown or not.
 func TestTrailingBadgeDoesNotMoveLabels(t *testing.T) {
 	labels := []string{"Status", "Update", "Setup", "Uninstall"}
 	base := []PickerItem{
@@ -84,8 +76,6 @@ func TestTrailingBadgeDoesNotMoveLabels(t *testing.T) {
 	}
 }
 
-// TestLeadingBadgeStillWorks is a guard that the new trailing slot did not
-// disturb the pre-existing leading Badge convention.
 func TestLeadingBadgeStillWorks(t *testing.T) {
 	items := []PickerItem{
 		{Display: "Vital", Value: "a", Badge: "●"},

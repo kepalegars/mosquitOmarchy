@@ -1,8 +1,3 @@
-// Package aggregate turns a small list of sound interfaces into one named virtual
-// output (and optionally input) using PipeWire's combine-stream module.
-//
-// It is control-plane only: no audio is handled in Go, no clock property is
-// written globally, and nothing is ever applied without an explicit action.
 package aggregate
 
 import (
@@ -14,12 +9,8 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/patchbay"
 )
 
-// ErrNoPresets is the empty state, not a failure.
 var ErrNoPresets = errors.New("no aggregate presets")
 
-// Member is one interface taking part in an aggregate. Node is the PipeWire node
-// name it was found under; the remaining selector keys are kept so a reload
-// can match the interface even if the exact node name changed.
 type Member struct {
 	Node     string   `json:"node"`
 	Class    string   `json:"class,omitempty"`
@@ -27,16 +18,12 @@ type Member struct {
 	Card     string   `json:"card,omitempty"`
 	Device   string   `json:"device,omitempty"`
 	Channels []string `json:"channels,omitempty"`
-	// Label is the short block name shown by the UI (1/2, 3/4, Loopback). It
-	// is cosmetic only: matching and rendering never read it.
-	Label   string `json:"label,omitempty"`
-	Drift   bool   `json:"drift"`
-	Quality int    `json:"quality,omitempty"`
-	Latency int    `json:"latency,omitempty"`
+	Label    string   `json:"label,omitempty"`
+	Drift    bool     `json:"drift"`
+	Quality  int      `json:"quality,omitempty"`
+	Latency  int      `json:"latency,omitempty"`
 }
 
-// Preset is the whole recipe for one aggregate: an output sink, optionally an
-// input source, and the members of each. IDs are never stored.
 type Preset struct {
 	SchemaVersion int      `json:"schema_version"`
 	Name          string   `json:"name"`
@@ -48,8 +35,6 @@ type Preset struct {
 	Fingerprint   []string `json:"fingerprint,omitempty"`
 }
 
-// SinkName and SourceName are the stable node names derived from a preset.
-// agg_ is also the marker patchbay uses to leave aggregate links alone.
 func (p Preset) SinkName() string   { return "agg_" + slug(p.Name) }
 func (p Preset) SourceName() string { return "agg_" + slug(p.Name) + "_in" }
 
@@ -85,16 +70,11 @@ func validName(name string) error {
 	return nil
 }
 
-// Selection is one block chosen in the picker. Channels are node-local
-// positions ("FL", "FC", "AUX0", …); empty means the whole node (a legacy
-// stereo member or a block that is not channel-split, such as Loopback).
 type Selection struct {
 	Node     string
 	Channels []string
 }
 
-// Validate rejects an impossible or dangerous recipe before it reaches
-// PipeWire. Self-monitor members would feed an aggregate into itself.
 func (p Preset) Validate() error {
 	if err := validName(p.Name); err != nil {
 		return err
@@ -103,8 +83,8 @@ func (p Preset) Validate() error {
 		return fmt.Errorf("no members")
 	}
 	seen := map[string]bool{}
-	whole := map[string]bool{} // nodes selected as a whole
-	chans := map[string]bool{} // node|channel already used
+	whole := map[string]bool{}
+	chans := map[string]bool{}
 	for _, group := range [][]Member{p.Outputs, p.Inputs} {
 		for _, m := range group {
 			if m.Node == "" {
@@ -154,8 +134,6 @@ func anyChannel(set map[string]bool, node string) bool {
 	return false
 }
 
-// MakePreset builds a preset from the current graph and whole-node selections.
-// Drift is on for every member; input aggregation uses the same rule.
 func MakePreset(name, display string, g patchbay.Graph, outputNodes, inputNodes []string) (Preset, error) {
 	outs := make([]Selection, 0, len(outputNodes))
 	for _, n := range outputNodes {
@@ -168,8 +146,6 @@ func MakePreset(name, display string, g patchbay.Graph, outputNodes, inputNodes 
 	return MakePresetBlocks(name, display, g, outs, ins)
 }
 
-// MakePresetBlocks builds a preset from channel-aware selections. A selection
-// with Channels ["FL"] becomes a mono member; ["FL","FR"] a stereo one.
 func MakePresetBlocks(name, display string, g patchbay.Graph, outputs, inputs []Selection) (Preset, error) {
 	p := Preset{SchemaVersion: 1, Name: name, DisplayName: display}
 	if p.DisplayName == "" {
@@ -216,8 +192,6 @@ func memberFor(g patchbay.Graph, sel Selection, wantClass string) (Member, bool)
 		}
 		ch := append([]string(nil), sel.Channels...)
 		if len(ch) == 0 {
-			// Whole block: keep the old behaviour (up to FL/FR) so a recipe
-			// without channel choices is unchanged.
 			for i := 0; i < n.Channels && i < 2; i++ {
 				ch = append(ch, channelName(i, n.Channels))
 			}
@@ -242,8 +216,6 @@ func fingerprint(outputs, inputs []Member) []string {
 	var out []string
 	for _, group := range [][]Member{outputs, inputs} {
 		for _, m := range group {
-			// Channel identity is UI-level; the guard only needs the member
-			// set, and the old length form keeps existing recipes applicable.
 			out = append(out, strings.Join([]string{m.Node, m.Class, fmt.Sprint(len(m.Channels))}, "|"))
 		}
 	}
@@ -251,7 +223,6 @@ func fingerprint(outputs, inputs []Member) []string {
 	return out
 }
 
-// Applies reports whether the interfaces the preset was built from are still there.
 func (p Preset) Applies() bool {
 	return sameList(p.Fingerprint, fingerprint(p.Outputs, p.Inputs))
 }

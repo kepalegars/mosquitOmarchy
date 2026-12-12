@@ -6,9 +6,6 @@ import (
 	"unicode"
 )
 
-// Duplicate is two installed cards that look like the same interface. The
-// common case: a card was added by the scan flow (local, id "beta-…") and the
-// community profile for the same box was downloaded later.
 type Duplicate struct {
 	KeepID        string `json:"keep_id"`
 	KeepDisplay   string `json:"keep_display"`
@@ -26,11 +23,6 @@ func sameName(s string) string {
 	return b.String()
 }
 
-// sameCard reports two profiles for the same box. USB identity is the reliable
-// signal: the display name differs between a scan card and a repo profile
-// ("PreSonus Quantum ES 4" vs "Quantum ES 4"). The name stays as the fallback
-// for the cards that carry no ids, and an exact shared card_match entry catches
-// the rest without merging boxes that merely share a vendor.
 func sameCard(a, b Card) bool {
 	as, bs := a.Spec, b.Spec
 	if as.USBVID != "" && as.USBVID == bs.USBVID &&
@@ -42,7 +34,7 @@ func sameCard(a, b Card) bool {
 	}
 	for _, ma := range as.CardMatch {
 		ma = sameName(ma)
-		if len(ma) < 4 { // "EVO" or "UCX" alone proves nothing
+		if len(ma) < 4 {
 			continue
 		}
 		for _, mb := range bs.CardMatch {
@@ -54,10 +46,6 @@ func sameCard(a, b Card) bool {
 	return false
 }
 
-// Duplicates groups installed cards by identity and returns one pair per card
-// to remove. A native or downloaded card wins over a local scan card; a native
-// card is never listed as removable. The list is stable so the UI can offer one
-// confirmation per pair.
 func Duplicates() []Duplicate {
 	metas := Installed()
 	cards := make([]Card, len(metas))
@@ -99,7 +87,7 @@ func Duplicates() []Duplicate {
 		keep := g[0]
 		for _, m := range g[1:] {
 			if m.Native {
-				continue // never propose deleting a seeded snapshot
+				continue
 			}
 			out = append(out, Duplicate{
 				KeepID: keep.ID, KeepDisplay: keep.Display,
@@ -116,8 +104,6 @@ func Duplicates() []Duplicate {
 	return out
 }
 
-// keepRank orders the group: native, then downloaded/built-in, then local scan
-// cards, then the most specific id.
 func keepRank(m Meta) string {
 	rank := "2"
 	switch {

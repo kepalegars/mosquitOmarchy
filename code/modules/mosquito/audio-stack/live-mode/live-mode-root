@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# live-mode-root — privileged helper for Omarchy live mode.
-# Invoked via: sudo -n ~/.local/bin/live-mode-root <command> [args...]
-# Managed by code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh
 
 set -euo pipefail
 
@@ -13,23 +10,9 @@ PRE_STATE="$STATE_DIR/pre_state.json"
 BIN_DIR="$HOME/.local/bin"
 SETTINGS_FILE="$REAL_HOME/.config/live-mode/settings"
 
-# fence_setting is the package fence, OFF unless the file says otherwise.
-#
-# The fence used to be unconditional and it was a mistake: it created
-# /var/lib/pacman/db.lck for the whole session, so EVERY package operation
-# failed with "unable to lock database" — installing a plugin, a driver, a font,
-# anything, at exactly the moment the user is most likely to want to. Live mode
-# installs nothing, so the lock protected nothing either.
-#
-# It is back because the idea is sound — pin the machine while a live session
-# runs — but only when asked for, and never in a way that can outlive the
-# session or trample a package manager that is mid-transaction.
 fence_setting(){
   local v=""
   [[ -f $SETTINGS_FILE ]] || { printf 'no\n'; return 0; }
-  # The file is shell-sourceable KEY="value", but it is USER-writable and this
-  # runs as root: read the one key with grep/sed rather than sourcing it, so a
-  # typo in the file cannot execute anything as root.
   v="$(sed -n 's/^[[:space:]]*FENCE_PACKAGES[[:space:]]*=[[:space:]]*"\{0,1\}\([a-z]*\)"\{0,1\}[[:space:]]*$/\1/p' "$SETTINGS_FILE" 2>/dev/null | head -1)"
   [[ $v == yes ]] && printf 'yes\n' || printf 'no\n'
 }
@@ -53,9 +36,6 @@ EOF
   exit 1
 }
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 json_quote() {
   local v="$1" esc
@@ -72,23 +52,17 @@ read_temp_k() {
   cat /sys/class/hwmon/hwmon7/temp1_input 2>/dev/null || echo 0
 }
 
-# ---------------------------------------------------------------------------
-# apply — save pre-state, then enable everything
-# ---------------------------------------------------------------------------
 
 cmd_apply() {
   local cpu_max usb_autosuspend snd_save threshold_start threshold_end profile
 
-  # Read current values
   profile=$(powerprofilesctl get 2>/dev/null || echo "balanced")
   cpu_max=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null || echo 0)
   snd_save=$(cat /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || echo 0)
 
-  # Battery
   threshold_end=$(cat /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null || echo 100)
   threshold_start=$(cat /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || echo 0)
 
-  # Write pre-state
   cat > "$PRE_STATE" <<EOF
 {
   "timestamp": $(date +%s),
@@ -103,38 +77,18 @@ cmd_apply() {
 EOF
   chmod 600 "$PRE_STATE"
 
-  # 1. Power profile: performance
   powerprofilesctl set performance 2>/dev/null || true
 
-  # 2. Disable battery conservation / restore to 0 100
   echo 0 > /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || true
   echo 100 > /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null || true
 
-  # 3. Audio: disable HDA power-save
   w /sys/module/snd_hda_intel/parameters/power_save "0"
 
-  # 4. USB autosuspend: disable globally
   for ctrl in /sys/bus/usb/devices/*/power/control; do
     [[ -f "$ctrl" ]] && echo "on" > "$ctrl" 2>/dev/null || true
   done
 
-  # 5. Thermal: leave scaling_max_freq at current (max) — watchdog will cap
 
-  # 6. The package fence — ONLY when the setting asks for it.
-  #
-  # It used to be unconditional, and that was the bug: it created
-  # /var/lib/pacman/db.lck for the whole session, so every package operation on
-  # the machine failed with
-  #
-  #   error: failed to init transaction (unable to lock database)
-  #
-  # for as long as the session lasted. Live mode installs nothing, so the lock
-  # protected nothing — it only got in the way, at exactly the moment the user
-  # is most likely to want to install a plugin, a driver or a font.
-  #
-  # Default is OFF and the restore removes it again. It is opt-in because the
-  # failure mode is total and silent: pacman says "unable to lock database" and
-  # nothing else ever tells you a live session is the reason.
   local fenced=false
   if [[ $(fence_setting) == yes ]]; then
     if touch /var/lib/pacman/db.lck 2>/dev/null; then
@@ -147,21 +101,7 @@ EOF
   printf '{"status":"ok","applied":true,"fenced":%s}\n' "$fenced"
 }
 
-# ---------------------------------------------------------------------------
-# restore
-# ---------------------------------------------------------------------------
 
-# clear_package_fence removes a db.lck nobody holds.
-#
-# Split out of cmd_restore because the pre-state guard used to make it
-# UNREACHABLE in exactly the case it exists for: a session that ended uncleanly
-# has no pre_state, so restore exited before reaching the cleanup and the lock
-# it had created stayed forever, with pacman refusing to run and no live session
-# to explain it.
-#
-# The fuser guard is the one added when the fence was dropped in 7728430, kept
-# exactly: never remove a lock a RUNNING pacman owns, since removing one
-# mid-transaction is how a package database gets corrupted.
 clear_package_fence(){
   if [[ -f /var/lib/pacman/db.lck ]] && ! fuser /var/lib/pacman/db.lck >/dev/null 2>&1; then
     rm -f /var/lib/pacman/db.lck 2>/dev/null || true
@@ -170,8 +110,6 @@ clear_package_fence(){
 
 cmd_restore() {
   if [[ ! -f "$PRE_STATE" ]]; then
-    # Still clear a lock nobody holds: a session that died without writing its
-    # pre-state would otherwise leave pacman permanently broken.
     clear_package_fence
     echo '{"error":"no pre-state found"}' >&2
     exit 1
@@ -184,30 +122,23 @@ cmd_restore() {
   start=$(jq -r '.battery_start // 0' "$PRE_STATE")
   end=$(jq -r '.battery_end // 100' "$PRE_STATE")
 
-  # Restore power profile
   powerprofilesctl set "$profile" 2>/dev/null || powerprofilesctl set balanced 2>/dev/null || true
 
-  # Restore battery thresholds
   echo "$start" > /sys/class/power_supply/BAT0/charge_control_start_threshold 2>/dev/null || true
   echo "$end" > /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null || true
 
-  # Restore HDA power-save
   w /sys/module/snd_hda_intel/parameters/power_save "$snd_save"
 
-  # Restore USB autosuspend
   for ctrl in /sys/bus/usb/devices/*/power/control; do
     [[ -f "$ctrl" ]] && echo "auto" > "$ctrl" 2>/dev/null || true
   done
 
-  # Restore scaling_max_freq to hardware max
   local hw_max
   hw_max=$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 0)
   for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
     [[ -f "$f" ]] && echo "$hw_max" > "$f" 2>/dev/null || true
   done
 
-  # The lock this session created (or an older version's), released only when
-  # nothing holds it.
   clear_package_fence
 
   rm -f "$PRE_STATE"
@@ -215,16 +146,12 @@ cmd_restore() {
   echo '{"status":"ok","restored":true,"fenced":false}'
 }
 
-# ---------------------------------------------------------------------------
-# thermal-cap
-# ---------------------------------------------------------------------------
 
 cmd_thermal_cap() {
   local cap="${1:?usage: live-mode-root thermal-cap <kHz>}"
   for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
     [[ -f "$f" ]] && echo "$cap" > "$f" 2>/dev/null || true
   done
-  # Track current cap in pre-state if exists
   if [[ -f "$PRE_STATE" ]]; then
     jq --argjson c "$cap" '.thermal_max_freq = $c' "$PRE_STATE" > "$PRE_STATE.tmp" && mv "$PRE_STATE.tmp" "$PRE_STATE"
   fi
@@ -243,16 +170,6 @@ cmd_thermal_restore() {
   echo "{\"status\":\"ok\",\"thermal_max_freq\":$hw_max}"
 }
 
-# ---------------------------------------------------------------------------
-# harden-sudo — revoke broad passwordless sudo for the session and after
-#
-# The setup's temporary `NOPASSWD: ALL` drop-in (99-omarchy-nopasswd-<uid>)
-# exists so the installer can run unattended. Live mode gives the user a way to
-# close that hole for good: first make sure the SCOPED live-mode-root grant is
-# in place (off/restore and the thermal guard still need it), then delete every
-# drop-in that grants a broad `NOPASSWD: ALL`. Nothing restores those files —
-# re-running the setup is the only way to get a broad grant back.
-# ---------------------------------------------------------------------------
 
 SUDOERS_FILE="/etc/sudoers.d/live-mode"
 HELPER="$REAL_HOME/.local/bin/live-mode-root"
@@ -281,9 +198,6 @@ SUDOEOF
   echo '{"status":"ok","passwordless_sudo":"removed"}'
 }
 
-# ---------------------------------------------------------------------------
-# status
-# ---------------------------------------------------------------------------
 
 cmd_status() {
   local profile cpu_max snd_save live_active
@@ -301,9 +215,6 @@ cmd_status() {
     '{profile:$profile, scaling_max_freq:$cpu_max, snd_hda_power_save:$snd_save, live_mode:$live_active}'
 }
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 cmd="${1:-}"
 shift || true

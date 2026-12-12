@@ -26,8 +26,6 @@ func elevationFailureModel(t *testing.T) model {
 	return feedStreamedRun(t, m, out, errors.New("exit status 3"))
 }
 
-// A cancelled/failed sudo prompt aborts before any module runs. The failure
-// prompt must name the cause, keep the ticks, and offer the log and a back path.
 func TestElevationFailureAbortsAndKeepsSelection(t *testing.T) {
 	m := elevationFailureModel(t)
 	if m.pendingAction != "elevation-failed" {
@@ -42,7 +40,6 @@ func TestElevationFailureAbortsAndKeepsSelection(t *testing.T) {
 		t.Fatal("selection was dropped on elevation failure")
 	}
 
-	// "View the log": dismissing it returns to Setup with the ticks intact.
 	m2, _ := m.update(tuikit.ConfirmResultMsg{Yes: true})
 	if m2.top() != scrInfo {
 		t.Fatalf("View the log left top=%d, want scrInfo", m2.top())
@@ -52,7 +49,6 @@ func TestElevationFailureAbortsAndKeepsSelection(t *testing.T) {
 		t.Fatalf("closing the log left top=%d selected=%v", m3.top(), m3.selected)
 	}
 
-	// "Back" (or Esc) returns without touching the ticks.
 	m4, _ := elevationFailureModel(t).update(tuikit.ConfirmResultMsg{Canceled: true})
 	if m4.top() != scrSetup || !m4.selected["apps:reaper"] {
 		t.Fatalf("Back lost the selection: top=%d selected=%v", m4.top(), m4.selected)

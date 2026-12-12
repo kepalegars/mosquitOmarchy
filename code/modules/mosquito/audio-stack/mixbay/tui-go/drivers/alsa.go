@@ -1,27 +1,3 @@
-// ALSA-level driver: RME Fireface UCX II, ESI UGM192, beta interfaces, and
-// the Quantum ES 4 spec kept as the reverse-engineering test base.
-//
-// These three interfaces are USB class-compliant: no vendor DSP protocol to
-// reverse-engineer, everything goes through the kernel's snd-usb-audio ALSA
-// controls. This driver:
-//   - probes /proc/asound/cards for the USB signature,
-//   - reads volumes/mutes through `amixer -c <card>`,
-//   - writes them back the same way (best-effort: missing controls are a
-//     clear error, never a silent no-op),
-//   - falls back to the same persistent DEMO state as the EVO driver when
-//     the hardware is absent.
-//
-// Capabilities are explicit per device (Spec.Caps): gains are analog knobs,
-// 48V is a hardware switch and there is no DSP mixer on any of these boxes,
-// so the UI never offers those rows and the setters refuse them loudly.
-// The demo honours the same caps — a rehearsal that lets you automate a
-// knob that does not exist would be a lie.
-//
-// Fireface note: oudeis01/linux-fireface-mixer drives the Fireface 400 over
-// FireWire via snd-fireface-ctl-service and does not support the CC-mode
-// cards. For those, Mixbay installs huddx01/oscmix (USB MIDI SysEx in Class
-// Compliant mode) and opens its GTK or Qt mixer from the card menu. This file
-// only probes the card so Mixbay knows it is there.
 package drivers
 
 import (
@@ -46,14 +22,11 @@ var (
 	MoveSpec     = mustNativeSpec("move")
 )
 
-// Quantum ES 4 is a community profile now: it is installed from the repo or
-// added through "Add an audio interface" and never hardcoded here.
-
 type alsaDriver struct {
 	spec      Spec
-	card      int // -1 = absent
+	card      int
 	demo      *demoState
-	allowDemo bool // false = live-only writes (ErrOffline, never demo)
+	allowDemo bool
 }
 
 func newALSA(spec Spec) *alsaDriver {
@@ -62,9 +35,6 @@ func newALSA(spec Spec) *alsaDriver {
 
 func (d *alsaDriver) Spec() Spec { return d.spec }
 
-// normalizeCardLine folds the parts /proc/asound/cards puts around the model:
-// the unit's serial in parentheses ("Fireface UCX II (24060185)") and the run
-// of spaces it leaves behind once removed. Matching is done on this form.
 func normalizeCardLine(s string) string {
 	s = cardParen.ReplaceAllString(s, " ")
 	return strings.ToUpper(cardSpace.ReplaceAllString(s, " "))
@@ -75,11 +45,10 @@ var (
 	cardSpace = regexp.MustCompile(`\s+`)
 )
 
-// Probe scans /proc/asound/cards for our USB signature.
 func (d *alsaDriver) Probe() bool {
 	path := "/proc/asound/cards"
 	if p := os.Getenv("MOSQUITOMIXBAY_ASOUND_CARDS"); p != "" {
-		path = p // tests point this at a fixture
+		path = p
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -200,8 +169,6 @@ func (d *alsaDriver) Status() (Status, error) {
 	return st, nil
 }
 
-// Read is the live seam for polling: unlike Status it never fabricates the
-// persistent DEMO state when the card is gone.
 func (d *alsaDriver) Read() (Status, error) {
 	if !d.Probe() {
 		return Status{}, ErrOffline
@@ -209,7 +176,6 @@ func (d *alsaDriver) Read() (Status, error) {
 	return d.Status()
 }
 
-// alsaLevel is one amixer control's playback value.
 type alsaLevel struct {
 	db    float64
 	muted bool
@@ -220,8 +186,6 @@ var (
 	amixerOnRe = regexp.MustCompile(`\[(on|off)\]`)
 )
 
-// parseAmixerLevel reads the first playback channel of `amixer sget` output:
-// "Front Left: Playback 41 [64%] [-23.00dB] [on]".
 func parseAmixerLevel(out string) (alsaLevel, bool) {
 	m := amixerDBRe.FindStringSubmatch(out)
 	if m == nil {
@@ -238,8 +202,6 @@ func parseAmixerLevel(out string) (alsaLevel, bool) {
 	return lvl, true
 }
 
-// readLevel reads the first control this card exposes. All the level-1
-// interfaces put their monitor volume on one of these names.
 func (d *alsaDriver) readLevel() (alsaLevel, bool) {
 	for _, ctl := range []string{"Master", "PCM", "Speaker"} {
 		out, err := d.amixer("sget", ctl)
@@ -273,7 +235,6 @@ func (d *alsaDriver) SetVolume(pair int, db float64) error {
 		d.saveDemo()
 		return nil
 	}
-	// Best-effort on Master/PCM; interfaces without such a control report it.
 	pct := alsaVolumePercent(d.spec, db)
 	for _, ctl := range []string{"Master", "PCM", "Speaker"} {
 		if _, err := d.amixer("sset", ctl, fmt.Sprintf("%.0f%%", pct)); err == nil {
@@ -287,8 +248,6 @@ func (d *alsaDriver) SetGain(input int, db float64) error {
 	if input < 1 || input > d.spec.NumInputs {
 		return fmt.Errorf("input must be 1..%d", d.spec.NumInputs)
 	}
-	// Refused in demo too: the demo mirrors the hardware caps, so a
-	// rehearsal can never automate a knob that does not exist.
 	return fmt.Errorf("%s: input gain is an analog front-panel knob — ALSA cannot drive it", d.spec.Display)
 }
 
@@ -362,8 +321,6 @@ func (d *alsaDriver) Load() error {
 	if err := json.Unmarshal(data, &st); err != nil {
 		return err
 	}
-	// Only volumes and mutes exist on this hardware: restore exactly those
-	// and say what was skipped, instead of pretending a full recall.
 	for i, o := range st.Outputs {
 		if i >= d.spec.NumOutPairs {
 			break
@@ -378,8 +335,6 @@ func (d *alsaDriver) Load() error {
 	return nil
 }
 
-// alsaVolumePercent maps dB to amixer's 0..100% for a card whose control
-// spans Spec.VolMin..VolMax (UGM192: -64..0 dB, linear).
 func alsaVolumePercent(spec Spec, db float64) float64 {
 	span := spec.VolMax - spec.VolMin
 	if span <= 0 {
@@ -388,8 +343,6 @@ func alsaVolumePercent(spec Spec, db float64) float64 {
 	return clamp((db-spec.VolMin)/span*100, 0, 100)
 }
 
-// mixerKeys returns the known shadow keys in stable order (demo only — the
-// hardware has no matrix to list).
 func mixerKeys(m map[string]MixerCell) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

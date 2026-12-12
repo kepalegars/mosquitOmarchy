@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - REAPER context cursors (trim / grab / resize) never change
-# =============================================================================
-# libSwell loads REAPER's built-in cursors with gdk_pixbuf_new_from_file() on
-# .cur files. Since gdk-pixbuf 2.43 the loader went through glycin, which
-# misdetects a .cur as TGA and fails:
-#   "The encoder or decoder for Tga does not support the color type Unknown(0)"
-# REAPER silently falls back to the system arrow, so trim/grab/fade edges give
-# no visual feedback. This affects Arch, Fedora, NixOS, Cinnamon/Hyprland...
-#
-# What this script does (idempotent):
-#   1. Downloads the last gdk-pixbuf 2.42 build (2.42.12-1 from the Arch
-#      archive, whose BMP/CUR decoder still reads .cur) and installs ONLY that
-#      library under ~/.local/lib/reaper-cursors/. The system library is not
-#      touched and no package is downgraded.
-#   2. Makes reaper-launch export LD_LIBRARY_PATH for that folder, so the shim
-#      is scoped to REAPER (and to processes it starts) and nothing else.
-#
-# Usage:
-#   ./fix-reaper-cursors.sh            # apply (idempotent)
-#   ./fix-reaper-cursors.sh --status   # report state
-#   ./fix-reaper-cursors.sh --remove   # undo
-#   ./fix-reaper-cursors.sh --force    # re-download even if already installed
-# =============================================================================
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,8 +25,6 @@ wrapper_has_hook(){
 }
 
 regenerate_wrapper(){
-  # The launcher is generated; re-running the generator is the only supported
-  # way to add the shim without hand-editing a file the next setup rewrites.
   mosquitomarchy_apply_daw_wine_runtime quiet || true
   wrapper_has_hook || warn "$WRAPPER has no cursor shim hook; re-run REAPER setup."
 }

@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# douze — SSL 12 control + Omarchy360 mixer (install / update / uninstall)
-# =============================================================================
-# douze (https://github.com/xenicle/douze) reverse-engineers the SSL 12's USB
-# control interface and gives Linux back what SSL 360 does on Windows/macOS:
-# mixer, monitoring, preamps, loopback, clock, meters, profiles. Omarchy360
-# (https://github.com/FenrirRhogar/omarchy360) is the native Omarchy overlay
-# front end for douze's local HTTP API. Its bar icon is removed by setup.
-#
-# This module installs the whole chain cleanly:
-#   1. douze checkout in ~/.local/share/douze (the omarchy360 branch, which
-#      exposes the extensions the plugin uses; upstream is one flag away),
-#   2. its only runtime dependency (python-pyusb),
-#   3. a 70-douze.rules udev rule (TAG+="uaccess", numbered before
-#      73-seat-late.rules so it is not silently ignored),
-#   4. the douze user service (graphical-session.target, restarted on update),
-#   5. the PipeWire split into ssl12.pb12/pb34/pb56/pb78 + the WirePlumber
-#      no-suspend rule, when the SSL 12 is connected and in Pro Audio,
-#   6. the Omarchy360 shell plugin (overlay; the Quickshell bar icon is
-#      removed on every install/update so only the overlay remains).
-#
-# Everything is idempotent. `--update` pulls the latest douze and the plugin,
-# then restarts the daemon.
-#
-# Usage:
-#   ./setup-douze.sh                 # install / refresh (interactive)
-#   ./setup-douze.sh -y              # non-interactive
-#   ./setup-douze.sh --update        # git pull + plugin update + restart daemon
-#   ./setup-douze.sh --upstream      # track xenicle/douze instead of the fork
-#   ./setup-douze.sh --status        # missing | partial:… | ok
-#   ./setup-douze.sh --remove        # userspace + udev + PipeWire + plugin
-#   ./setup-douze.sh --purge         # also delete the checkout and ~/.config/sslctl
-#   --no-restart / --restart-pipewire control the PipeWire restart after setup.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"  # mq_sudo: native prompt, never a blind sudo hang
 set -euo pipefail
@@ -50,7 +16,6 @@ if [[ ${EUID:-$(id -u)} -eq 0 && -n ${SUDO_USER:-} ]]; then
   exit 1
 fi
 
-# Douze stores its state in ~/.config/sslctl (profiles, mixer state).
 DOUZE_HOME="${DOUZE_HOME:-$HOME/.local/share/douze}"
 DOUZE_REPO="${DOUZE_REPO:-https://github.com/FenrirRhogar/douze}"
 DOUZE_BRANCH="${DOUZE_BRANCH:-omarchy360}"
@@ -103,9 +68,6 @@ plugin_installed() {
     && omarchy plugin list --json 2>/dev/null | grep -q "\"$PLUGIN_ID\""
 }
 
-# The Omarchy360 plugin is kept for its overlay, but its Quickshell bar icon
-# is removed from shell.json on every install/update. `omarchy plugin enable`
-# re-adds the entry, so this must run last.
 remove_bar_icon() {
   local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
   [[ -f $cfg ]] || return 0
@@ -152,8 +114,6 @@ PY
 }
 
 ssl12_present() {
-  # Two USB interfaces: 31e9:0024 (control) and 31e9:0005 (audio). Either
-  # proves the card is plugged; the split only works with the audio one.
   local f
   for f in /sys/bus/usb/devices/*/idVendor; do
     [[ -r $f ]] || continue
@@ -183,13 +143,8 @@ if (( STATUS )); then
   exit 0
 fi
 
-# Installing, updating or removing douze writes the udev rule, the PipeWire
-# split and the user service. Any of those can cut the live graph.
 if ! lm_guard_check "the douze / SSL 12 setup"; then exit 1; fi
 
-# ---------------------------------------------------------------------------
-# Uninstall
-# ---------------------------------------------------------------------------
 if (( REMOVE )); then
   info "Uninstalling douze / Omarchy360"
   systemctl --user disable --now douze 2>/dev/null || true
@@ -220,9 +175,6 @@ if (( REMOVE )); then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# 1. Dependency
-# ---------------------------------------------------------------------------
 if has_pyusb; then
   ok "python-pyusb already available"
 elif command -v pacman >/dev/null 2>&1; then
@@ -236,9 +188,6 @@ else
   python3 -m pip install --user pyusb || { err "pip install pyusb failed"; exit 1; }
 fi
 
-# ---------------------------------------------------------------------------
-# 2. Checkout (clone or fast-forward; never destroy local edits)
-# ---------------------------------------------------------------------------
 mkdir -p "$(dirname "$DOUZE_HOME")"
 if [[ -d "$DOUZE_HOME/.git" ]]; then
   current_remote="$(git -C "$DOUZE_HOME" remote get-url origin 2>/dev/null || true)"
@@ -265,12 +214,6 @@ else
 fi
 [[ -f "$DOUZE_HOME/tools/douze.py" ]] || { err "Unexpected checkout: tools/douze.py missing"; exit 1; }
 
-# ---------------------------------------------------------------------------
-# 3. udev: let the logged-in user open 31e9:0024 (no root daemon)
-# ---------------------------------------------------------------------------
-# 70-* is BEFORE 73-seat-late.rules: a uaccess rule numbered 99 is applied too
-# late and is silently ignored (douze's own troubleshooting calls this the
-# uaccess trap). MODE/GROUP audio would need a re-login; uaccess does not.
 rule_tmp="$(mktemp)"
 cat > "$rule_tmp" <<'RULE'
 # SSL 12 control interface (31e9:0024) — douze/sslctl access without root.
@@ -289,9 +232,6 @@ else
 fi
 rm -f "$rule_tmp"
 
-# ---------------------------------------------------------------------------
-# 4. User service
-# ---------------------------------------------------------------------------
 mkdir -p "$SYSTEMD_DIR" "$DROPIN_DIR"
 if [[ -f "$DOUZE_HOME/systemd/douze.service" ]]; then
   sed "s|%h/douze|$DOUZE_HOME|g" "$DOUZE_HOME/systemd/douze.service" > "$SERVICE"
@@ -315,7 +255,6 @@ WantedBy=graphical-session.target
 EOF
 fi
 
-# The front-panel "gui" USER button opens the Omarchy360 overlay.
 cat > "$DROPIN_DIR/omarchy360.conf" <<EOF
 [Service]
 Environment="DOUZE_GUI_CMD=omarchy-shell shell toggle $PLUGIN_ID"
@@ -334,12 +273,6 @@ else
   warn "douze service is not running yet — check: systemctl --user status douze"
 fi
 
-# ---------------------------------------------------------------------------
-# 5. PipeWire: split the 8-channel Pro Audio sink into four stereo sinks
-# ---------------------------------------------------------------------------
-# The card must be connected AND in the Pro Audio profile: only that profile
-# exposes pro-output-0..7. Without it there is nothing to split; say so now
-# instead of writing a config that connects to nothing.
 if ! command -v pw-link >/dev/null 2>&1; then
   warn "pw-link missing — PipeWire split skipped"
 elif ! ssl12_present; then
@@ -347,7 +280,6 @@ elif ! ssl12_present; then
 else
   if bash "$DOUZE_HOME/tools/install-pipewire.sh"; then
     ok "PipeWire split + WirePlumber no-suspend rule installed"
-    # Restarting PipeWire cuts every app for a second: only do it when asked.
     if (( NO_RESTART )); then
       info "PipeWire not restarted (--no-restart). Restart it later to activate the split."
     elif (( YES )) || ask "Restart PipeWire now? Every playing app will glitch for a second." y; then
@@ -363,9 +295,6 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
-# 6. Omarchy360 plugin
-# ---------------------------------------------------------------------------
 if ! command -v omarchy >/dev/null 2>&1; then
   warn "omarchy CLI missing — Omarchy360 plugin skipped"
 elif plugin_installed; then
@@ -392,15 +321,10 @@ else
   fi
 fi
 
-# Keep the overlay, drop the Quickshell bar icon. `omarchy plugin enable`
-# (and an update's rescan) can re-add the layout entry, so this is last.
 if command -v omarchy >/dev/null 2>&1; then
   remove_bar_icon
 fi
 
-# ---------------------------------------------------------------------------
-# 7. Summary
-# ---------------------------------------------------------------------------
 echo
 info "douze ready"
 echo "  web GUI   : http://localhost:1212  (douze daemon)"

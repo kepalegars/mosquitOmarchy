@@ -1,19 +1,19 @@
-# mixbay-reverse — harness de reverse engineering USB
+# mixbay-reverse — USB reverse engineering harness
 
-Harnais réel pour capturer, différencier, étiqueter et rejouer le trafic USB
-d'une carte audio. Il ne devine rien : il capture ce que le vendeur (ou le
-firmware) envoie, puis rejoue **uniquement les octets observés**.
+Real harness to capture, diff, label and replay the USB traffic
+of an audio card. It does not guess anything: it captures what the vendor (or the
+firmware) sends, then replays **only the observed bytes**.
 
-## Pourquoi usbmon
+## Why usbmon
 
-`usbmon` est le moniteur USB du noyau Linux. Il voit les transferts de contrôle,
-bulk et interrupt, y compris quand la carte est passée à une VM Windows : c'est
-la méthode utilisée par `douze` pour le SSL 12 et par `open-apollo` pour
-l'Apollo USB.
+`usbmon` is the Linux kernel's USB monitor. It sees control, bulk and
+interrupt transfers, including when the card has been passed through to a Windows VM: this is
+the method used by `douze` for the SSL 12 and by `open-apollo` for
+the Apollo USB.
 
-Le harnais lit l'API texte (`/sys/kernel/debug/usb/usbmon/<bus>u`) : elle donne
-le setup packet complet et les données, sans dépendre de `tshark`/`tcpdump`.
-La capture nécessite root ; le replay utilise `pyusb` et les droits udev.
+The harness reads the text API (`/sys/kernel/debug/usb/usbmon/<bus>u`): it gives
+the full setup packet and the data, without depending on `tshark`/`tcpdump`.
+Capture requires root; replay uses `pyusb` and udev permissions.
 
 ## Installation
 
@@ -21,40 +21,40 @@ La capture nécessite root ; le replay utilise `pyusb` et les droits udev.
 ./setup-mosquitomixbay.sh -y
 ```
 
-Le binaire est déployé dans `~/.local/bin/mixbay-reverse`.
+The binary is deployed to `~/.local/bin/mixbay-reverse`.
 
-Dépendances :
+Dependencies:
 
-- Python 3.10+ ;
-- `pyusb` pour le replay (`python-pyusb` / `python3-usb`) ;
-- `usbmon` (module noyau) pour la capture ;
-- debugfs monté (le script tente `modprobe usbmon` et `mount -t debugfs`).
+- Python 3.10+;
+- `pyusb` for replay (`python-pyusb` / `python3-usb`);
+- `usbmon` (kernel module) for capture;
+- debugfs mounted (the script tries `modprobe usbmon` and `mount -t debugfs`).
 
-## Flux guidé
+## Guided flow
 
 ```bash
 mixbay-reverse list
 mixbay-reverse capture --guided --name "PreSonus Quantum ES 4" --match "Quantum ES"
 ```
 
-1. **Découverte des canaux** (lecture seule) : carte ALSA/PipeWire, profil
-   actif, nombre de canaux playback/capture, sinks et sources.
-2. **Puis un step par contrôle** : `gain:input1`, `mute:input1`,
-   `volume:output1`, etc. Chaque step capture une baseline silencieuse, puis
-   **une seule** action. On peut passer (`s`) ou arrêter (`q`).
-3. **Diff** : transferts nouveaux ou payload changée ; le polling identique
-   est ignoré.
-4. **Sauvegarde** dans `~/.config/mosquitomixbay/reverse/<carte>/<timestamp>/`.
-5. **Résumé final**, puis retour à Mixbay (le replay, lui, demande `REPLAY`).
+1. **Channel discovery** (read-only): ALSA/PipeWire card, active
+   profile, number of playback/capture channels, sinks and sources.
+2. **Then one step per control**: `gain:input1`, `mute:input1`,
+   `volume:output1`, etc. Each step captures a silent baseline, then
+   **a single** action. You can skip (`s`) or stop (`q`).
+3. **Diff**: new transfers or changed payload; identical polling
+   is ignored.
+4. **Save** to `~/.config/mosquitomixbay/reverse/<card>/<timestamp>/`.
+5. **Final summary**, then back to Mixbay (replay, for its part, asks for `REPLAY`).
 
-Le mode non guidé reste disponible pour capturer un seul contrôle :
+The non-guided mode remains available to capture a single control:
 
 ```bash
 mixbay-reverse capture --name "…" --label gain:input1
 ```
 
-Si l'application constructeur n'existe que sous Windows, lancez-la dans une VM
-Windows avec passthrough USB. L'hôte voit quand même le trafic via usbmon.
+If the vendor application only exists for Windows, run it in a
+Windows VM with USB passthrough. The host still sees the traffic via usbmon.
 
 ## Replay
 
@@ -65,39 +65,39 @@ mixbay-reverse replay --label gain:input1 --yes
 mixbay-reverse replay --label gain:input1 --verify
 ```
 
-- Le replay reprend la fenêtre entre le premier et le dernier transfert
-  candidat, **dans l'ordre capturé**, y compris les GET/acks intermédiaires
-  (indispensable pour les séquences read-modify-write).
-- `--dry-run` affiche tout sans envoyer.
-- Sans `--yes`, il faut taper `REPLAY`.
-- `--verify` compare les lectures IN aux valeurs capturées.
-- `--detach` détache le driver kernel pour les endpoints bulk/interrupt ;
-  à utiliser seulement si nécessaire.
+- Replay replays the window between the first and the last candidate
+  transfer, **in the captured order**, including the intermediate GET/acks
+  (essential for read-modify-write sequences).
+- `--dry-run` shows everything without sending.
+- Without `--yes`, you must type `REPLAY`.
+- `--verify` compares IN reads against the captured values.
+- `--detach` detaches the kernel driver for bulk/interrupt endpoints;
+  use it only when necessary.
 
-**Sécurité :** baissez les monitors avant tout replay. Une séquence capturée
-est réelle, mais elle peut correspondre à une action dangereuse si vous avez
-capturé autre chose que le contrôle visé.
+**Safety:** turn monitors down before any replay. A captured sequence
+is real, but it may correspond to a dangerous action if you captured
+something other than the intended control.
 
-## Ce que le harnais fait / ne fait pas
+## What the harness does / does not do
 
-Fait :
+Does:
 
-- résolution de la carte par nom, VID:PID, bus/dev ;
-- capture texte usbmon filtrée par bus + devnum ;
-- fusion submission/callback par URB ID ;
-- diff baseline/action (nouveau transfert, payload changée) ;
-- stockage JSONL + capture lisible + map des labels ;
-- replay contrôle/bulk/interrupt, dry-run, confirmation, vérification IN.
+- card resolution by name, VID:PID, bus/dev;
+- usbmon text capture filtered by bus + devnum;
+- submission/callback merge by URB ID;
+- baseline/action diff (new transfer, changed payload);
+- JSONL storage + readable capture + label map;
+- control/bulk/interrupt replay, dry-run, confirmation, IN verification.
 
-Ne fait pas (encore) :
+Does not do (yet):
 
-- capture HID multi-octets avec reconstruction de rapports fragmentés ;
-- replay de séquences qui nécessitent un timing très précis (le harnais
-  conserve l'ordre et un délai max de 50 ms, pas le timestamp exact) ;
-- détection automatique du contrôle à partir du diff (l'utilisateur labelise) ;
-- promotion automatique d'une carte beta en natif (le mapping `Spec` reste
-  manuel, après validation) ;
-- support des cartes Thunderbolt (usbmon ne voit pas le PCIe).
+- multi-byte HID capture with fragmented report reconstruction;
+- replay of sequences that require very precise timing (the harness
+  preserves order and a max 50 ms delay, not the exact timestamp);
+- automatic control detection from the diff (the user labels it);
+- automatic promotion of a beta card to native (the `Spec` mapping remains
+  manual, after validation);
+- support for Thunderbolt cards (usbmon does not see PCIe).
 
 ## Tests
 
@@ -105,17 +105,17 @@ Ne fait pas (encore) :
 python3 -m unittest discover -s harness/tests -v
 ```
 
-Les tests couvrent le parsing usbmon (control IN/OUT, bulk OUT, interrupt IN),
-le diff, la fenêtre de replay et le stockage. Aucun matériel requis.
+The tests cover usbmon parsing (control IN/OUT, bulk OUT, interrupt IN),
+the diff, the replay window and storage. No hardware required.
 
-## Intégration TUI
+## TUI integration
 
-- **Settings → Add an audio interface** : après l'ajout de la carte beta, le
-  harnais guidé démarre tout seul avec les contrôles que cette carte déclare.
-- Sur une carte beta : **Restart reverse engineering** relance le harnais.
-- Il n'y a pas d'entrée « harness » séparée dans Settings.
-- Après la capture, la TUI affiche un toast ; `mixbay-reverse sessions` liste
-  les labels.
+- **Settings → Add an audio interface**: after the beta card is added, the
+  guided harness starts on its own with the controls that card declares.
+- On a beta card: **Restart reverse engineering** relaunches the harness.
+- There is no separate "harness" entry in Settings.
+- After the capture, the TUI shows a toast; `mixbay-reverse sessions` lists
+  the labels.
 
-Le harnais tourne dans le terminal via `tea.ExecProcess`, donc les prompts sudo
-et les questions guidées restent utilisables.
+The harness runs in the terminal via `tea.ExecProcess`, so the sudo prompts
+and the guided questions remain usable.

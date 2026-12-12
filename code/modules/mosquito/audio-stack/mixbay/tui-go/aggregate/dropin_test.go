@@ -91,8 +91,6 @@ func TestActivateRollsBackWhenTheGraphDoesNotComeBack(t *testing.T) {
 	restart := restartPipeWire
 	wait := waitForNodes
 	defer func() { restartPipeWire, waitForNodes = restart, wait }()
-	// First restart (activation) fails; the rollback restart succeeds so the
-	// previous audio graph is restored.
 	calls := 0
 	restartPipeWire = func() error {
 		calls++

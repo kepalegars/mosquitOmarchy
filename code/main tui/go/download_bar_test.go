@@ -8,9 +8,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestDownloadBarGrowsWithPercent pins the streamed download bar: one row as
-// wide as the window, centred, with the accent fill strictly growing from 0
-// to 100 and no empty track left at 100.
 func TestDownloadBarGrowsWithPercent(t *testing.T) {
 	m := model{}
 	m.w = 80
@@ -41,9 +38,6 @@ func TestDownloadBarGrowsWithPercent(t *testing.T) {
 	}
 }
 
-// TestDownloadBarFitsTheWindow pins the layout contract: with a download in
-// flight the frame plus the bar still occupy exactly the window's rows, never
-// one more (a terminal would scroll the title off the top).
 func TestDownloadBarFitsTheWindow(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrWorking}
@@ -69,8 +63,6 @@ func TestDownloadBarFitsTheWindow(t *testing.T) {
 	}
 }
 
-// TestDownloadPercentOnlyWhileWorking pins that the bar is a Working-screen
-// affordance: it must not appear over another screen or after the run ended.
 func TestDownloadPercentOnlyWhileWorking(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrSetup}

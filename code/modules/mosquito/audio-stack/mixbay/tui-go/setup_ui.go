@@ -13,9 +13,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// setupDoneMsg ends every setup that prints a log: oscmix, douze, a
-// downloaded card's own integration, a foundation apply/remove. The
-// transcript path survives a failure, so the result popup always offers it.
 type setupDoneMsg struct {
 	what  string
 	log   string
@@ -23,10 +20,6 @@ type setupDoneMsg struct {
 	after tea.Cmd
 }
 
-// setupCmd runs a setup in the real terminal — sudo, pkexec and gum need a
-// TTY — while `script` records everything to a file the result popup shows.
-// The setup itself never decides how it is reported: success and failure both
-// end on the same "See log / Close" prompt.
 func setupCmd(what string, after tea.Cmd, args ...string) tea.Cmd {
 	dir := filepath.Join(profiles.ConfigDir(), "logs")
 	_ = os.MkdirAll(dir, 0o755)
@@ -52,10 +45,8 @@ func setupSlug(s string) string {
 	return strings.Trim(s, "-")
 }
 
-// ansiSEQ matches the colour codes and CRs `script` keeps in the transcript.
 var ansiSEQ = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\r`)
 
-// readSetupLog returns the transcript, readable in the Info overlay.
 func readSetupLog(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -68,9 +59,6 @@ func readSetupLog(path string) string {
 	return text
 }
 
-// oscmixQtInstalled reports whether the preview Qt AppImage is on disk. The
-// upstream project publishes it in the nightly release only sometimes, so a
-// missing file is the normal state, not a broken setup.
 func oscmixQtInstalled() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -80,15 +68,11 @@ func oscmixQtInstalled() bool {
 	return err == nil && !st.IsDir()
 }
 
-// setupResult turns a finished setup into the end-of-run prompt mosquitOmarchy
-// uses for its own modules: "Success!" or "failed", plus the log on demand.
 func (m model) setupResult(msg setupDoneMsg) (model, tea.Cmd) {
 	status := "Success! " + msg.what + " completed without errors."
 	if msg.err != nil {
 		status = msg.what + " failed (" + msg.err.Error() + ")."
 	} else if msg.what == "oscmix setup" && !oscmixQtInstalled() {
-		// The one thing the run could not deliver: be explicit instead of
-		// leaving the Qt action to explain it later.
 		status += "\nQt UI: upstream has not published its AppImage for this release yet — use the GTK mixer, or re-run this setup once it exists."
 	}
 	m.confirmLog = msg.log

@@ -11,10 +11,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestMain isolates the canonical instance-marker/PID directory. Production
-// resolves that directory from $HOME only (never an override env var), so
-// without this the tests would write real markers under the developer's home
-// and could collide with a running manager.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "move-manager-test-home-")
 	if err != nil {
@@ -63,10 +59,6 @@ func TestDiscretionMarkerRoundTrip(t *testing.T) {
 	}
 }
 
-// TestBusyMarkerRoundTrip pins the busy marker: writeBusyMarker() writes
-// mode=busy (not mode=discretion) for this PID and removeDiscretionMarker()
-// clears it, so the dispatcher can skip an instance whose step is still
-// running without waiting for it to reach discretion.
 func TestBusyMarkerRoundTrip(t *testing.T) {
 	pid := os.Getpid()
 	t.Cleanup(func() { removeDiscretionMarker(pid) })
@@ -86,10 +78,6 @@ func TestBusyMarkerRoundTrip(t *testing.T) {
 	}
 }
 
-// TestStateDirIgnoresOverrideEnv pins the env-independence fix: a lingering
-// MOSQUITO_MOVE_MANAGER_STATE_DIR (the old override) must NOT change where the
-// TUI writes markers, or a differing value between launch paths would desync
-// it from the dispatcher again — exactly the missed-marker bug.
 func TestStateDirIgnoresOverrideEnv(t *testing.T) {
 	t.Setenv("MOSQUITO_MOVE_MANAGER_STATE_DIR", filepath.Join(t.TempDir(), "elsewhere"))
 	root := filepath.Join(os.Getenv("HOME"), ".local", "state", "mosquito-move-manager")
@@ -101,10 +89,6 @@ func TestStateDirIgnoresOverrideEnv(t *testing.T) {
 	}
 }
 
-// TestStateDrivenMarker pins the screen-driven marker that replaced the old
-// "write busy only at the Bitwig handoff" scheme: entering any active step
-// marks the instance busy immediately, returning to a normal menu clears the
-// marker so the instance is replaceable again, and discretion wins.
 func TestStateDrivenMarker(t *testing.T) {
 	pid := os.Getpid()
 	t.Cleanup(func() { removeDiscretionMarker(pid) })
@@ -153,9 +137,6 @@ func TestRemoveManagerPidFile(t *testing.T) {
 	}
 }
 
-// TestDiscretionRendersNothingAndStopsTicks pins the "~no CPU, no rendering"
-// contract: a discretion model draws an empty frame and drops the recurring
-// theme tick instead of re-arming it.
 func TestDiscretionRendersNothingAndStopsTicks(t *testing.T) {
 	m := initialModel()
 	m.discretion = true

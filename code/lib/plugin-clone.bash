@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Shared upstream tracking for Omarchy plugins cloned by mosquitOmarchy.
-#
-# A stamp records two hashes:
-#   line 1: the Omarchy source the clone was built from
-#   line 2: the installed clone after mosquitOmarchy's own overlays
-#
-# Reading these two lines separately is what lets Health distinguish an
-# upstream change (Omarchy update) from a local edit.
 
 PLUGIN_CLONE_STAMP=".mosquito-upstream"
 
@@ -27,9 +19,6 @@ plugin_clone_tree_hash(){
   )
 }
 
-# Hash the files `omarchy plugin clone` would copy, given a source dir and
-# manifest. Whole-directory clones use `manifest.json`; split plugins (like
-# Indicators) list their files in entryPoints/clonePaths.
 plugin_clone_source_hash_at(){
   local source_dir="$1" manifest="$2" rel src f
   [[ -d $source_dir && -f $manifest ]] || return 1
@@ -89,11 +78,6 @@ plugin_clone_state(){
   if [[ $old_inst == "$now" ]]; then echo ok; else echo locally-modified; fi
 }
 
-# True when the clone's files still match the installed hash recorded in its
-# stamp, i.e. nothing was edited outside mosquitOmarchy since it was built.
-# plugin_clone_state says "upstream-changed" even when the clone was ALSO
-# edited by hand; only a rebuild that checks this may run automatically,
-# because the module refresh discards whatever is in the clone.
 plugin_clone_untouched(){
   local dir="$1" stamp old_inst now
   stamp="$(plugin_clone_stamp_file "$dir")"
@@ -112,8 +96,6 @@ plugin_clone_write_stamp(){
   printf '%s\n%s\n' "$upstream" "$installed" >"$stamp"
 }
 
-# Keep the upstream baseline, accept the current files as the new installed
-# state (used after a normal mosquitOmarchy overlay run).
 plugin_clone_update_stamp(){
   local dir="$1" stamp old_up installed
   stamp="$(plugin_clone_stamp_file "$dir")"

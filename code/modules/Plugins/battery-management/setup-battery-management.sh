@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# Mosquito Battery — battery service, profile icon and panel
-# =============================================================================
-# Installs the power-profile panel and corrected battery telemetry. The battery
-# icon color follows the selected power profile.
-#
-# Usage:
-#   ./setup-battery-management.sh            # apply (idempotent)
-#   ./setup-battery-management.sh --remove   # remove the module's plugins/helpers
-#   ./setup-battery-management.sh --refresh-plugin battery
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
@@ -16,8 +6,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../lib/plugin-clone.bash
 source "$SCRIPT_DIR/../../../lib/plugin-clone.bash"
-# mq_sudo: the root cleanup must not require the whole script to run as root
-# (root-owned files in $HOME, and the uninstaller cannot re-exec itself).
 if [[ -f "$SCRIPT_DIR/../../../lib/elevate.bash" ]]; then
   # shellcheck source=../../../lib/elevate.bash
   source "$SCRIPT_DIR/../../../lib/elevate.bash"
@@ -30,8 +18,6 @@ ok()   { echo -e "\033[1;32m  ✓\033[0m $*"; }
 warn() { echo -e "\033[1;33m  !\033[0m $*"; }
 err()  { echo -e "\033[1;31m  ✗\033[0m $*" >&2; }
 
-# Resolve the REAL invoking user's home even when run via `sudo bash`
-# (as root, $HOME=/root, but the binaires/scripts live in the user's home).
 if [[ $EUID -eq 0 ]]; then
   REAL_USER="${SUDO_USER:-}"
   if [[ -z $REAL_USER && -n ${PKEXEC_UID:-} ]]; then
@@ -65,12 +51,7 @@ if [[ ${1:-} == --refresh-plugin && -z $REFRESH_PLUGIN ]]; then
   exit 2
 fi
 
-# -----------------------------------------------------------------------------
-# 1. Deployment of the binaries (~/.local/bin)
-# -----------------------------------------------------------------------------
 deploy_bin() {
-  # $1 = binary name. Copies $SCRIPT_DIR/$name to ~/.local/bin unless the
-  # installed copy is already identical (so a repo update propagates on rerun).
   local name="$1"
   local src="$SCRIPT_DIR/$name" dst="$BIN_DIR/$name"
   if [[ ! -f "$src" ]]; then
@@ -91,39 +72,14 @@ if [[ $REMOVE == false ]]; then
   mkdir -p "$BIN_DIR"
 
   deploy_bin "power-helper"
-  # battery-status: corrected battery telemetry. The stock
-  # omarchy-battery-status / omarchy-power-present pair reports a USB-C
-  # PERIPHERAL as a charger (any type=USB supply with online=1), which made the
-  # machine claim it was charging while the battery drained, and rendered an
-  # empty time / 0.0W / no charging icon on real USB-C PD chargers that never
-  # flip the AC (type=Mains) flag. This fork decides from the battery's own
-  # status and only reports "-" instead of inventing a 0.0W. Tests:
-  # code/modules/Plugins/battery-management/battery-status-test
   deploy_bin "battery-status"
-# CPU/GPU temperatures for the power panel (CPU always, GPU only on a
-# discrete card; APU-only machines get one compact CPU field).
 deploy_bin "battery-temps"
 
   [[ -d "$BIN_DIR" ]] && PATH="$BIN_DIR:$PATH"
 fi
 
-# -----------------------------------------------------------------------------
-# 1b. Mosquito battery plugin — ONE plugin for the service and the bar widget
-#     The battery service (real-charger guard) and the power-profile bar widget
-#     used to be two plugins (mosquito.battery + mosquito.power) that had to be
-#     kept in sync. They now share one directory and manifest, so Omarchy lists
-#     a single "Mosquito Battery" and the bar shows one battery icon.
-#     Cloned from omarchy.battery; our Service.qml, Panel.qml, Model.js and
-#     manifest are overlaid on every run.
-# -----------------------------------------------------------------------------
 BATTERY_CLONED=0
 
-# Exactly ONE widget from the battery family in the bar layout. The legacy
-# separate ids (mosquito.power, custom.power, <user>.power) are adopted into
-# the merged id, and leftover duplicates are dropped. Blindly repointing every
-# power id is how the bar ended up with two battery widgets: a stale clone id
-# (kapeq_mosquito.power) renders nothing while its plugin dir is gone, then
-# becomes a second live widget the moment it is repointed.
 # shellcheck source=../../../lib/bar-widget.bash
 source "$SCRIPT_DIR/../../../lib/bar-widget.bash"
 normalize_bar_widget(){  # <shell.json> <user> <suffix> [canonical-id] [extra-id…]
@@ -140,7 +96,6 @@ ensure_battery_plugin() {
   [[ -f "$SHELL_JSON" ]] || return 0
 
   if [[ ! -d $PLUGIN_DIR ]]; then
-    # A residual <user>.battery clone? Re-adopt it instead of cloning again.
     for cloned in "$PLUG/$REAL_USER.battery" "$PLUG"/*.battery; do
       [[ -d $cloned && $cloned != "$PLUGIN_DIR" ]] || continue
       mv "$cloned" "$PLUGIN_DIR" 2>/dev/null && break
@@ -162,7 +117,6 @@ ensure_battery_plugin() {
     ok "Omarchy plugin $PLUGIN_ID already present"
   fi
 
-  # Our files, always: the QML and the merged manifest are the module's.
   for rel in Service.qml Panel.qml Model.js Confirm.qml manifest.json; do
     if [[ ! -f "$PLUG_SRC/$PLUGIN_ID/$rel" ]]; then
       warn "Missing source file $PLUG_SRC/$PLUGIN_ID/$rel"
@@ -171,30 +125,20 @@ ensure_battery_plugin() {
     cp -f "$PLUG_SRC/$PLUGIN_ID/$rel" "$PLUGIN_DIR/$rel" 2>/dev/null \
       || { warn "Could not install $PLUGIN_ID/$rel"; return 1; }
   done
-  # Upstream's BatteryModel.js is the service's model: keep the clone's copy.
   if [[ ! -f "$PLUGIN_DIR/BatteryModel.js" && -f /usr/share/omarchy/shell/plugins/services/battery/BatteryModel.js ]]; then
     cp -f /usr/share/omarchy/shell/plugins/services/battery/BatteryModel.js "$PLUGIN_DIR/BatteryModel.js" 2>/dev/null || true
   fi
   omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
 
-  # Migrate the retired power widget BEFORE enabling. Renaming in place keeps
-  # its position and inline settings (e.g. showPercentage) instead of dropping
-  # them with the old entry.
   normalize_bar_widget "$SHELL_JSON" "$REAL_USER" power "$PLUGIN_ID" >/dev/null || true
 
-  # One battery service and one battery widget: ours replaces the stock ones.
   omarchy plugin disable omarchy.battery >/dev/null 2>&1 || true
   omarchy plugin disable omarchy.power >/dev/null 2>&1 || true
   if ! omarchy plugin enable "$PLUGIN_ID" >/dev/null 2>&1; then
     warn "Battery plugin installed but not enabled — run: omarchy plugin enable $PLUGIN_ID"
   fi
-  # enable places a bar widget; drop any duplicate it just added next to the
-  # migrated entry (the migrated one wins, settings included).
   normalize_bar_widget "$SHELL_JSON" "$REAL_USER" power "$PLUGIN_ID" >/dev/null || true
 
-  # The separate power plugin is retired: its QML now lives in mosquito.battery.
-  # Removing a clone makes Omarchy restore its source (omarchy.power) in the
-  # bar, so absorb that restored entry into ours afterwards.
   omarchy plugin disable mosquito.power >/dev/null 2>&1 || true
   omarchy plugin remove mosquito.power --yes >/dev/null 2>&1 || true
   rm -rf "$PLUG/mosquito.power" "$PLUG/custom.power" "$PLUG/$REAL_USER.power" 2>/dev/null || true
@@ -203,23 +147,10 @@ ensure_battery_plugin() {
   ok "Omarchy plugin $PLUGIN_ID (battery service + power widget)"
 }
 
-# -----------------------------------------------------------------------------
-# 1c. mosquitOmarchy plugins (bar widget + overlay) — same clone/rename pattern
-#     but with QML sources shipped in ./omarchy-plugins/ (the stock clones are
-#     then patched so a fresh machine reproduces this machine's customizations):
-#       • mosquito.battery/Panel.qml       : profile-colored battery icon
-#       • mosquito.battery/Confirm.qml     : this module's Yes/No overlay, part
-#                                            of the same plugin (no extra entry)
-#
-# The coffee indicator the bar uses is NOT managed here: it belongs to
-# mega-caffeine (it replaces the native stay-awake icon). Removing the battery
-# module must not take that indicator away.
-# -----------------------------------------------------------------------------
 PLUG_SRC="$SCRIPT_DIR/omarchy-plugins"
 PLUG_DIR="$REAL_HOME/.config/omarchy/plugins"
 
 overlay_plugin_files() {
-  # $1 = plugin dir name, rest = file paths relative to $PLUG_SRC
   local dir="$1"
   shift
   [[ -d "$PLUG_SRC/$dir" && -d "$PLUG_DIR/$dir" ]] || return 0
@@ -235,10 +166,6 @@ overlay_plugin_files() {
 
 
 
-# Record or refresh the upstream baseline for a managed clone. A pre-existing
-# clone with no stamp is left unstamped on purpose: writing today's upstream
-# hash would hide the very drift Health is meant to report. Only a clone this
-# run actually created gets a baseline.
 record_clone_stamp(){
   local id="$1" source_id="$2" fresh="$3" dir="$PLUG_DIR/$1" up
   [[ -d $dir ]] || return 0
@@ -323,9 +250,6 @@ if [[ $REMOVE == false ]]; then
   record_clone_stamp "mosquito.battery" "omarchy.battery" "$BATTERY_CLONED"
 fi
 
-# -----------------------------------------------------------------------------
-# 3. power-helper in /usr/local/bin (for the Omarchy shell)
-# -----------------------------------------------------------------------------
 if [[ $REMOVE == false ]]; then
   if [[ $EUID -eq 0 ]]; then
     cp "$BIN_DIR/power-helper" "$USR_BIN_DIR/power-helper" 2>/dev/null \
@@ -339,7 +263,6 @@ if [[ $REMOVE == false ]]; then
   fi
 fi
 
-# Legacy charge-control udev rule cleanup.
 if [[ -f "$UDEV_DST" ]]; then
   if [[ $EUID -eq 0 ]]; then
     rm -f "$UDEV_DST"
@@ -353,19 +276,12 @@ if [[ -f "$UDEV_DST" ]]; then
   fi
 fi
 
-# -----------------------------------------------------------------------------
-# 4. Summary
-# -----------------------------------------------------------------------------
 echo ""
 if [[ $REMOVE == true ]]; then
-  # Hand the bar back to the stock power widget BEFORE the merged plugin
-  # disappears. First consolidate the battery family to one entry (keeping its
-  # position and settings), then rename that entry to the stock id.
   normalize_bar_widget "$REAL_HOME/.config/omarchy/shell.json" "$REAL_USER" power mosquito.battery >/dev/null 2>&1 || true
   normalize_bar_widget "$REAL_HOME/.config/omarchy/shell.json" "$REAL_USER" power omarchy.power >/dev/null 2>&1 || true
   omarchy plugin disable mosquito.battery >/dev/null 2>&1 || true
   omarchy plugin remove mosquito.battery --yes >/dev/null 2>&1 || true
-  # Legacy separate power plugin from older installs.
   omarchy plugin disable mosquito.power >/dev/null 2>&1 || true
   omarchy plugin remove mosquito.power --yes >/dev/null 2>&1 || true
   rm -rf "$PLUG_DIR/mosquito.power" "$PLUG_DIR/custom.power" "$PLUG_DIR/$REAL_USER.power" 2>/dev/null || true
@@ -379,8 +295,6 @@ else
   echo "  • Battery status        -> $BIN_DIR/battery-status (corrected charger/0W detection)"
   echo "  • Battery plugin        -> mosquito.battery (service + power-profile widget)"
   echo
-  # The QML/bar changes only take effect after a shell restart: do it now for
-  # the user instead of only asking them to (unless we are root).
   if [[ $EUID -ne 0 ]] && command -v omarchy >/dev/null 2>&1; then
     if omarchy restart shell >/dev/null 2>&1; then
       ok "Omarchy shell restarted (widget/QML reloaded)"

@@ -1,50 +1,7 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - create-theme.sh (theme creator from an image)
-# =============================================================================
-# Generates a complete Omarchy theme from an image chosen in theme/Wallpapers/.
-# The colors are deduced from the image itself (dominant accent + contrasting
-# background/text), then everything is derived:
-#
-#   1. Omarchy theme   ~/.config/omarchy/themes/<slug>/  — colors.toml derived
-#      from the image, keyboard backlight, wallpaper and a preview. Applied via
-#      "omarchy theme set", which also derives the boot splash and app icons
-#      from the theme colors.
-#
-# The lock screen is NOT touched: it remains the stock Omarchy lock
-# (password bar only, no theme name).
-#
-# Special case achraf67.png → the reference theme ' Achraf67 ': frozen
-# lime/red palette and frozen name (does not change from theme to theme) — the
-# equivalent of the former setup-achraf67-theme.sh, merged here.
-#
-# Interactive selection:
-#   1. Choose an image in theme/Wallpapers/ (gum or numbered).
-#   2. Validate the theme name (proposed from the file name) -> it becomes
-#      the slug.
-#      (achraf67.png: locked name ' Achraf67 '.)
-#
-# Usage:
-#   create-theme.sh                       # interactive: image -> name -> theme
-#   create-theme.sh IMAGE                 # force an image from Wallpapers/
-#   create-theme.sh --dir DIR             # browse another folder instead
-#   create-theme.sh --dir DIR --image IMG --name NAME   # fully non-interactive
-#   create-theme.sh --no-apply            # build it but leave the desktop alone
-#   create-theme.sh --log FILE            # tee the whole run to FILE
-#
-# Given --image and --name it never prompts, so the TUI can drive it. --apply is
-# explicit; without it the theme is built and NOT applied, because applying a
-# theme restarts every theme hook and would yank the desktop out from under
-# someone who only wanted to create one.
-#
-# NOTE: the 'achraf67' module of mosquitomarchy-setup.sh delegates here (the
-# achraf67.png image is forced), but this script remains usable standalone to
-# create any theme from an image in any folder.
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The source images live in <app>/theme/Wallpapers/
 WALLPAPERS_DIR="$SCRIPT_DIR/Wallpapers"
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; D='\033[2m'; N='\033[0m'
@@ -58,9 +15,6 @@ if [[ ! -d /usr/share/omarchy ]]; then
   exit 1
 fi
 
-# -----------------------------------------------------------------------------
-# 0a. Arguments
-# -----------------------------------------------------------------------------
 SEARCH_DIR="$WALLPAPERS_DIR"
 FORCED=""
 THEME_NAME_ARG=""
@@ -80,17 +34,11 @@ while (($#)); do
   esac
 done
 
-# --log: tee the entire run, including the pkexec prompt at the end, into the
-# file. Re-exec rather than redirecting so the TUI can also watch it live and so
-# the exit status stays create-theme.sh's own.
 if [[ -n "$LOG_FILE" ]]; then
   mkdir -p "$(dirname "$LOG_FILE")"
   exec > >(tee -a "$LOG_FILE") 2>&1
 fi
 
-# -----------------------------------------------------------------------------
-# 0. Source image (browses $SEARCH_DIR)
-# -----------------------------------------------------------------------------
 WALLPAPERS_DIR="$SEARCH_DIR"
 if [[ ! -d "$WALLPAPERS_DIR" ]]; then
   err "Images folder not found: $WALLPAPERS_DIR"
@@ -128,19 +76,13 @@ else
 fi
 [[ -n $SRC_IMG ]] || { err "No image chosen."; exit 1; }
 
-# Proposed name = file name without extension (spaces/dashes -> words)
 IMG_BASE="$(basename "${SRC_IMG%.*}")"
 PROPOSED="$(printf '%s\n' "$IMG_BASE" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/ /g; s/^ +| +$//g; s/ (.)/\U\1/g' | sed -E 's/^(.)/\U\1/')"
 [[ -n $PROPOSED ]] || PROPOSED="$IMG_BASE"
 
-# The reference theme ' Achraf67 ' = achraf67.png image (former
-# setup-achraf67-theme.sh, merged into this script): frozen name/palette/render.
 ACHRAF67=false
 [[ "${IMG_BASE,,}" == "achraf67" ]] && ACHRAF67=true
 
-# -----------------------------------------------------------------------------
-# 1. Theme name (proposed from the file)
-# -----------------------------------------------------------------------------
 msg "Image: $(basename "$SRC_IMG")"
 if [[ $ACHRAF67 == true ]]; then
   THEME_NAME="Achraf67"
@@ -167,9 +109,6 @@ THEME_DIR="$HOME/.config/omarchy/themes/$THEME_SLUG"
 
 ok "Theme ' $THEME_NAME ' (slug: $THEME_SLUG)"
 
-# -----------------------------------------------------------------------------
-# 2. Palette derived from the image (accent, background, text + full colors)
-# -----------------------------------------------------------------------------
 derive_palette(){
   python3 - "$SRC_IMG" << 'PY'
 import sys, colorsys
@@ -280,7 +219,6 @@ PY
 }
 
 declare -A C
-# Frozen palette of the reference theme (lime/red) — mirrors the former achraf67
 achraf67_palette(){
   cat << 'EOF'
 accent=#b5e61d
@@ -324,12 +262,8 @@ else
   ok "Derived palette — accent ${C[accent]}, background ${C[background]}, text ${C[foreground]}"
 fi
 
-# Strip the '#' for keyboard.rgb (stock themes store it bare)
 ACCENT_NO="${C[accent]#\#}"
 
-# -----------------------------------------------------------------------------
-# 3. Building the theme folder
-# -----------------------------------------------------------------------------
 msg "Building theme $THEME_SLUG"
 mkdir -p "$THEME_DIR/backgrounds"
 
@@ -378,7 +312,6 @@ else
   [[ -f "$THEME_DIR/keyboard.rgb" ]] || { echo "$ACCENT_NO" > "$THEME_DIR/keyboard.rgb"; ok "keyboard.rgb = $ACCENT_NO"; }
 fi
 
-# Wallpaper
 BG_EXT="${SRC_IMG##*.}"
 BG_FILE="background.${BG_EXT,,}"
 if [[ ! -f "$THEME_DIR/backgrounds/$BG_FILE" || "$SRC_IMG" -nt "$THEME_DIR/backgrounds/$BG_FILE" ]]; then
@@ -388,9 +321,6 @@ else
   ok "Wallpaper already up to date"
 fi
 
-# -----------------------------------------------------------------------------
-# 3b. Image generation (preview)
-# -----------------------------------------------------------------------------
 gen_preview_png(){
   python3 - "$THEME_DIR/preview.png" "$SRC_IMG" << 'PY'
 import sys
@@ -413,14 +343,6 @@ else
   ok "preview.png present"
 fi
 
-# -----------------------------------------------------------------------------
-# 4. Applying the theme — only when asked
-# -----------------------------------------------------------------------------
-# Default is NOT to apply. Applying runs every theme hook in Omarchy (wallpaper,
-# bar, icons, terminal, GTK…), so building a theme must not silently repaint a
-# desktop the user is working on. Standalone runs keep the old behaviour by
-# passing --apply; the TUI applies only from the success prompt's explicit
-# "Apply theme" row.
 if ((APPLY)); then
   if [[ "$(omarchy theme current 2>/dev/null || true)" != "$THEME_NAME" ]]; then
     msg "Applying the theme ' $THEME_NAME '"
@@ -434,18 +356,12 @@ else
   ok "Apply it when you are ready:  omarchy theme set '$THEME_NAME'"
 fi
 
-# The old slug of the reference theme was 'achraff-67'. Once the new
-# 'achraf67' is built AND active, drop the old copy so there is one theme, not
-# two. Without an apply, leave it: it may be the theme the desktop is using.
 if [[ $ACHRAF67 == true && $THEME_SLUG == achraf67 ]]; then
   if ((APPLY)) || [[ "$(omarchy theme current 2>/dev/null || true)" == "Achraf67" ]]; then
     rm -rf "$HOME/.config/omarchy/themes/achraff-67"
   fi
 fi
 
-# -----------------------------------------------------------------------------
-# 5. Summary
-# -----------------------------------------------------------------------------
 echo ""
 hr(){ printf '%.0s─' {1..72}; echo; }
 hr

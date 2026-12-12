@@ -1,33 +1,8 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Levels Guard (install / status / uninstall)
-# =============================================================================
-# Owns the native control surfaces that must not touch a Mixbay-managed
-# interface's USB hardware volume while Mixbay controls it:
-#   1. the cloned Omarchy audio panel (mosquito.levels-guard);
-#   2. the media-key block in Hyprland bindings;
-#   3. the default-output pin, so a newly plugged interface cannot steal the
-#      output on its own (WirePlumber only protects an explicit default).
-#
-# The Mixbay TUI only writes ~/.config/mosquitomixbay/ui.json
-# (`allow_native_volume`); this script never rewrites an explicit preference.
-# A missing key means free, which is the shipped default (exclusive is opt-in).
-# While a live session runs with LOCK_OUTPUT_VOLUME on (the default), the
-# output volume stays exclusive whatever ui.json says.
-#
-# Usage:
-#   ./setup-levels-guard.sh            install
-#   ./setup-levels-guard.sh -y         non-interactive
-#   ./setup-levels-guard.sh --status   ok | partial:missing ... | missing
-#   ./setup-levels-guard.sh --plugin-status  clone drift for the Health check
-#   ./setup-levels-guard.sh --refresh  rebuild the clone from the current panel
-#   ./setup-levels-guard.sh --uninstall
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# live-mode guard (shared with the other audio modules).
 _lm_guard="${LIVE_MODE_GUARD_LIB:-$HOME/.local/lib/mosquitomarchy/live-mode-guard.bash}"
 [[ -r $_lm_guard ]] || _lm_guard="$SCRIPT_DIR/../live-mode/live-mode-guard.bash"
 [[ -r $_lm_guard ]] && source "$_lm_guard"
@@ -72,9 +47,6 @@ plugin_enabled(){
     jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled == true)' >/dev/null 2>&1
 }
 
-# Is the guard widget actually placed in the bar? A restored shell.json (the
-# quickshell-bar fix drops unknown widgets) keeps the plugin installed and
-# enabled while the volume panel silently disappears from the bar.
 bar_widget_present(){
   [[ -f $SHELL_JSON ]] || return 1
   python3 - "$SHELL_JSON" "$PLUGIN_ID" <<'PY'
@@ -101,9 +73,6 @@ restart_shell(){
   fi
 }
 
-# ensure_bar_widget [--no-restart] — adopt the stock audio entry in place, or
-# put the guard widget (omarchy bar) when the bar has neither; the offline
-# append only runs when the shell cannot place it.
 ensure_bar_widget(){
   local no_restart=0 changed=""
   [[ ${1:-} == --no-restart ]] && no_restart=1
@@ -113,10 +82,6 @@ ensure_bar_widget(){
     [[ $changed == changed ]] && (( ! no_restart )) && restart_shell
     return 0
   }
-  # No entry to adopt: ask the shell to put the widget, so placement and the
-  # live config stay the shell's job. The append below is the offline fallback
-  # for a machine where the shell is not running yet (omarchy bar then answers
-  # 0 without placing anything).
   if command -v omarchy-bar >/dev/null 2>&1; then
     omarchy-bar put "$PLUGIN_ID" right >/dev/null 2>&1 || true
     bar_widget_present && changed+="changed"
@@ -151,8 +116,6 @@ PY
   return 0
 }
 
-# keep_clone: the installed clone is still valid; repair only what surrounds
-# it (enabled state, bar entry) and never rebuild it.
 keep_clone(){
   if ! plugin_enabled && command -v omarchy-plugin-enable >/dev/null 2>&1; then
     omarchy-plugin-enable "$PLUGIN_ID" >/dev/null 2>&1 \
@@ -205,8 +168,6 @@ plugin_drift_status(){
   up_now="$(audio_upstream_hash)"
   cur_inst="$(audio_installed_hash "$PLUGIN_DIR")"
   if [[ -n $up_now && $old_up != "$up_now" ]]; then
-    # Only an untouched clone may be rebuilt automatically: `--refresh`
-    # replaces the whole plugin dir, so local edits would be lost.
     if [[ $old_inst == "$cur_inst" ]]; then
       echo "upstream-changed:Omarchy's audio panel changed since this clone was built"
     else
@@ -221,8 +182,6 @@ plugin_drift_status(){
 if ((STATUS_ONLY)); then guard_status; exit 0; fi
 if ((PLUGIN_STATUS)); then plugin_drift_status; exit 0; fi
 
-# Install/remove restarts the output pin and the shell; during a live session
-# that can move the default sink. Apply it with live mode off.
 if ! lm_guard_check "the Levels Guard setup"; then exit 1; fi
 
 remove_key_block(){
@@ -269,9 +228,6 @@ EOF
   hyprctl reload >/dev/null 2>&1 || true
 }
 
-# install_output_pin: WirePlumber only refuses to re-rank an explicit default.
-# Mirroring the effective output into default.configured makes the current
-# output stick, so plugging an interface cannot take it over.
 install_output_pin(){
   command -v systemctl >/dev/null 2>&1 \
     || { warn "systemctl missing — default-output pin not installed"; return 1; }
@@ -294,7 +250,6 @@ RestartSec=2
 WantedBy=default.target
 EOF
   systemctl --user daemon-reload >/dev/null 2>&1 || true
-  # restart, not just enable --now: an upgrade must run the new helper.
   systemctl --user enable levels-guard-output-pin.service >/dev/null 2>&1 || true
   systemctl --user restart levels-guard-output-pin.service >/dev/null 2>&1 \
     || { warn "default-output pin installed but could not start"; return 1; }
@@ -351,8 +306,6 @@ install_plugin(){
       keep_clone
       return 0
     fi
-    # Upstream and files still match: the clone is good. Only its enabled
-    # state or bar entry can be wrong, so repair those instead of rebuilding.
     keep_clone
     return 0
   fi
@@ -392,14 +345,11 @@ install_plugin(){
       jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id)' >/dev/null 2>&1 && break
     sleep 0.05
   done
-  # Adopt the stock audio panel's bar entry (or the old Mixbay clone's) in
-  # place, so the guard replaces it without moving or duplicating the widget.
   local shell_json="$SHELL_JSON" user="${USER:-$(id -un)}"
   mq_normalize_bar_widget "$shell_json" "$user" audio "$PLUGIN_ID" "$OLD_PLUGIN_ID" >/dev/null 2>&1 || true
   omarchy-plugin-enable "$PLUGIN_ID" >/dev/null 2>&1 \
     || { warn "installed but could not enable $PLUGIN_ID"; return 1; }
   ensure_bar_widget --no-restart
-  # The running shell caches QML components; a rescan alone keeps the old panel.
   restart_shell
   ok "Omarchy audio panel guard installed ($PLUGIN_ID)"
 }

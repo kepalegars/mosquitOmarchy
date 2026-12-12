@@ -1,15 +1,3 @@
-// mosquitomarchy-audio-convert — the terminal picker behind Nautilus'
-// "Convert Audio (PACPL)" script.
-//
-// A Nautilus script has no terminal of its own, so the wrapper opens this
-// binary in foot (fallback xterm). It asks for the output format with the
-// shared tui-kit picker — themed like every mosquitOmarchy TUI — and asks
-// about overwriting ONLY when at least one output file already exists: asking
-// unconditionally made a plain conversion look dangerous. It then runs pacpl
-// in the same terminal, so the encoder's own output stays visible.
-//
-// Output naming mirrors pacpl itself: the source's final extension is replaced
-// by the lowercase target format, in the source's directory.
 package main
 
 import (
@@ -80,7 +68,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(existing) == 0 {
 			return m, tea.Quit
 		}
-		// Only when there is something to overwrite.
 		m.confirm = tuikit.NewConfirm(
 			fmt.Sprintf("%d output file(s) already exist. Overwrite?", len(existing)),
 			"No", "Yes").SetList("Existing files", existing, 8)
@@ -125,14 +112,11 @@ func (m model) View() string {
 	return tuikit.FrameScreen(m.w, m.h, title, body, bar)
 }
 
-// centered paints a one-line accent title at the content width, the way the
-// other managers title their sub-screens.
 func centered(w int, text string) string {
 	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).
 		Render(tuikit.StyleAccent.Bold(true).Render(text))
 }
 
-// outputPath is what pacpl will write for this source and format.
 func outputPath(file, format string) string {
 	base := filepath.Base(file)
 	base = strings.TrimSuffix(base, filepath.Ext(base))
@@ -172,7 +156,6 @@ func main() {
 	os.Exit(convert(m.files, m.format, m.overwrite))
 }
 
-// convert runs pacpl per file, in the terminal, so its output is visible.
 func convert(files []string, format string, overwrite bool) int {
 	failed := 0
 	for _, f := range files {

@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# Reboot into Windows — System menu entry + one-shot UEFI boot switch
-# =============================================================================
-# Adds one entry under System in the Omarchy menu:
-#
-#   Reboot into Windows
-#
-# The entry starts `reboot-into-windows` in a floating terminal. That helper
-# finds the firmware's "Windows Boot Manager" entry, shows a 15 s countdown
-# with a yes/no confirmation, arms BootNext for the next boot only, verifies
-# it, then reboots through Omarchy's own reboot path.
-#
-# Nothing global is installed: ~/.local/bin/reboot-into-windows plus a marked
-# block in ~/.config/omarchy/extensions/omarchy-menu.jsonc.
-#
-# Usage:
-#   ./setup-reboot-into-windows.sh            # install / refresh (idempotent)
-#   ./setup-reboot-into-windows.sh --status   # installed | missing | partial
-#   ./setup-reboot-into-windows.sh --remove   # remove helper + menu entry
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
 
@@ -29,7 +9,6 @@ ok()   { printf ' \033[1;32m✓\033[0m %s\n' "$*"; }
 warn() { printf ' \033[1;33m!\033[0m %s\n' "$*" >&2; }
 err()  { printf ' \033[1;31m✗\033[0m %s\n' "$*" >&2; }
 
-# Resolve the real invoking user's home even under sudo.
 if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
   REAL_USER="${SUDO_USER:-$(getent passwd "${PKEXEC_UID:-0}" 2>/dev/null | cut -d: -f1)}"
   REAL_USER="${REAL_USER:-root}"
@@ -87,9 +66,6 @@ if [[ $MODE == remove ]]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# 1. Deploy the helper
-# ---------------------------------------------------------------------------
 mkdir -p "$REAL_HOME/.local/bin"
 install -m 0755 "$SCRIPT_DIR/reboot-into-windows" "$BIN"
 if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
@@ -98,14 +74,10 @@ fi
 bash -n "$BIN" || { err "Invalid syntax in $BIN"; exit 1; }
 ok "Helper installed: $BIN"
 
-# ---------------------------------------------------------------------------
-# 2. Add the System menu entry (marked block, idempotent)
-# ---------------------------------------------------------------------------
 mkdir -p "$MENU_DIR"
 [[ -f $MENU ]] || printf '{\n}\n' > "$MENU"
 [[ -s $MENU ]] || printf '{\n}\n' > "$MENU"
 
-# Back up before the first edit of this run; keep it simple and dated.
 menu_backup="$MENU.bak.reboot-windows-$(date +%s)"
 cp -f "$MENU" "$menu_backup" || { err "Could not back up $MENU; refusing to edit it."; exit 1; }
 
@@ -135,8 +107,6 @@ awk -v blockfile="$blockfile" '
   { print }
 ' "$MENU" > "$tmp"
 
-# Normalize JSONC comments/trailing commas for jq validation. A broken menu
-# would take the whole Omarchy menu down, so restore the backup rather than write it.
 if command -v jq >/dev/null 2>&1; then
   if ! grep -v '^[[:space:]]*//' "$tmp" \
       | python3 -c 'import re,sys; sys.stdout.write(re.sub(r",(\s*[}\]])", r"\1", sys.stdin.read()))' \
@@ -159,9 +129,6 @@ if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
 fi
 ok "System menu entry installed: Reboot into Windows"
 
-# ---------------------------------------------------------------------------
-# 3. Report what the helper sees (never blocks on a missing Windows entry)
-# ---------------------------------------------------------------------------
 if command -v efibootmgr >/dev/null 2>&1; then
   if "$BIN" --list >/dev/null 2>&1; then
     ok "Windows Boot Manager detected."

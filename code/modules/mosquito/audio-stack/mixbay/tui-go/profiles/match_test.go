@@ -2,8 +2,6 @@ package profiles
 
 import "testing"
 
-// The seven RME displays nest ("Fireface UFX" ⊂ "Fireface UFX II" ⊂ "…III"),
-// so a connected card must resolve to its own row, not the shortest match.
 func TestMatchEntryRME(t *testing.T) {
 	ix := Index{SchemaVersion: SchemaVersion}
 	for _, d := range []string{
@@ -30,8 +28,6 @@ func TestMatchEntryRME(t *testing.T) {
 	}
 }
 
-// ALSA reports native models compactly ("EVO8"), while the display has
-// spaces ("Audient EVO 8"). The watcher must still resolve those.
 func TestMatchEntryCompactNames(t *testing.T) {
 	ix := Index{SchemaVersion: SchemaVersion}
 	for _, d := range []string{

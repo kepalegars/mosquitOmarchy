@@ -10,9 +10,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// TestPOnReaperOpensConfigPrompt: P is the per-row REAPER config action, like P
-// on DaVinci. It must warn about replacing the config, name the backup, and
-// default to Roboto fonts.
 func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
@@ -31,7 +28,6 @@ func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 		}
 	}
 
-	// The default button is Yes = Roboto fonts, not the Extra (Fira Sans) one.
 	_, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("Enter on the REAPER config confirm returned no answer")
@@ -49,8 +45,6 @@ func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 	}
 }
 
-// TestPOnReaperInUninstallRestores: the same per-row key must undo the install
-// on the Uninstall page instead of offering to install again.
 func TestPOnReaperInUninstallRestores(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"
@@ -71,7 +65,6 @@ func TestPOnReaperInUninstallRestores(t *testing.T) {
 		}
 	}
 
-	// Enter = the focused Yes ("Restore").
 	m = flatSetup()
 	m.treeMode = "uninstall"
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
@@ -85,9 +78,6 @@ func TestPOnReaperInUninstallRestores(t *testing.T) {
 	}
 }
 
-// TestReaperPromptScrollsAndWarns: the long P prompt lives in a height-capped
-// scrollable list, and the red warning only appears when neither Downloads nor
-// the network can provide ReaPack + SWS.
 func TestReaperPromptScrollsAndWarns(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
@@ -116,9 +106,6 @@ func TestReaperPromptScrollsAndWarns(t *testing.T) {
 	}
 }
 
-// TestReaperRunningBlocksConfig: applying the config while REAPER is open
-// crashes it, so the prompt becomes a Close-and-Retry dialog and Enter never
-// launches the installer.
 func TestReaperRunningBlocksConfig(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))

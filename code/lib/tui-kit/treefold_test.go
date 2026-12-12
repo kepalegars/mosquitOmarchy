@@ -6,8 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// treeRows is a vendor with two children, the shape every folder screen in
-// these apps actually has.
 func treeRows(open map[string]bool) []PickerItem {
 	items := []PickerItem{
 		{Display: "Other", Value: "cat:Other", Folder: true},
@@ -39,8 +37,6 @@ func fold(t *testing.T, p Picker, keyStr string) (TreeFoldMsg, bool) {
 	return msg, ok
 }
 
-// ← on a CHILD only walks the cursor up to its folder's name. The folder
-// itself stays open; the next ←, now on the folder, is what closes it.
 func TestLeftOnAChildFocusesItsFolderWithoutFolding(t *testing.T) {
 	open := map[string]bool{"cat:FabFilter": true}
 	p := treePicker(open, "item:Two")
@@ -60,7 +56,6 @@ func TestLeftOnAChildFocusesItsFolderWithoutFolding(t *testing.T) {
 	}
 }
 
-// ← on a folder row closes THAT folder only, never its parent or its children.
 func TestLeftOnAFolderClosesOnlyThatFolder(t *testing.T) {
 	open := map[string]bool{"cat:FabFilter": true, "cat:Serum": true}
 	p := NewPicker("", []PickerItem{
@@ -86,9 +81,6 @@ func TestLeftOnAFolderClosesOnlyThatFolder(t *testing.T) {
 	}
 }
 
-// An item directly in a category must fold/focus THAT category, even when an
-// alphabetically interleaved subfolder row sits immediately above it. The
-// item:<folder>:<key> value carries the real owner.
 func TestLeftOnLeafUsesItsEncodedOwner(t *testing.T) {
 	open := map[string]bool{"cat:apps": true, "cat:ableton": true}
 	p := NewPicker("", []PickerItem{
@@ -110,8 +102,6 @@ func TestLeftOnLeafUsesItsEncodedOwner(t *testing.T) {
 	}
 }
 
-// Hosts with opaque values (APM plugins) stamp Parent on loose leaves so they
-// still resolve to their real folder, not a sibling subgroup row above them.
 func TestLeftOnOpaqueLeafUsesStampedParent(t *testing.T) {
 	open := map[string]bool{"vendor:X": true, "group:Y": true}
 	p := NewPicker("", []PickerItem{
@@ -132,8 +122,6 @@ func TestLeftOnOpaqueLeafUsesStampedParent(t *testing.T) {
 	}
 }
 
-// A left gesture on a folder that is already closed has nothing to fold: walk
-// up to the containing category instead.
 func TestLeftOnClosedFolderGoesToParent(t *testing.T) {
 	open := map[string]bool{"cat:apps": true}
 	p := NewPicker("", []PickerItem{
@@ -150,7 +138,6 @@ func TestLeftOnClosedFolderGoesToParent(t *testing.T) {
 	}
 }
 
-// → on a folder title opens it and leaves the cursor where it was.
 func TestRightOnAFolderOpensIt(t *testing.T) {
 	open := map[string]bool{}
 	p := treePicker(open, "cat:FabFilter")
@@ -167,8 +154,6 @@ func TestRightOnAFolderOpensIt(t *testing.T) {
 	}
 }
 
-// A row that belongs to no folder — the "Back" row, a header — must NOT claim
-// to be inside one, and must keep the old meaning of the arrow.
 func TestArrowOnALooseRowStillSorts(t *testing.T) {
 	open := map[string]bool{"cat:FabFilter": true}
 	p := NewPicker("", []PickerItem{
@@ -185,9 +170,6 @@ func TestArrowOnALooseRowStillSorts(t *testing.T) {
 	}
 }
 
-// Without WithTree the picker is not a tree, so the arrows must keep meaning
-// sort. This is the guard that keeps every settings screen that cycles a value
-// with ←/→ working.
 func TestAPlainPickerStillSorts(t *testing.T) {
 	p := NewPicker("", []PickerItem{{Display: "Auto", Value: "auto"}}).SelectValue("auto")
 	_, cmd := p.Update(tea.KeyMsg{Type: tea.KeyLeft})
@@ -203,14 +185,8 @@ func TestAPlainPickerStillSorts(t *testing.T) {
 	}
 }
 
-// SelectValue is what a host calls after rebuilding: the row COUNT changed, so
-// the old index is meaningless. Matching by value is what keeps the cursor on
-// the plugin the user was looking at.
 func TestSelectValueSurvivesARebuild(t *testing.T) {
-	// Before: the folder is open, so its two children are listed.
 	before := treePicker(map[string]bool{"cat:FabFilter": true}, "cat:FabFilter")
-	// After ← and the host's rebuild: the children are gone, so the list is
-	// SHORTER and the old index no longer points at the same row.
 	after := NewPicker("", treeRows(map[string]bool{})).WithTree(map[string]bool{}).SelectValue("cat:FabFilter")
 	if len(before.Items()) <= len(after.Items()) {
 		t.Fatal("the test needs the rebuild to shorten the list")
@@ -218,7 +194,6 @@ func TestSelectValueSurvivesARebuild(t *testing.T) {
 	if got := after.SelectedValue(); got != "cat:FabFilter" {
 		t.Errorf("after the rebuild the cursor is on %q", got)
 	}
-	// A value that is gone must not drag the cursor somewhere arbitrary.
 	orphan := NewPicker("", treeRows(map[string]bool{})).WithTree(map[string]bool{}).SelectValue("cat:Nope")
 	if got := orphan.SelectedValue(); got == "cat:Nope" {
 		t.Error("SelectValue invented a row that does not exist")

@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# ABANDONED — kept for reference. setup-jamjamjam-plugin.sh no longer installs
-# this helper or binds RIGHT CTRL.
-#
-# jamjamjam-analyze — global push-to-talk trigger for the jamjamjam neck TUI.
-#
-# Bound by setup-jamjamjam-plugin.sh to the RIGHT CTRL key:
-#   press   -> jamjamjam-analyze start   (begins the held analysis)
-#   release -> jamjamjam-analyze stop    (ends it, results appear)
-#
-# It only acts while the neck TUI is open (tui.pid alive), so the global key is
-# inert the rest of the time. Right Ctrl stops acting as Ctrl and becomes the
-# dedicated analyze hold.
 set -euo pipefail
 
 REAL_HOME=$(eval echo "~${LOGNAME:-$USER}" 2>/dev/null || echo "$HOME")
@@ -32,7 +20,6 @@ tui_open() {
   [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null
 }
 
-# Only while the TUI owns the session.
 tui_open || exit 0
 
 if [[ "$action" == "toggle" ]]; then
@@ -53,14 +40,12 @@ fi
 active=false
 [[ "$action" == "start" ]] && active=true
 
-# Fast path: the shell IPC reaches the plugin instantly.
 if command -v quickshell >/dev/null 2>&1; then
   if quickshell ipc -p "$SHELL_CFG" call mosquito.jamjamjam setHold "$active" >/dev/null 2>&1; then
     exit 0
   fi
 fi
 
-# Fallback: the standalone backend polls commands.json.
 mkdir -p "$STATE_DIR"
 tmp="$CMD_FILE.tmp"
 printf '{"op":"setHold","active":%s}' "$active" > "$tmp"

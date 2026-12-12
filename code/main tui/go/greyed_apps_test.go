@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// TestGreyedAssetGatedRowShowsShortLabel: an asset-gated (installer missing)
-// app row carries "(missing installation files)" in its own label and no
-// long catalog description underneath — the backend joins both with " — "
-// and the row must only keep the note's meaning, not its paragraph.
 func TestGreyedAssetGatedRowShowsShortLabel(t *testing.T) {
 	folders := []FolderRec{{Folder: "apps", Label: "Apps"}}
 	items := []SetupItemRec{{

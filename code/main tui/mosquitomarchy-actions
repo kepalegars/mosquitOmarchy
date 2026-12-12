@@ -1,35 +1,10 @@
 #!/usr/bin/env bash
-# mosquitomarchy-actions — non-interactive backend for the mosquitOmarchy Go
-# TUI (go/). NOT an interface at all: it has no interactive UI (no gum /
-# launcher prompts) and is never launched directly by a user. It exists so
-# the Go program never has to reimplement any of mosquitomarchy-setup.sh's
-# business logic (modules, categories, status, backup/restore, uninstall,
-# repo updates) — it sources the exact same mosquitomarchy-setup.sh the launcher
-# uses, in LIB_ONLY mode, and calls the same functions the interactive paths
-# call.
-#
-# The split: Go owns every DECISION (which category, which items, confirm/
-# cancel) — that is the actual "interface". This script only performs ACTIONS
-# once a decision is already made.
-#
-# Two kinds of subcommands:
-#   • read-only queries  → JSON to stdout for Go to parse (one record per
-#     line, or a single object — see each case). Nothing else prints.
-#   • actions            → thin direct calls into the sourced functions.
-#     Output is the modules' own stdout/stderr prose, which the TUI's Runner
-#     streams live. YES is forced to 1 so every "ask?" auto-yes and child
-#     scripts receive -y; no prompt can ever block a pipe.
 set -euo pipefail
 
 SCRIPT_SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SELF")" && pwd)"
-# Frozen BEFORE sourcing mosquitomarchy-setup.sh below: that file sets its own
-# global SCRIPT_DIR (the repo root) on source, clobbering this one, so any
-# late use of $SCRIPT_DIR would resolve to the wrong tree.
 ACTIONS_DIR="$SCRIPT_DIR"
 SETUP="$SCRIPT_DIR/../../mosquitomarchy-setup.sh"
-# Deployed run (~/.local/bin/mosquitomarchy-actions is a real COPY here, not
-# a symlink): ~/.. from ~/.local/bin is NOT the repo — search known repos.
 if [[ ! -f $SETUP ]]; then
   for cand in "$HOME/mosquitOmarchy/mosquitomarchy-setup.sh" \
               "$HOME/mosquitOmarchy/code/main tui/../../mosquitomarchy-setup.sh"; do
@@ -38,32 +13,13 @@ if [[ ! -f $SETUP ]]; then
 fi
 APP_DIR="$(cd "$(dirname "$SETUP")" && pwd)"
 
-# gui-run.bash (sourced by mosquitomarchy-setup.sh) would `exec foot …` the
-# moment it sees a non-tty stdin/stdout — exactly our case (child of the
-# TUI's Runner). Tell it we are already "in a terminal" (the TUI is it).
 export GUI_RUN_EXEC=1
-# patch-ableton-wires.sh re-execs itself in a disposable `foot` window when it has no
-# tty but a DISPLAY — which would open a window instead of streaming into the
-# TUI's Runner. Tell it we are held so it runs inline.
 export ABLE_PATCH_HELD=1
 export MOSQUITOMARCHY_LIB_ONLY=1
-# Tell the engine it is driven by the TUI: suppress the launcher's FINAL REPORT
-# and "Left to do by hand" checklist (see final_report).
 export MOSQUITOMARCHY_TUI=1
-# Streamed actions feed the TUI Runner: scripts that can report byte progress
-# (the Ableton .run download) emit `\001progress <pct>` lines instead of a
-# per-update log line. Set only here, so the ExecProcess Ableton flow still
-# gets curl's normal in-place bar.
 export MOSQUITOMARCHY_TUI_STREAM=1
 
-# Library-only source: defines every function, skips the flag parsing and the
-# auto-run `main "$@"`. `set -e` is transferred by the sourced `set -euo
-# pipefail` at its top — every query below must therefore be written to
-# succeed even for empty results.
 # shellcheck source=../../mosquitomarchy-setup.sh
-# Deployed copy (~/.local/bin/mosquitomarchy-actions) is a symlink INTO the
-# repo — dirname "$(readlink -f "$0")" resolves the repo, so the source sits
-# there even when the caller invoked the bin path directly.
 if [[ ! -f $SETUP ]]; then
   alt="$(dirname "$(readlink -f "${BASH_SOURCE[0]:-$0}")")/../../mosquitomarchy-setup.sh"
   [[ -f $alt ]] && SETUP="$alt"
@@ -74,38 +30,11 @@ source "$APP_DIR/code/lib/plugin-clone.bash"
 # shellcheck source=../../lib/webapp-browser.bash
 source "$APP_DIR/code/lib/webapp-browser.bash"
 
-# ── JSON helpers (single-line, no trailing comma, escaped) ────────────────
-#
-# Pure bash, no fork. This used to be `printf '%s' "$1" | sed -e …`, and cmd_setup
-# calls json_str four times per row across ~46 rows — roughly 250 forks, each
-# paying bash's fork/exec cost. Measured on this machine that was ~43s of a ~50s
-# `mosquitomarchy-actions setup`: the Setup screen sat blank for the better part
-# of a minute, and the cost was spread thin enough across the trace that it read
-# as "every operation is slow" rather than "one thing forks too often".
-#
-# Bash parameter expansion does the same two substitutions without a subprocess.
-# Backslash first, because escaping the quote afterwards must not double-escape
-# the backslashes this one introduces — same reason sed listed them in that order.
 json_esc(){ local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
 json_str(){ printf '"%s"' "$(json_esc "$1")"; }
 
-# json_str_into writes the same thing as json_str, into the global JS, without a
-# command substitution.
-#
-# This exists because on this machine a `$( )` costs ~60ms: the shell forks, and
-# with a subshell plus an external pipeline underneath it the Setup tree's ~206
-# json_str call sites turned into ~24 seconds of nothing but fork overhead — the
-# screen sat blank for half a minute for a tree of 46 strings.
-#
-# printf with a trailing newline, then strip the last byte with ${JS%?}. Bash can
-# do that inline, where it cannot do command capture cheaply.
 json_str_into(){ local s=${1//\\/\\\\}; JS="\"${s//\"/\\\"}\""; }
 
-# json_obj N field... prints one JSON object, fields already quoted.
-#
-# The KEYS are quoted here rather than passed in already quoted, so a call site
-# reads `json_obj folder "$jf" label "$jl"` and there is no way to forget the
-# quotes on a key. Values must already be json_str_into output, quotes included.
 json_obj(){
   local out='{'
   while (( $# >= 2 )); do
@@ -116,9 +45,6 @@ json_obj(){
   printf '%s}' "$out"
 }
 
-# json_obj_into is json_obj writing into the global JO. Same reason as
-# json_str_into: a `$( )` is ~60ms here, and the Setup tree alone did ~60 of
-# them just to assemble field strings.
 json_obj_into(){
   local out='{'
   while (( $# >= 2 )); do
@@ -129,15 +55,8 @@ json_obj_into(){
   JO="$out}"
 }
 
-# A JSON BOOLEAN, unquoted. json_str() always wraps its argument in quotes,
-# which is right for a string and wrong for a bool: passing `excluded` through
-# it emitted "excluded":"false", a string, and the Go StatusRec declares
-# Excluded bool — so the entire Status screen failed to decode with
-# "cannot unmarshal string into Go struct field StatusRec.excluded of type bool".
 json_bool(){ [[ $1 == true ]] && printf 'true' || printf 'false'; }
 
-# A JSON array of strings from a named Bash array. Command substitutions are
-# accepted here: update rows are few, unlike the ~46-row Setup/Uninstall trees.
 json_str_array(){
   local -n arr="$1"
   local out='[' first=1 item
@@ -149,35 +68,19 @@ json_str_array(){
   printf '%s]' "$out"
 }
 
-# ── Route sudo to pkexec (native polkit prompt) for this backend ───────────
-# The TUI's Runner gives the child no tty, so a plain `sudo` password prompt
-# can never appear. Elevation is now primed ONCE per run by mq_sudo_prime
-# (code/lib/elevate.bash) through a GUI askpass, and the resulting sudo cache
-# serves every later root step. That helper also installs its own `sudo`->
-# pkexec shim as a fallback when sudo cannot be primed, so no shim is generated
-# here anymore.
 
-# ─── Module status ─────────────────────────────────────────────────────────
-# One JSON record per line: {"id":..,"label":..,"state":..,"excluded":bool}
 cmd_status(){
   load_excluded
   apply_includes
   local row id state detail label excl cat out
   for row in "${MODULES[@]}"; do
     id="${row%%:*}" label="${row#*:}"
-    # module_state may append ":detail" (e.g. "partial:missing foo bar"). The
-    # State screen's `i` shows that detail, so both halves travel in the JSON
-    # instead of the detail being dropped here. module_state_cached shares the
-    # answer with Setup/Uninstall (module-states cache) instead of running the
-    # same detection a second time.
     module_state_cached_into "$id" state
     detail=""
     if [[ $state == *:* ]]; then detail="${state#*:}"; state="${state%%:*}"; fi
     cat="$(module_category "$id")"
     excl=false
     is_excluded "$id" && excl=true
-    # Build the row inline: 45 rows x six `$(json_str ...)` calls were ~270
-    # subshells, which is most of what made the first Status visit slow.
     json_str_into "$id"; out="{\"id\":$JS"
     module_version_into "$id"; json_str_into "$label - v$MV"; out+=",\"label\":$JS"
     json_str_into "$state"; out+=",\"state\":$JS"
@@ -188,8 +91,6 @@ cmd_status(){
   done
 }
 
-# ─── Setup categories ──────────────────────────────────────────────────────
-# {"id":..,"label":..}
 cmd_categories(){
   local c id label
   local -a rows=()
@@ -203,8 +104,6 @@ cmd_categories(){
   done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -f)
 }
 
-# ─── Candidate items of one category ──────────────────────────────────────
-# Fills CAND_KEYS/CAND_LABELS then prints {"key":..,"label":..}
 cmd_candidates(){
   TREE_MODE=setup
   local cat="${1:-}"
@@ -212,12 +111,6 @@ cmd_candidates(){
   local i
   local -a rows=()
   for ((i=0; i<${#CAND_KEYS[@]}; i++)); do
-    # CAND_LABELS is "<name>  —  <description>". The row must show the name
-    # only: the description is what the `i` popup is for, and inlined it made
-    # every TUIs row a full sentence. SetupItemRec already has an Info field,
-    # it was simply never filled, so `i` had nothing to show but the label.
-    # Both halves must come from the SAME string: truncating $lab first and
-    # then asking for the part after the separator found nothing left to split.
     local lab="${CAND_LABELS[$i]}" desc=""
     if [[ $lab == *"  —  "* ]]; then
       desc="${CAND_LABELS[$i]#*  —  }"
@@ -232,10 +125,6 @@ cmd_candidates(){
   done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -f)
 }
 
-# ─── Quick fixes ──────────────────────────────────────────────────────────
-# fix_applied <id>: 0 when the fix's own marker is present on this machine.
-# The uninstall tree lists applied fixes only — offering to remove something
-# that was never applied is a dead row with a confusing log.
 fix_applied(){
   case "$1" in
     hyprland-crash)
@@ -250,9 +139,6 @@ fix_applied(){
   esac
 }
 
-# tweak_applied <id>: 0 when the tweak left its marker on this machine. Only the
-# tweaks with a real revert path are listed in the uninstall tree (the rest
-# would be dead rows), so this mirrors run_tweak_remove's set.
 tweak_applied(){
   case "$1" in
     terminal-padding)
@@ -276,7 +162,6 @@ tweak_applied(){
   esac
 }
 
-# Flat list (the TUI groups by its own category logic if needed).
 cmd_fixes(){
   local e id
   for e in "${FIXES[@]:-}"; do
@@ -287,7 +172,6 @@ cmd_fixes(){
   done
 }
 
-# Same shape as cmd_fixes, over the Tweaks (preferences) catalog.
 cmd_tweaks(){
   local e id
   for e in "${TWEAKS[@]:-}"; do
@@ -298,11 +182,6 @@ cmd_tweaks(){
   done
 }
 
-# ─── Addons ────────────────────────────────────────────────────────────────
-# Addons live beside this script in code/main tui/addons/ and are intentionally
-# NOT tracked by git: they are the user's own small extensions. An addon is a
-# folder with addon.conf (NAME, CATEGORY, DESCRIPTION, ENABLED) and install.sh;
-# remove.sh is optional and is what "untick + apply" runs.
 addons_dir(){
   local d="$ACTIONS_DIR/addons"
   [[ -d $d ]] || d="$APP_DIR/code/main tui/addons"
@@ -384,10 +263,6 @@ cmd_addons_apply(){
       changed=1
     else
       err "addon '$addname' failed — rolling it back."
-      # A failure must leave a NEW addon uninstalled, not half-applied. The
-      # addon's own remove.sh is the only code that knows what it wrote. Do not
-      # roll back a re-install of an addon that was already installed: its
-      # previous files are the user's working state.
       if [[ -z ${have[$addname]:-} && -x "$dir/$addname/remove.sh" ]]; then
         MQ_REPO="$APP_DIR" MQ_ADDON_DIR="$dir/$addname" MQ_ADDON_NAME="$addname" \
           bash "$dir/$addname/remove.sh" >/dev/null 2>&1 || true
@@ -442,14 +317,6 @@ cmd_addons_reinstall(){
   return "$failed"
 }
 
-# -----------------------------------------------------------------------------
-# Create a theme from an image — the 4-step flow on the TUI's main menu
-# -----------------------------------------------------------------------------
-# The TUI owns every decision (which folder, which image, which name) so this
-# only ever runs create-theme.sh with all three already chosen. It is
-# deliberately NOT the old interactive create-theme.sh: a child of the TUI has
-# no tty for gum, and gum picking a wallpaper from a hidden popup inside a TUI
-# is exactly the kind of thing that silently picks the wrong file.
 cmd_theme_images(){
   local dir="${1:-}"
   [[ -n $dir ]] || return 0
@@ -458,7 +325,6 @@ cmd_theme_images(){
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     base="$(basename "${f%.*}")"
-    # The proposed theme name: what the TUI pre-fills the name field with.
     local proposed
     proposed="$(printf '%s\n' "$base" | tr '[:upper:]' '[:lower:]' \
       | sed -E 's/[^a-z0-9]+/ /g; s/^ +| +$//g; s/ (.)/\U\1/g; s/^(.)/\U\1/')"
@@ -468,50 +334,26 @@ cmd_theme_images(){
              -o -iname '*.jpeg' -o -iname '*.webp' \) 2>/dev/null | sort)
 }
 
-# The folder Theming opens on, when the user has picked one. Empty means "the
-# automatic default" (see themeFolderCandidates in the TUI).
-#
-# A preference, stored next to the other mosquitomarchy state rather than in the
-# repo: it describes this machine, and nothing else reads it.
 THEME_DEFAULT_DIR_FILE=""
 
 theme_default_dir_file(){
   printf '%s\n' "${THEME_DEFAULT_DIR_FILE:-$HOME/.config/mosquitomarchy/theme-default-dir}"
 }
 
-# ─── Backup options (persisted) ─────────────────────────────────────────────
-# The TUI's "Backup options" screen used to keep its choices in the model, so
-# they survived leaving the page but died with the process: the next run started
-# from the defaults again, whatever the user had just told it. Storing them is
-# the difference between an option and a preference.
-#
-# A JSON file under ~/.config/mosquitomarchy, next to theme-default-dir and
-# for the same reason: these describe THIS machine, and nothing else reads them.
-# ~/.local/state is for flags and markers, not choices.
 BACKUP_OPTS_FILE=""
 
 backup_opts_file(){
   printf '%s\n' "${BACKUP_OPTS_FILE:-$HOME/.config/mosquitomarchy/backup-options.json}"
 }
 
-# get -> the stored JSON, or nothing at all when there is none. Silence is a
-# valid answer (no preference saved yet) so it must NOT exit non-zero: the TUI
-# reads the empty output as "use the defaults".
 cmd_backup_opts(){
   local f mode="${1:-get}" arg="${2:-}"
   f="$(backup_opts_file)"
   case "$mode" in
     get)
-      # `if`, not `[[ -r $f ]] && cat …`: with no file yet the && chain returns
-      # 1, and the TUI reads that as a failed query rather than as "no
-      # preference saved yet", which is the normal state on a first run.
       if [[ -r $f ]]; then cat "$f"; fi
       ;;
     set)
-      # The TUI builds the JSON and hands it over as one argv element, so there
-      # is no quoting to get wrong here — but an empty payload is refused,
-      # because writing it would leave a file that reads as "no options" while
-      # looking like a stored preference.
       [[ -n $arg ]] || { err "backup-opts set needs a JSON payload"; return 1; }
       mkdir -p "$(dirname "$f")" 2>/dev/null || true
       if ! printf '%s\n' "$arg" > "$f"; then
@@ -529,25 +371,11 @@ backup_sel_file(){
   printf '%s\n' "${BACKUP_SEL_FILE:-$HOME/.config/mosquitomarchy/backup-selection.json}"
 }
 
-# ─── The ticked rows of the Backup content screen ──────────────────────────
-# Saved the moment a row is touched, not when a backup is made. The screen used
-# to rebuild its ticks from the LAST ARCHIVE every time it opened, so a
-# selection made — or a row deliberately UNticked — was gone the moment you left
-# the page, and gone for good if you quit the TUI instead of running the backup.
-# A list the user assembles over several passes cannot be thrown away between
-# passes.
-#
-# Stored as the item keys ("APP foo", "TUI septabee", "WEB …") because that is
-# what beginBackup writes to apps.selected: one vocabulary, so there is no
-# second format to keep in step.
 cmd_backup_sel(){
   local f mode="${1:-get}" arg="${2:-}"
   f="$(backup_sel_file)"
   case "$mode" in
     get)
-      # A missing file means "nothing saved yet", NOT a failure: the caller
-      # treats an empty answer as "fall back to the last archive", and a
-      # non-zero status here would make that fallback unreachable.
       [[ -r $f ]] && sed -E 's/"TUI ([^"|]*)\|[^"]*"/"TUI \1"/g' "$f"
       return 0 ;;
     set)
@@ -563,8 +391,6 @@ cmd_theme_default_dir(){
   f="$(theme_default_dir_file)"
   case "$mode" in
     get)
-      # Empty output is a valid answer here (no preference set), so it exits 0
-      # with nothing rather than being read as a failure by the TUI.
       if [[ -r $f ]]; then cat "$f"; fi
       ;;
     set)
@@ -578,12 +404,6 @@ cmd_theme_default_dir(){
   esac
 }
 
-# A file chooser for the theme flow: one image, or one folder. Nautilus and
-# superfile are NOT used here — they cannot return a choice to a TUI, and the
-# manager has to keep running to build the theme afterwards. The portal chooser
-# and zenity can, so those are what the chain is.
-#
-# "$1" = file|folder, "$2" = start directory.
 cmd_theme_pick(){
   local kind="${1:-file}" start="${2:-$HOME}" out=""
   local -a exts=()
@@ -605,16 +425,9 @@ cmd_theme_pick(){
         --file-filter 'Images | *.png *.jpg *.jpeg *.webp' 2>/dev/null)" || true
     fi
   fi
-  # Empty output means "cancelled", which is NOT an error: the TUI treats an
-  # empty path as "go back where you were" rather than as a failure to report.
   printf '%s\n' "${out:-}"
 }
 
-# cmd_theme_create <dir> <image> <name> [apply]
-#
-# Runs the generator with --log so the TUI's "See log" row has a real file to
-# show. Without the apply flag create-theme.sh only BUILDS the theme: applying
-# runs every Omarchy theme hook, so it stays the user's explicit choice.
 cmd_theme_create(){
   local dir="${1:-}" image="${2:-}" name="${3:-}" apply="${4:-}"
   [[ -n $dir && -n $image && -n $name ]] || { err "theme-create: dir, image and name are all required"; return 2; }
@@ -629,9 +442,6 @@ cmd_theme_create(){
   [[ $apply == apply ]] && args+=(--apply)
 
   YES=1 RESULTS=() MODULE_FAILURES=0
-  # Not run_module: this is not a module of the plan, it is a one-off action
-  # that happens to live in the theme folder. Keep it out of RESULTS so it does
-  # not show up as "theme" in the final report.
   if bash "$script" "${args[@]}"; then
     echo "THEME_SLUG=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"
     echo "THEME_LOG=$log"
@@ -642,29 +452,16 @@ cmd_theme_create(){
   return 1
 }
 
-# The user's own themes, for the Theming → Uninstall screen.
-#
-# Stock Omarchy themes are NOT removable and are not offered here: they live in
-# /usr/share/omarchy/themes, belong to the package, and come back on update.
-# Only ~/.config/omarchy/themes is the user's, and only that is listed.
 cmd_theme_list(){
   local dir="$HOME/.config/omarchy/themes" n
   [[ -d $dir ]] || exit 0
-  # omarchy-theme-current answers the DISPLAY name ("Achraf67"), not the
-  # directory slug ("achraf67"), so comparing the two directly marks nothing
-  # as current. Normalise both to a comparable form: lower case, no spaces,
-  # underscores and dashes equivalent.
   local cur norm n
   cur="$(omarchy-theme-current 2>/dev/null || echo -)"
   norm(){ printf '%s' "${1,,}" | tr -d ' _-'; }
   local want; want="$(norm "$cur")"
   while IFS= read -r n; do
     [[ -n $n ]] || continue
-    # A symlink is a clone pointing into the stock tree: removing it would
-    # delete nothing and break the link, and it is not really "the user's".
     [[ -L "$dir/$n" ]] && continue
-    # Stock Omarchy themes and achraf67 are managed by the defaults/user
-    # folders in Uninstall, not by the Theming screen.
     [[ $n == achraf67 || $n == achraff-67 ]] && continue
     theme_is_stock "$n" && continue
     jq -nc --arg name "$n" --argjson current "$([[ "$(norm "$n")" == "$want" ]] && echo true || echo false)" \
@@ -672,9 +469,6 @@ cmd_theme_list(){
   done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
 }
 
-# cmd_theme_remove <name...> — remove the user's themes, via Omarchy's own
-# remover rather than an rm, so the guards it has (a name that cannot climb out
-# of the themes dir, a currently-applied theme) still apply.
 cmd_theme_remove(){
   local n rc=0
   (($#)) || { err "theme-remove: at least one theme required"; return 2; }
@@ -689,13 +483,6 @@ cmd_theme_remove(){
   return $rc
 }
 
-# cmd_theme_restore_stock — copy the stock themes back into the user's tree.
-#
-# This is the repair half of "uninstall": omarchy-theme-remove takes a theme out
-# of ~/.config/omarchy/themes, and the way to get the stock ones back is to copy
-# them in from /usr/share. Restoring is per-theme and skips any already present,
-# so it is safe to run more than once and never overwrites something the user
-# edited.
 cmd_theme_restore_stock(){
   local src="$HOME/.local/share/omarchy/themes"
   local dest="$HOME/.config/omarchy/themes"
@@ -708,8 +495,6 @@ cmd_theme_restore_stock(){
     if [[ -e "$dest/$base" ]]; then continue; fi
     cp -r "/usr/share/omarchy/themes/$base" "$dest/$base" && n=$((n+1))
   done < <(find /usr/share/omarchy/themes -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
-  # Record which stock themes are available, so the TUI can offer the restore
-  # row even when nothing needs restoring yet.
   printf '{\n'
   local first=1
   while IFS= read -r base; do
@@ -722,133 +507,58 @@ cmd_theme_restore_stock(){
   ok "restored $n stock theme(s)"
 }
 
-# cmd_theme_apply <name> — the "Apply theme" row of the success prompt.
 cmd_theme_apply(){
   local name="${1:-}"
   [[ -n $name ]] || { err "theme-apply: name required"; return 2; }
   omarchy theme set "$name"
 }
 
-# ─── Full setup tree (folders = categories, children = installable items) ──
-# One JSON record per line:
-#   folder: {"folder":id,"label":label,"accent":bool}
-#   item:   {"folder":id,"key":key,"label":name,"info":description}
-# The label/info split mirrors the bash launcher's "name  —  description"
-# convention (CAND_LABELS) so the TUI shows only the name inline and keeps the
-# longer description behind the "i" key instead of crowding the row.
-# ─── Setup tree cache ───────────────────────────────────────────────────────
-#
-# The tree is the same data every time: which catalogs exist, which fixes are
-# declared, and the version of each script. None of that changes while the user
-# is just looking at the screen, and the TUI asks for it again on every visit to
-# Setup and every visit to Uninstall.
-#
-# So it is cached on disk, and invalidated by an FINGERPRINT rather than by a
-# clock alone: the catalogs, the fixes block, VERSION and VERSIONS are what the tree is
-# derived from, so a change to any of them must show up on the next read even
-# if the cache is seconds old. The TTL is only a backstop for the case where
-# something outside those files changes a module's presence.
-#
-# Adding a new code/modules/TUIs entry changes the checksum immediately, with no
-# refresh to wait for and no stale-list window.
-# tree_fingerprint is the key for the cached tree: everything the tree is derived
-# from. Pure bash — no md5sum, no stat. This runs on every Setup and Uninstall
-# visit, so it has to be cheaper than what it guards; `stat -c` + `md5sum`
-# measured 3.7s here, two external forks to build a value bash assembles inline.
-#
-# Keying on each catalog's CONTENT LENGTH is what makes it free: ${#var} is a
-# builtin, and adding or removing a catalog line changes the length, so a new app
-# shows up on the very next read with nothing to refresh. An edit that only
-# rewrites a line in place keeps the length, so the declared FIXES and CATEGORIES
-# counts and the version files are mixed in, and the reaper in cache_store covers
-# a same-length edit that then goes unnoticed for longer than that.
 tree_fingerprint(){
   local f out='k2' body
   while IFS= read -r f; do
     body="$(<"$f")"          # a redirect, no fork
     out+="|${f##*/}:${#body}"
   done < <(tui_scripts)
-  # The tree is built by THIS script: an edit here (a new folder, a changed
-  # row, a star) must invalidate a cached tree even when no TUI script moved.
   local _acts=''
   [[ -r $ACTIONS_DIR/mosquitomarchy-actions ]] && _acts="$(<"$ACTIONS_DIR/mosquitomarchy-actions")"
   out+="|a${#_acts}"
   local _versions=''
   [[ -r "$SCRIPT_DIR/VERSIONS" ]] && _versions="$(<"$SCRIPT_DIR/VERSIONS")"
   out+="|v${REPO_VERSION:-}|vs${_versions//$'\n'/;}|f${#FIXES[@]}|t${#TWEAKS[@]}|c${#CATEGORIES[@]}|o${#MODULES[@]}"
-  # The Setup/Uninstall trees embed the stock preinstall list (a "Preinstalls"
-  # folder with one row per app, package or shipped launcher), so the list is
-  # an INPUT to the tree: without it, a cached tree keeps being served. Setup
-  # also greys the ones present (Uninstall lists exactly those), so PRESENCE is
-  # an input too: installing a stock app outside the manager must not leave a
-  # greying/label behind until the next script edit.
   local _pre _pp _pres=''
   _pre="$(stock_preinstall_entries)"
   while IFS= read -r _pp; do
     preinstall_present "$_pp" && _pres+="$_pp;"
   done <<< "$_pre"
   out+="|pre${#_pre}:$_pres"
-  # Whether a big installer is on disk is an INPUT to the tree, not a detail of
-  # it: Setup greys out the module that needs it. Without this in the key, the
-  # greying could not appear until the 30-minute reap, and — the part that
-  # actually matters — dropping the Ableton zip into the folder would NOT bring
-  # the row back, which is the opposite of what the row promises.
-  #
-  # Presence only, via the globs in _manual_asset_present. The sha256 in
-  # assets.links would be the stronger check but hashing a 4 GB zip to decide
-  # whether to draw a row greyed is not a trade worth making; checksum
-  # verification stays in `download-assets.sh --check`.
   local gk
   for gk in "${ASSET_GATED_KEYS[@]}"; do
     if _manual_asset_present "$gk"; then out+="|$gk:1"; else out+="|$gk:0"; fi
   done
-  # A patch script dropped into a module's PATCH folder adds the hidden "p"
-  # hint to that row. Presence only, so dropping one shows up on the next
-  # render instead of waiting for the cache TTL.
   local pk
   for pk in ableton-wires-wl ableton-native bitwig guitarpro davinci; do
     if _patch_present "$pk"; then out+="|p$pk:1"; else out+="|p$pk:0"; fi
   done
-  # The Ableton Move wine step is a second, independent script on the same
-  # row and drives its uppercase P hint, so its presence is an input too.
   if _move_patch_present ableton-wires-wl; then out+="|mableton:1"; else out+="|mableton:0"; fi
   if _move_patch_present ableton-native; then out+="|mableton-native:1"; else out+="|mableton-native:0"; fi
-  # The builder's own mtime. A change to THIS file changes the tree, and the
-  # catalog fingerprints above cannot see that: two different versions of the
-  # tree builder produced byte-identical fingerprints and the loser of the race
-  # won the cache.
   out+="|m$(stat -c %Y "$SCRIPT_SELF" 2>/dev/null || echo 0)"
-  # The setup script's mtime too: MODULES/CATEGORIES and the row labels live
-  # there, and a rename changed no COUNT, so the cache kept serving the old
-  # name until the TTL.
   out+="|s$(stat -c %Y "$SETUP" 2>/dev/null || echo 0)"
-  # Slashes and spaces would break the filename; this set is enough for a name.
   printf '%s' "${out//[^A-Za-z0-9._|-]/_}"
 }
 
 TREE_CACHE_DIR="$HOME/.cache/mosquitomarchy"
 TREE_CACHE_TTL_MIN=30 # minutes before a stale fingerprint's file is reaped
 
-# cache_file kind fingerprint -> path. The kind is part of the NAME, not part of
-# the key: setup and uninstall produced the same fingerprint for a machine with
-# nothing extra installed, and sharing one file meant whichever ran last
-# overwrote the other and the TUI decoded the wrong tree.
 cache_file(){ printf '%s/tree-%s.%s' "$TREE_CACHE_DIR" "$1" "$(cache_key_digest "$2")"; }
 
-# cache_key_digest shortens an arbitrary string to a usable filename fragment.
-# cksum is one cheap fork and gives 32 bits, which is plenty for "same input as
-# last time" in a per-user cache directory.
 cache_key_digest(){ printf '%s' "$1" | cksum | tr -d ' -'; }
 
-# cache_read kind fingerprint: prints the cached tree, or returns 1.
 cache_read(){
   local f; f="$(cache_file "$1" "$2")"
   [[ -r $f ]] || return 1
   cat "$f"
 }
 
-# cache_store kind fingerprint payload: writes it, best effort. Never fails the
-# caller — a cache that cannot be written is not an error, it is just slower.
 cache_store(){
   local f dir="$TREE_CACHE_DIR" tmp
   [[ -n ${3:-} ]] || return 0
@@ -857,8 +567,6 @@ cache_store(){
   tmp="$dir/.tree.$$.$RANDOM"
   printf '%s\n' "$3" > "$tmp" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; return 0; }
   mv -f "$tmp" "$f" 2>/dev/null || rm -f "$tmp" 2>/dev/null
-  # Reap fingerprints that are no longer current. Swallowed on purpose: this is
-  # housekeeping and must never be the status a caller sees.
   { find "$dir" -maxdepth 1 -name 'tree-*' -type f ! -name "$(basename "$f")" \
       -mmin "+$TREE_CACHE_TTL_MIN" -delete; } 2>/dev/null || true
   return 0
@@ -867,18 +575,8 @@ cache_store(){
 cmd_setup(){
   TREE_MODE=setup
   local fp
-  # Theme folders are part of the Setup tree now (defaults appears only when a
-  # stock theme is missing), so their state belongs in the cache key.
   fp="$(tree_fingerprint)$(cache_key_digest "$(stock_themes_missing)$(achraf67_theme_present && echo 1 || echo 0)")"
   if cache_read setup "$fp"; then return 0; fi
-  # Build once, write once. `tee` looked right — stdout and the cache both get
-  # the tree — but with a consumer on each end the run that POPSULATED the cache
-  # still printed an empty screen, so a caching layer that blanks the screen on
-  # a cache miss is worse than no cache at all.
-  #
-  # So the tree is captured into a variable first and then both emitted and
-  # stored from it. $() is a fork, but it is ONE fork per visit rather than one
-  # per row, which is the whole difference from before.
   local tree
   tree="$(_setup_tree)"
   [[ -n $tree ]] || return 1
@@ -886,11 +584,6 @@ cmd_setup(){
   printf '%s\n' "$tree"
 }
 
-# ─── Themes: user (created here) vs defaults (stock Omarchy) ────────────────
-# The theme tree is split the way the user asked:
-#   user     achraf67 + every theme Theming created
-#   defaults stock Omarchy themes, removable and reinstallable
-# A theme is "stock" when its name exists under /usr/share/omarchy/themes.
 THEME_USER_DIR="$HOME/.config/omarchy/themes"
 THEME_STOCK_DIR="/usr/share/omarchy/themes"
 
@@ -925,20 +618,11 @@ achraf67_theme_present(){ [[ -e "$THEME_USER_DIR/achraf67" || -L "$THEME_USER_DI
 _setup_tree(){
   local c id label accent i e name info gate disabled
   local sep='  —  '
-  # Categories and their scripts are ALWAYS shown in alphabetical order, so a
-  # growing catalog never turns into a hunt. The sort key is the label (or the
-  # folder id for a child), never the JSON payload; the payload rides after a
-  # TAB and is stripped before printing.
   local -a folders=() items=()
 
-  # module_version_into reads the per-script map with no fork: ~46 rows used
-  # to cost ~46 command substitutions before the tree printed anything.
   for c in "${CATEGORIES[@]}"; do
     id="${c%%|*}"; label="${c#*|}"; label="${label%%|*}"
-    # The Omarchy menu registration is shown INSIDE the mosquito folder (see
-    # the mosquito case below), never as its own top-level Setup folder.
     [[ $id == menu ]] && continue
-    # Themes are split into the user/defaults folders added after this loop.
     [[ $id == themes ]] && continue
     accent=false
     [[ $id == mosquito ]] && accent=true
@@ -980,32 +664,14 @@ _setup_tree(){
             info="${name#*"$sep"}"
             name="${name%%"$sep"*}"
           fi
-          # The Setup leaf for remove-ai must read exactly
-          # "bring back omarchy's agentic stuff" (the uninstall label is
-          # the "remove" version, but it never shows in this tree).
           if [[ ${CAND_KEYS[$i]} == "remove-ai" ]]; then
             name="bring back omarchy's agentic stuff"
-            # No description: the label already says what the row does, and a
-            # 100-column blurb under it was one of the two rows that made the
-            # Setup page overflow the pane.
             info=""
           fi
-          # Catalog shell-plugins used to be relabelled here from the raw
-          # id|url|human-label field, which re-inlined the description the split
-          # above had just removed (the row read "Monitor Settings — Hyprland
-          # display/monitor panel"). category_candidates now returns the human
-          # name for PLUG rows, so this override only had to be dropped.
           local vk="${CAND_KEYS[$i]}"
           [[ $vk == "TUI "* ]] && vk="${vk#TUI }"
           module_version_into "$vk"; local vlabel="$name - v$MV"
-          # remove-ai's Setup row reads EXACTLY "bring back omarchy's agentic
-          # stuff" (no version suffix; it is an action, not a versioned module).
           [[ ${CAND_KEYS[$i]} == remove-ai ]] && vlabel="$name"
-          # A module whose big installer is not on this machine yet stays in
-          # the tree as a bare greyed name, with no sub-line: the note goes in
-          # `info`, which the TUI keeps out of the row and shows behind Enter
-          # and the `i` key, so the reason is one keypress away without
-          # clogging the Setup page.
           gate="$(_asset_gate "${CAND_KEYS[$i]}")"
           needs=""
           if [[ -n $gate ]]; then
@@ -1015,10 +681,6 @@ _setup_tree(){
           else
             disabled=false
           fi
-          # Folder may differ from the category: septabee is a catalogued TUI that
-          # is filed under Apps, so the folder is resolved per row rather than
-          # taken from $id. The audio tools live in the nested audio-stack
-          # folder but still route through the mosquito category.
           local fld j_group
           fld="$(setup_folder_for "$id" "${CAND_KEYS[$i]}")"
           json_str_into "$fld"; j_folder=$JS
@@ -1050,15 +712,10 @@ _setup_tree(){
         ;;
     esac
   done
-  # ── Nested folders under Apps, like Themes ──
   folders+=("ableton"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
     "$(json_str ableton)" "$(json_str ableton)" false "$(json_str apps)")")
   folders+=("file managers"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
     "$(json_str file-managers)" "$(json_str "file managers")" false "$(json_str apps)")")
-  # ── Themes: user (created here) and defaults (stock Omarchy) ──
-  # Both live under a single Themes folder, exactly like audio-stack under
-  # mosquito. Setup always has user/achraf67; defaults appears only when a
-  # stock theme is missing.
   local -a _missing_themes=()
   local _tn
   while IFS= read -r _tn; do [[ -n $_tn ]] && _missing_themes+=("$_tn"); done < <(stock_themes_missing)
@@ -1075,22 +732,15 @@ _setup_tree(){
     folders+=("defaults"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s}' \
       "$(json_str defaults)" "$(json_str defaults)" false "$(json_str themes)")")
     for _tn in "${_missing_themes[@]}"; do
-      # Stock themes are not mosquitomarchy modules: no version suffix.
       items+=("defaults/$_tn"$'\t'"$(printf '{"folder":%s,"key":%s,"label":%s,"info":%s}' \
         "$(json_str defaults)" "$(json_str "stocktheme:$_tn")" \
         "$(json_str "$_tn")" \
         "$(json_str "Omarchy default theme missing from ~/.config/omarchy/themes — install to restore it")")")
     done
   fi
-  # The audio-stack folder is nested under mosquito: one row to install the
-  # whole stack, with the five components as its children.
   folders+=("audio-stack"$'\t'"$(printf '{"folder":%s,"label":%s,"accent":%s,"parent":%s,"bundle":%s}' \
     "$(json_str audio-stack)" "$(json_str audio-stack)" false "$(json_str mosquito)" true)")
 
-  # Preinstalls live in Setup as the stock apps this machine is MISSING:
-  # a missing row is installable here (package or shipped launcher), and a row
-  # that is already there is greyed because Uninstall is where it goes. This is
-  # the mirror image of the Uninstall folder, which lists only what is present.
   {
     local -a pre_all=()
     local pp pl
@@ -1124,15 +774,6 @@ _setup_tree(){
   done < <(printf '%s\n' "${items[@]}" | LC_ALL=C sort -f)
 }
 
-# ─── Uninstall tree (installed entries, Setup categories/order) ────────────
-# Same folders and order as `setup`, but only the INSTALLED entries. Each item
-# carries the exact key the `uninstall` action expects: a module id, or a
-# catalog selection line (APP/TUI/WEB) routed to the apps module's uninstaller.
-#
-# Memoised: the Uninstall cache key now calls this for every module (see
-# uninstall_state_signature) and _uninstall_tree calls it again to build the
-# rows. Detection stats binaries and wine prefixes, so the two passes must not
-# each pay for it.
 declare -A _INSTALLED_STATE_MEMO
 _installed_state(){ # module id -> 0 when installed (ok/partial) and not excluded
   local key="$1" id="$1" st
@@ -1152,18 +793,6 @@ _installed_state(){ # module id -> 0 when installed (ok/partial) and not exclude
   return 1
 }
 
-# ── Shared module-state cache ───────────────────────────────────────────────
-# Status, Setup and Uninstall all ask the same question ("is module X
-# installed?") through module_state(), whose st_* detectors stat binaries,
-# Wine prefixes and plugins. Each screen used to run every detector again in
-# its own process: Status took ~3 s on the first visit, even right after the
-# Uninstall tree had just answered the same question.
-#
-# One TSV file now holds the answer per module (id \t state \t epoch), shared
-# by every mosquitomarchy-actions process. A miss runs the detector and
-# appends; a hit inside MS_CACHE_TTL skips it. Any mutating action clears the
-# whole query cache (mq_cache_clear), so an install/uninstall never leaves a
-# stale answer behind; the TTL only covers changes made outside the manager.
 MS_CACHE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/mosquitomarchy/query-cache/module-states"
 MS_CACHE_TTL="${MS_CACHE_TTL:-300}"
 declare -A _MODULE_STATE_MEMO=()
@@ -1190,17 +819,12 @@ _ms_load(){
     [[ -n $id && -n ${ts:-} ]] || continue
     _MODULE_STATE_MEMO[$id]="$val"$'\t'"$ts"
   done < "$MS_CACHE_FILE"
-  # Collapse duplicate appends once the file has grown past the point where
-  # rereading it is cheaper than rewriting it.
   if (( lines > 200 && lines > ${#_MODULE_STATE_MEMO[@]} * 2 )); then
     _ms_rewrite
   fi
   return 0
 }
 
-# module_state_cached <id>: module_state(), memoised on disk and in-process.
-# module_state_cached_into <id> <varname> is the fork-free form used by Status
-# (45 rows would otherwise be 45 command substitutions).
 module_state_cached(){
   module_state_cached_into "$1" MS_STATE
   printf '%s\n' "$MS_STATE"
@@ -1219,8 +843,6 @@ module_state_cached_into(){
       return 0
     fi
   fi
-  # A detector that fails is NOT cached: an empty answer from a transient
-  # error must not hide the module for the whole TTL.
   if val="$(module_state "$id" 2>/dev/null)"; then
     _MODULE_STATE_MEMO[$id]="$val"$'\t'"$now"
     mkdir -p "$(dirname "$MS_CACHE_FILE")" 2>/dev/null || true
@@ -1228,24 +850,12 @@ module_state_cached_into(){
   fi
   printf -v "$outvar" '%s' "$val"
 }
-# ── Uninstall cache key: the DETECTED STATE the tree is built from ─────────
-# tree_fingerprint covers the catalog, the repo version, the fixes/tweaks count
-# and the asset-gated installers — none of which change when you install or
-# remove a module. The Uninstall tree, though, is built almost entirely out of
-# DETECTED state: which modules are installed, which patches/fixes/tweaks are
-# applied, which stock packages are present. Without that state in the key,
-# removing Ableton left the cached tree still offering it — the fingerprint did
-# not move, so the stale tree was served until the 30-minute reap. Summarise
-# the state here and append it to the fingerprint. The _installed_state calls
-# are memoised, so _uninstall_tree's own pass is free.
 uninstall_state_signature(){
   local c id mid spec mspec f t pp pk sig=""
   for c in "${CATEGORIES[@]}"; do
     id="${c%%|*}"
     case $id in
-      # Not module folders (fixes/tweaks get their own block below).
       menu|fixes|tweaks) continue ;;
-      # The installed TUI set already goes into the key.
       tuis) continue ;;
       mosquito)
         for pk in ableton-move-manager jamjamjam-plugin mega-caffeine mosquitomarchy; do
@@ -1258,7 +868,6 @@ uninstall_state_signature(){
         done ;;
     esac
   done
-  # Applied patches (input to the Patches folder).
   for mid in $(category_items apps); do
     _installed_state "$mid" || continue
     spec="$(_manual_patch_spec "$mid")"; [[ -n $spec ]] || continue
@@ -1273,19 +882,16 @@ uninstall_state_signature(){
       [[ -f "$APPS_DIR/$mspec" ]] && _patch_applied "$APPS_DIR/$mspec" && sig+="patch:ableton-native-move|"
     fi
   done
-  # Applied quick fixes and tweaks.
   for f in hyprland-crash 1px-seam; do
     fix_applied "$f" && sig+="fix:$f|"
   done
   for t in terminal-padding wine-theme amdgpu-compute-timeout nautilus-audio; do
     tweak_applied "$t" && sig+="tweak:$t|"
   done
-  # Still-present stock preinstalls (input to the Preinstalls folder).
   while read -r pp; do
     [[ -n $pp ]] || continue
     preinstall_present "$pp" && sig+="pre:$pp|"
   done < <(stock_preinstall_entries)
-  # Theme folders, so deleting/creating a theme invalidates the cached tree.
   while IFS= read -r mid; do [[ -n $mid ]] && sig+="utheme:$mid|"; done < <(theming_created_themes)
   achraf67_theme_present && sig+="utheme:achraf67|"
   while IFS= read -r mid; do [[ -n $mid ]] && sig+="dtheme:$mid|"; done < <(stock_themes_present)
@@ -1295,26 +901,13 @@ uninstall_state_signature(){
 cmd_uninstall_tree(){
   TREE_MODE=uninstall
   local fp
-  # Installed-state detection is the expensive part here (it stats binaries and
-  # prefixes), so it runs BEFORE the fingerprint is taken — otherwise the
-  # fingerprint would have to call it, and the cache would save nothing. What
-  # is detected is also what the tree depends on, so it belongs in the key.
   load_excluded
   load_catalog 2>/dev/null || true
   detect_installed_apps 2>/dev/null || true
-  # The installed-set goes through tree_fingerprint too, and the result is
-  # SUMMARISED rather than concatenated. The raw value lists every installed
-  # TUI with its description — long enough to exceed the 255-byte filename
-  # limit, so the mv failed silently and the cache never once hit.
-  #
-  # Summarising is also the right shape: what matters is WHICH are installed,
-  # not their descriptions, and a changing description should not invalidate.
   local inst=""
   for e in "${INSTALLED_TUI[@]:-}"; do
     [[ -n $e ]] && inst+="${e%%|*}|"
   done
-  # The rest of the detected state (installed modules, applied patches/fixes/
-  # tweaks, present preinstalls). Same reasoning as the TUI/WEB set above.
   inst+="$(uninstall_state_signature)"
   fp="$(tree_fingerprint)$(cache_key_digest "$inst")"
   if cache_read uninstall "$fp"; then return 0; fi
@@ -1330,17 +923,11 @@ _uninstall_tree(){
   local -a folders=() items=()
   for c in "${CATEGORIES[@]}"; do
     id="${c%%|*}"; label="${c#*|}"; label="${label%%|*}"
-    # `menu`, `fixes` and `tweaks` are not modules: nothing to uninstall there
-    # (fixes/tweaks get their own applied-only blocks further down).
     [[ $id == menu || $id == fixes || $id == tweaks ]] && continue
     [[ $id == themes ]] && continue
     local -a keys=()
     case $id in
       tuis)
-        # Clean keys: only the package name, no "|description" tail. The
-        # human name is recovered from CAT_TUI when the row is rendered, so
-        # the same key is short everywhere (backup selection, install.list,
-        # restore content, restore plan).
         for e in "${INSTALLED_TUI[@]:-}"; do [[ -n $e ]] && keys+=("TUI ${e%%|*}"); done
         ;;
       mosquito)
@@ -1362,7 +949,6 @@ _uninstall_tree(){
       "$(json_str "$id")" "$(json_str "$label")" "$accent")")
     for e in "${keys[@]}"; do
       case $e in
-        # Clean key ("TUI pkg"): recover the human name from the catalog.
         TUI\ *) local tpkg ttext
                 tpkg="${e#TUI }"
                 ttext=""
@@ -1375,7 +961,6 @@ _uninstall_tree(){
                 info="installed TUI (apps module)$( [[ -n $CAND_DESC ]] && printf ' — %s' "$CAND_DESC")" ;;
         *)
           if [[ $e == remove-ai ]]; then
-            # Uninstall wording (Setup shows the "bring back…" version).
             name="remove omarchy's agentic stuff"
             info=""
           else
@@ -1389,11 +974,6 @@ _uninstall_tree(){
         "$(_move_patch_present "$e" && echo true || echo false)")")
     done
   done
-  # ── Themes: user (created here) and defaults (stock Omarchy) ──
-  # Both are nested under a single "Themes" folder, exactly like audio-stack
-  # under mosquito. The parent is only emitted when at least one child exists,
-  # so Uninstall never shows an empty Themes folder.
-  # Nested Apps folders exist in Uninstall only while a child is installed.
   local _uf _ukey
   for _uf in ableton file-managers; do
     local _uflabel
@@ -1441,8 +1021,6 @@ _uninstall_tree(){
         "$(json_str "Omarchy default theme — remove from your theme directory")")")
     done
   fi
-  # The nested audio-stack folder: only the installed children are listed, and
-  # Enter on the folder removes the whole bundle.
   local -a akeys=()
   local apk
   for apk in "${AUDIO_STACK_CHILDREN[@]}"; do
@@ -1459,8 +1037,6 @@ _uninstall_tree(){
         "$(json_str audio-stack)" "$(json_str "$ae")" "$(json_str "$an")" "$(json_str "$ai")" "$(json_str mosquito)")")
     done
   fi
-  # ── Extra uninstall-only categories (not part of Setup) ──
-  # Patches: only when at least one installed app has an APPLIED patch.
   local -a pkeys=()
   for mid in $(category_items apps); do
     _installed_state "$mid" || continue
@@ -1477,9 +1053,6 @@ _uninstall_tree(){
         "$(json_str "$mid — remove patch")" "$(json_str "restores the original files")")")
     done
   fi
-  # Quick fixes that are currently APPLIED (each supports --remove/--uninstall).
-  # Listing every removable fix unconditionally put rows in front of users who
-  # never applied them, with nothing meaningful for removal to do.
   local -a applied_fixes=()
   local fid
   for fid in hyprland-crash 1px-seam hyprland-autofocus chromium-google-api-key; do
@@ -1494,9 +1067,6 @@ _uninstall_tree(){
         "$(json_str "$(fix_desc "$fid")")")")
     done
   fi
-  # Tweaks that are currently APPLIED and support a real revert. Same reasoning
-  # as the fixes above: an unconditional row for a tweak that was never applied
-  # is a dead row.
   local -a applied_tweaks=()
   local tid
   for tid in terminal-padding wine-theme amdgpu-compute-timeout nautilus-audio; do
@@ -1511,9 +1081,6 @@ _uninstall_tree(){
         "$(json_str "$(fix_desc "$tid")")")")
     done
   fi
-  # Preinstalls are inline rows here too — but only the still-installed
-  # ones, and the folder itself is omitted when nothing is left to remove.
-  # Nothing greyed, no intermediate row or screen.
   {
     local -a pre_have=()
     local pp
@@ -1542,13 +1109,10 @@ _uninstall_tree(){
     < <(printf '%s\n' "${items[@]}" | LC_ALL=C sort -f)
 }
 
-# ─── Backups present in BACKUP_DIR ────────────────────────────────────────
-# Most recent first: {"file":..,"size":..,"date":..}
 cmd_backups(){
   local -a files=()
   local f sz name date
   printf '{"backup_dir":%s}\n' "$(json_str "$BACKUP_DIR")"
-  # Newest first by the timestamp in the NAME, not mtime.
   mapfile -t files < <(
     for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* \
              "$BACKUP_DIR"/omarchy-backup-*.tar.gz*; do
@@ -1564,34 +1128,10 @@ cmd_backups(){
   done
 }
 
-# ─── Packages the catalog files as TUIs but mosquitomarchy files as APPS ────
-# septabee is a DAW, not a terminal utility. It is cataloged as a TUI because
-# that is how it ships (a terminal app needing its own launcher and icon,
-# installed by setup-septabee-menu.sh), but everywhere the user CHOOSES something
-# — Setup, Uninstall and the backup content screen — it belongs among the
-# applications.
-#
-# One list for all three. It was a backup-only list first, and the other two trees
-# kept filing septabee under TUIs until this was generalised: three trees, three
-# chances to disagree.
-#
-# The FOLDER is the only thing that changes. The item key stays "TUI septabee",
-# because that is the line apps.selected and --selection= speak — beginBackup
-# writes it.Key and ignores the folder, so archives are byte-identical to what
-# they were and an old archive still restores like a new one.
 AS_APP_PACKAGES=(septabee)
 
-# Modules whose row belongs under the TUIs folder even though they are MODULES.
-#
-# superfile is not a catalog entry: it has its own script that installs the
-# package AND a .desktop menu entry, an icon, a keybind and an Omarchy theme.
-# Turning it into a plain `TUI superfile|` catalog line would install the binary
-# and silently drop all of that, so it stays a module and only its FOLDER moves.
-# The same trade-off, in the other direction, is why septabee is only re-filed
-# and never converted.
 AS_TUI_MODULES=(superfile)
 
-# 0 when this catalog entry is filed under Apps rather than TUIs.
 _filed_under_apps(){ # package name
   local p
   for p in "${AS_APP_PACKAGES[@]}"; do
@@ -1600,9 +1140,6 @@ _filed_under_apps(){ # package name
   return 1
 }
 
-# setup_folder_for <category id> <candidate key> -> the folder to file it under.
-# Only TUIs are ever reclassified, in either direction; everything else keeps its
-# own category.
 setup_folder_for(){
   local cat="$1" key="$2" name p
   name="${key#* }"          # "TUI septabee" -> "septabee"
@@ -1622,22 +1159,6 @@ setup_folder_for(){
   printf '%s' "$cat"
 }
 
-# ─── Backup content options (installed packages + facts) ──────────────────
-# Emits the installed-only tree the "Packages, Themes & tweaks" page shows:
-# every app, mosquito tool, plugin, theme, TUI, tweak and VM mosquitomarchy
-# installed, grouped exactly like Setup. Each item's key is an installable
-# Setup key, so the selection can be replayed by a restore. Items carry
-# "checked" (the saved selection, or everything on a first run).
-# Rewrite one tree JSON line for the backup page:
-#   - drop the stock-themes folder entirely
-#   - call the created-theme folder "Themes"
-#   - use theme:<name> keys for themes (including achraf67)
-#   - strip the tweak: prefix
-# Sets BK_SKIP / BK_LINE / BK_FOLDER / BK_KEY.
-# Third-party Omarchy shell plugins installed by the user (NOT first-party
-# Omarchy, NOT mosquitOmarchy's own mosquito.* plugins, and NOT the plugins a
-# mosquitOmarchy module installed — those already have their own module row).
-# They live in ~/.config/omarchy/plugins; each has a manifest.
 MOSQ_INSTALLED_PLUGINS=(
   kirklandgee.downloads
   sendaljpt.taskq
@@ -1675,13 +1196,9 @@ _bp_prepare_line(){
   BK_SKIP=0; BK_LINE="$1"; BK_FOLDER=""; BK_KEY=""
   [[ $BK_LINE == *'"folder":"defaults"'* ]] && { BK_SKIP=1; return; }
   if [[ $BK_LINE == *'"folder":"user"'* ]]; then
-    # The parent Themes folder is the backup row; the user child folder itself
-    # is not emitted. Its ITEMS are reparented to themes.
     if [[ $BK_LINE != *'"key":'* ]]; then BK_SKIP=1; return; fi
     BK_LINE="${BK_LINE/\"folder\":\"user\"/\"folder\":\"themes\"}"
   fi
-  # If nothing under user survived, the uninstall tree's Themes parent has
-  # nothing to offer the backup (defaults are not backed up).
   if [[ $BK_LINE == *'"folder":"themes"'* && $BK_LINE != *'"key":'* && ${BK_HAS_USER:-0} == 0 ]]; then
     BK_SKIP=1; return
   fi
@@ -1703,9 +1220,6 @@ cmd_backup_options(){
   local -a SAVED_SEL=()
   local has_saved=0
   load_saved_selection && has_saved=1
-  # Older saves held bare keys ("TUI foo"); the current format is
-  # "@folder key". Ignoring the old shape is what re-defaults a machine to
-  # "everything" instead of opening on a page with nothing ticked.
   if ((has_saved)); then
     local old=1 sk
     for sk in "${SAVED_SEL[@]:-}"; do
@@ -1721,23 +1235,10 @@ cmd_backup_options(){
   printf '{"opts":true,"keepass":%s,"zen":%s,"reaper":%s}\n' "$keepass" "$zen" "$reaper"
 
   local line key folder chk k tree raw_tree
-  # The running manager is required to open this screen and restore a backup.
-  # Fixes, tweaks, the agentic switch and preinstalls are appended below from
-  # the Setup catalog: the Uninstall tree only carries what is applied/present,
-  # and Backup content must offer the same names as Setup.
-  #
-  # cmd_uninstall_tree caches itself on a fingerprint that includes the
-  # installed state, so it is called directly: the old outer 600 s cache kept
-  # serving rows for packages that had been removed in the meantime.
   raw_tree="$(cmd_uninstall_tree)"
   tree="$(grep -vE '"folder":"(patches|fixes|preinstalls|tweaks|lame)"' <<<"$raw_tree" \
     | sed '/"key":"mosquitomarchy"/d')"
 
-  # What is actually present on this machine: the Uninstall tree lists only
-  # installed modules, applied patches/fixes/tweaks and still-present
-  # preinstalls, so it IS the present set. Map its keys into this tree's key
-  # space (themes are reparented, fix:/tweak: prefixes dropped) so a row can be
-  # matched directly. This drives both the default selection and the R reset.
   local -A PRESENT=()
   local pline pfolder pkey
   while IFS= read -r pline; do
@@ -1755,10 +1256,6 @@ cmd_backup_options(){
       && ! grep -q '"parent":"mosquito"' <<<"$tree"; then
     tree="$(sed '/"folder":"mosquito"/d' <<<"$tree")"
   fi
-  # The Uninstall tree only carries what is installed. Backup content must
-  # still offer every app module: the backup/restore selection is what decides
-  # which apps are put back, so an app that is not installed right now (flea,
-  # for example) must be tickable.
   local _am _alabel _ainfo
   for _am in $(category_items apps); do
     grep -Fq "\"key\":\"$_am\"" <<<"$tree" && continue
@@ -1774,9 +1271,6 @@ cmd_backup_options(){
   BK_HAS_USER=0
   grep -q '"folder":"user","key"' <<<"$tree" && BK_HAS_USER=1
 
-  # Third-party shell plugins go under the existing Plugins folder. They are
-  # data, not modules: backed up as their plugin directories and restored by
-  # extraction, not through the package installer.
   local -a _thirdparty=()
   while IFS= read -r line; do [[ -n $line ]] && _thirdparty+=("$line"); done < <(third_party_plugins)
   if ((${#_thirdparty[@]})); then
@@ -1792,11 +1286,6 @@ cmd_backup_options(){
         "$(json_str "third-party Omarchy shell plugin (not installed by mosquitomarchy)")")"
     done
   fi
-  # Setup references the Uninstall tree cannot supply: fixes and tweaks are not
-  # "installed modules", preinstalls are listed only when present, and remove-ai
-  # is listed only after a removal. Backup content offers all of them, with the
-  # Setup wording — except remove-ai, which keeps the "remove…" label because
-  # ticking it in a backup means "strip that at restore".
   tree+=$'\n'"$(printf '{"folder":%s,"label":%s,"accent":%s}' \
     "$(json_str fixes)" "$(json_str "Fixes")" false)"
   local fe
@@ -1830,8 +1319,6 @@ cmd_backup_options(){
   local pp pl
   while read -r pp; do
     [[ -n $pp ]] || continue
-    # Only what is on this machine: the restore exclusion list is about apps
-    # the next restore should remove, so an absent one has nothing to act on.
     preinstall_present "$pp" && pre_present+=("$pp")
   done < <(stock_preinstall_entries)
   if ((${#pre_present[@]})); then
@@ -1846,10 +1333,6 @@ cmd_backup_options(){
     done
   fi
 
-  # A saved selection made against an older tree (before modules moved into
-  # this screen) must not open the page with everything UNticked: if none of
-  # its keys exist here any more, treat it as "no saved selection" and start
-  # from everything.
   if ((has_saved)); then
     local matched=0
     while IFS= read -r line; do
@@ -1867,7 +1350,6 @@ cmd_backup_options(){
     _bp_prepare_line "$line"
     ((BK_SKIP)) && continue
     line="$BK_LINE"
-    # Folder rows have no key: print them as they are.
     if [[ -z $BK_KEY ]]; then
       printf '%s\n' "$line"
       continue
@@ -1875,14 +1357,8 @@ cmd_backup_options(){
     folder="$BK_FOLDER"; key="$BK_KEY"
     local present=false
     [[ -n ${PRESENT["@$folder $key"]+x} ]] && present=true
-    # Default content: only what is on this machine. A backup should carry the
-    # installed set, not every module the catalog knows about — and it is what
-    # R restores the ticks to.
     chk=$present
     if ((has_saved)); then
-      # Only a folder that the saved selection actually knows about can
-      # override its default. A folder added to this page later (preinstalls)
-      # has no saved keys and must not open empty.
       local folder_saved=0
       for k in "${SAVED_SEL[@]:-}"; do
         [[ $k == "@$folder "* ]] && { folder_saved=1; break; }
@@ -1898,17 +1374,10 @@ cmd_backup_options(){
   done <<<"$tree"
 }
 
-# DaVinci Resolve state written by setup-davinci.sh. Lets the update check
-# notice a user-installed Resolve update (the integration lives in /opt, which
-# the update replaces).
 _davinci_state_file(){ printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/davinci-state"; }
 _davinci_state_field(){ local f; f="$(_davinci_state_file)"; [[ -r "$f" ]] || return 0; sed -n "s/^$1=//p" "$f" | head -n1; }
 _davinci_version(){ local f=/opt/resolve/docs/ReadMe.html; [[ -r "$f" ]] || return 0; sed -n 's:.*<title>DaVinci Resolve \([0-9][0-9.]*\)</title>.*:\1:p' "$f" | head -n1; }
 
-# ─── Repo update check (read-only mirror of launcher_update) ──────────────
-# Single JSON object with one changelog entry per changed installed module:
-# {"repo_update":bool,"repo_version":...,"modules":[{"key":..,"label":..,
-# "reason":..,"base":..,"applied":..,"files":[..],"changes":[..]}]}
 cmd_update_check(){
   local old_head="" new_head="" base="" p m row id full_state state detail applied
   local -a changed=() cand=() ids=()
@@ -1983,9 +1452,6 @@ cmd_update_check(){
     i=$((i+1))
   done
 
-  # Resolve was updated by the user: /opt/resolve was replaced, so the AAC
-  # fix/license patch/FFmpeg plugin are gone. Propose the davinci module even
-  # when no repo file changed; selecting it re-applies the recorded patches.
   local dv_old dv_new dv_seen=0
   dv_old="$(_davinci_state_field version)"
   dv_new="$(_davinci_version)"
@@ -2004,10 +1470,6 @@ cmd_update_check(){
     fi
   fi
 
-  # Wires runtime + Ableton installer updates are reported by the module
-  # script itself (it compares local cache with the wires.sh CDN). They are
-  # offered only when the app is installed; applying one re-runs the install
-  # in place through the normal Update action.
   local aw_state wires_check
   aw_state="$(module_state ableton-wires-wl 2>/dev/null || true)"; aw_state="${aw_state%%:*}"
   if [[ $aw_state == ok || $aw_state == partial ]]; then
@@ -2034,11 +1496,6 @@ cmd_update_check(){
   printf ']}\n'
 }
 
-# ─── Missing manually-downloaded installers for a selection ────────────────
-# Emits one JSON record per selected app whose manual installer is absent:
-#   {"folder":..,"key":..,"label":..,"file":..,"url":..}
-# Nothing when everything is present. This is what lets the TUI prompt, BEFORE
-# running anything, with the exact file name to drop in the module folder.
 _manual_asset_spec(){ # appkey -> "expected-file|url" (empty: no manual file)
   case "$1" in
     ableton-wires-wl|ableton-wires-x11) printf '%s|%s' 'Ableton_Live_<edition>_<version>_64.zip' 'https://www.ableton.com/en/account/' ;;
@@ -2049,8 +1506,6 @@ _manual_asset_spec(){ # appkey -> "expected-file|url" (empty: no manual file)
     *)         printf '' ;;
   esac
 }
-# What the prompt says about the version of a missing archive. One place so
-# the row note and the download prompt cannot disagree about what is required.
 _asset_hint(){ # key filename -> version sentence
   case $1 in
     ableton-native)
@@ -2067,17 +1522,12 @@ _asset_hint(){ # key filename -> version sentence
 }
 
 _manual_asset_present(){ # appkey -> 0 if a complete installer file exists
-  # A partial download in ~/Downloads must not open the gate: the same
-  # completeness check the watcher uses decides, and a file in the module
-  # folder is checked the same way (cached by size+mtime).
   local f
   while IFS= read -r f; do
     _asset_complete "$f" && return 0
   done < <(_asset_files "$1")
   return 1
 }
-# A Blackmagic zip that is NOT DaVinci Resolve (e.g. Fusion Studio) → a clear
-# hint instead of a bare "missing".
 _manual_asset_note(){ # appkey -> human note (empty when nothing to add)
   case "$1" in
     davinci|davinci-resolve)
@@ -2088,28 +1538,8 @@ _manual_asset_note(){ # appkey -> human note (empty when nothing to add)
       ;;
   esac
 }
-# ─── Setup grey-out gate ────────────────────────────────────────────────────
-# Modules whose installer cannot be fetched by the repo: the row stays VISIBLE
-# in Setup but is greyed and refuses Enter, because dropping it from the list
-# would leave the user wondering where Ableton went, and offering it would only
-# produce a failed install.
-#
-# The canonical list of module keys whose installer cannot be fetched by the
-# repo. ONE list on purpose: both the tree builder and the cache key below need
-# it, and two hardcoded copies drift apart silently — davinci got gated while the
-# cache key still did not know about it, so its row would have kept whatever
-# state the last run wrote until the 30-minute reap.
 ASSET_GATED_KEYS=(ableton-wires-wl ableton-wires-x11 bitwig guitarpro davinci-resolve spektrafilm)
 
-# Every module in that list: the row stays VISIBLE in Setup but is greyed and
-# refuses Enter, because dropping it from the list would leave the user
-# wondering where Ableton went, and offering it would only produce a failed
-# install.
-#
-# Presence is decided by GLOBS, never by the sha256 in assets.links: this runs
-# inside _setup_tree, i.e. on every render of the Setup screen, and hashing a
-# 4 GB zip per row per keystroke would hang the TUI. Checksum verification stays
-# where it belongs, in `download-assets.sh --check`, off the render path.
 _asset_gate(){ # appkey -> expected filename when gated-and-absent, empty when usable
   local k listed=0
   for k in "${ASSET_GATED_KEYS[@]}"; do
@@ -2119,10 +1549,6 @@ _asset_gate(){ # appkey -> expected filename when gated-and-absent, empty when u
   _manual_asset_present "$1" && return 0
   _manual_asset_spec "$1" | cut -d'|' -f1
 }
-# Module id -> the folder its files actually live in. Not always the same string:
-# the module is "davinci-resolve" (that is the id in MODULES/CATEGORIES and the
-# key the tree emits) while its installer sits in code/modules/Apps/davinci/. Building
-# the note from the id pointed users at a directory that does not exist.
 _asset_dir(){ # appkey -> module folder name
   case "$1" in
     ableton-wires-wl|ableton-wires-x11) printf 'ableton/wires' ;;
@@ -2132,13 +1558,9 @@ _asset_dir(){ # appkey -> module folder name
   esac
 }
 
-# The row's "needs …" sentence, whether or not the archive is there right now:
-# the TUI keeps it so a row can grey again when the file disappears.
 _asset_note_for(){ # appkey -> sentence, empty for keys without a gate
   local expected; expected="$(_manual_asset_spec "$1" | cut -d'|' -f1)"
   [[ -n $expected ]] || return 0
-  # No leading dash: the caller joins this onto info with " — ", and a note that
-  # starts with its own dash reads as "label — — needs…".
   printf 'needs %s in code/modules/Apps/%s/' "$expected" "$(_asset_dir "$1")"
 }
 
@@ -2163,11 +1585,6 @@ cmd_missing_assets(){
   done
 }
 
-# ─── Patch scripts present for a selection ────────────────────────────────
-# Emits {"folder":..,"key":..,"label":..,"script":..} for each selected app
-# whose PATCH script is present in its module folder (nothing when absent).
-# This is what the TUI uses to PROPOSE the patch after an install — and to stay
-# silent when there is no patch, as the pre-TUI launcher did.
 _manual_patch_spec(){ # appkey -> module-relative patch script (empty: none)
   case "$1" in
     ableton-wires-wl|ableton-wires-x11) printf 'ableton/wires/PATCH/patch-ableton-wires.sh' ;;
@@ -2181,25 +1598,16 @@ _manual_patch_spec(){ # appkey -> module-relative patch script (empty: none)
   esac
 }
 
-# _patch_present <appkey>: true when a patch script actually ships in the
-# module's PATCH folder. The Setup/Uninstall tree advertises the hidden "p"
-# key only for those rows.
 _patch_present(){
   local spec
   spec="$(_manual_patch_spec "$1")"
   [[ -n $spec && -f "$APPS_DIR/$spec" ]] || return 1
-  # The native patch needs its Windows tool next to it. No tool -> no "p"
-  # hint, no Patches row: nothing can be applied.
-  # The PATCH folder is local-only: advertise "p" only when the patch script
-  # itself is actually present on this machine.
   if [[ $1 == ableton-native ]]; then
     [[ -f "$APPS_DIR/ableton/native/PATCH/patch-ableton-native.sh" ]] || return 1
   fi
   return 0
 }
 
-# _move_patch_present <appkey>: Ableton's Move wine step is a separate action
-# bound to uppercase P, not the hidden "p" (which stays for the R2R patch).
 _move_patch_present(){
   case $1 in
     ableton-wires-wl|ableton-wires-x11)   [[ -f "$APPS_DIR/ableton/wires/patch-move-wires.sh" ]] ;;
@@ -2208,17 +1616,9 @@ _move_patch_present(){
   esac
 }
 
-# Report whether a patch script says its patch is applied (all four support a
-# read-only --check that prints "applied"/"in place"/"patched").
 _patch_applied(){
   local out
-  # Some patch scripts relaunch themselves in foot when stdin is not a TTY.
-  # A status query must never open a window (or block while foot --hold waits
-  # for a key): ABLE_PATCH_HELD is the convention their guard honours.
   out="$(ABLE_PATCH_HELD=1 bash "$1" --check 2>/dev/null || true)"
-  # "not applied" contains the word "applied": reject the negative form FIRST,
-  # otherwise every unpatched app is reported as patched and the TUI offers to
-  # remove a patch that is not there.
   grep -qiE 'not[[:space:]]+(applied|patched)|not[[:space:]]+in[[:space:]]+place' <<<"$out" && return 1
   grep -qiE 'applied|in place|patched' <<<"$out"
 }
@@ -2232,8 +1632,6 @@ cmd_patches(){
     spec="$(_manual_patch_spec "$key")"
     [[ -n $spec ]] || continue
     _patch_present "$key" || continue
-    # Only propose a patch for an app that is actually INSTALLED: a failed
-    # install must never offer the patch (the patch would fail anyway).
     _installed_state "$key" || continue
     path="$APPS_DIR/$spec"
     [[ -f $path ]] || continue
@@ -2245,28 +1643,12 @@ cmd_patches(){
   done
 }
 
-# ─── Health check: what drifted from the chosen install ────────────────────
-# {"kind":"module|infra|plugin","id":..,"label":..,"detail":..} for every
-# installed module whose artifacts went missing (state "partial"), every
-# mosquitOmarchy piece that must be present (TUI binary, float rule, menu
-# entry, shortcut, update hook, crash skill), and every owned Omarchy plugin
-# clone whose source changed or whose files were edited. Nothing when
-# everything matches.
-#
-# ─── Cloned Omarchy plugins ────────────────────────────────────────────────
-# Omarchy updates its built-in plugins in /usr/share; a clone in
-# ~/.config/omarchy/plugins keeps running the files it was built from. The
-# stamps written by the owning module let Health tell an upstream change from
-# a local edit, and the heal action rebuilds the clone from the current source.
 _plugin_clone_drift(){
   local id="$1" source_id="$2" dir="$HOME/.config/omarchy/plugins/$1" up state
   [[ -d $dir ]] || { echo missing; return 0; }
   up="$(plugin_clone_source_hash "$source_id" 2>/dev/null || true)"
   [[ -n $up ]] || { echo missing; return 0; }
   state="$(plugin_clone_state "$dir" "$up")"
-  # plugin_clone_state reports "upstream-changed" even when the clone was also
-  # edited by hand. The module refresh replaces the whole clone, so the
-  # post-update hook must see the difference before it rebuilds anything.
   if [[ $state == upstream-changed ]] && ! plugin_clone_untouched "$dir"; then
     printf 'upstream-changed+edits:Omarchy changed %s AND this clone was edited outside mosquitOmarchy — rebuild it manually\n' "$source_id"
     return 0
@@ -2304,10 +1686,6 @@ _plugin_health_record(){
     "$(json_str "plugin-$key")" "$(json_str "$label")" "$(json_str "$detail")"
 }
 
-# ─── Automatic clone upkeep (post-update hook) ─────────────────────────────
-# Prints one "<key>\t<state>" line per clone mosquitOmarchy keeps. Only
-# "upstream-changed" may be rebuilt without a human: it means Omarchy moved
-# and the clone files still match their stamp, so a refresh discards nothing.
 cmd_clones(){
   local key raw
   for key in levels-guard battery; do
@@ -2324,16 +1702,6 @@ cmd_refresh_clone(){
   esac
 }
 
-# ─── Hyprland config health ────────────────────────────────────────────────
-# Cheap checks for what the Lua configs can lose:
-#   • hyprctl configerrors — the same text Hyprland shows in its top banner.
-#     Arbitrary text errors cannot be fixed automatically, so the row is
-#     informational ("manual"): it is shown, but heal never ticks it.
-#   • a config file calling hyprpm, or enabling a plugin, when that tool or
-#     plugin is gone (e.g. the hyprpm package was removed). Those rows are
-#     tickable and heal installs the package / re-runs the owning module.
-# _hyprpm_wanted: a Hyprland Lua config actually calls hyprpm. Used by both
-# health and heal so a config that never uses plugins stays quiet.
 _hyprpm_wanted(){
   local f
   for f in "$HYPR_DIR"/*.lua; do
@@ -2343,7 +1711,6 @@ _hyprpm_wanted(){
   return 1
 }
 
-# _kinetic_wanted: the touchpad config enables the kinetic-scroll plugin.
 _kinetic_wanted(){
   [[ -f $HYPR_DIR/touchpad.lua ]] && grep -q 'kinetic_scroll' "$HYPR_DIR/touchpad.lua"
 }
@@ -2359,13 +1726,11 @@ _hypr_config_health(){
       "$(json_str "$detail")"
   fi
 
-  # hyprpm ships in its own package; only report it when a Lua config calls it.
   if _hyprpm_wanted && ! command -v hyprpm >/dev/null 2>&1; then
     printf '{"kind":"config","id":"hypr-hyprpm","label":"hyprpm","detail":%s}\n' \
       "$(json_str "a Hyprland config calls hyprpm, but the hyprpm package is not installed")"
   fi
 
-  # hypr-kinetic-scroll is the one hyprpm plugin mosquitOmarchy manages.
   if _kinetic_wanted && ! grep -q 'hypr-kinetic-scroll' < <(hyprctl plugin list 2>/dev/null); then
     printf '{"kind":"config","id":"hypr-kinetic","label":"Kinetic scroll plugin","detail":%s}\n' \
       "$(json_str "touchpad.lua enables hypr-kinetic-scroll, but the plugin is not loaded")"
@@ -2393,18 +1758,8 @@ cmd_health(){
   local row id state raw detail
   for row in "${MODULES[@]}"; do
     id="${row%%:*}"; is_excluded "$id" && continue
-    # `apps` is an umbrella over the catalogs and is almost always "partial"
-    # by design (you never install every catalog entry): not drift.
     [[ $id == apps ]] && continue
-    # `audio` is a folder over five children (APM, mixbay, levels-guard,
-    # live-mode, pipewire-settings), each a module of its own below. The
-    # folder only reads "partial" while a child is missing, so reporting it
-    # alongside the child made a deliberately partial stack nag twice. The
-    # children carry the real detail.
     [[ $id == audio ]] && continue
-    # `st_*` may answer "partial:<what is missing>". That detail is the whole
-    # point of the Health screen: "some files went missing" told the user
-    # nothing about which files, or that one of them needs root.
     raw="$(module_state "$id" 2>/dev/null)"
     state="${raw%%:*}"; detail="${raw#*:}"
     [[ $state == partial ]] || continue
@@ -2420,12 +1775,6 @@ cmd_health(){
   [[ -f $HYPRLAND ]] && ! grep -qF 'mosquitomarchy-tui-floating' "$HYPRLAND" && \
     printf '{"kind":"infra","id":%s,"label":%s,"detail":%s}\n' \
       "$(json_str float)" "$(json_str "TUI float rule")" "$(json_str "Hyprland float rule missing")"
-  # The menu entry used to be a top-level "install.mosquitomarchy" object. It
-  # now lives in the managed Setup > mosquito block as setup.mosquito.manager,
-  # so this test reported the entry missing on a perfectly healthy install --
-  # the health check had simply never been updated to the new mechanism. Test
-  # the key the installer actually writes, via the same marker map the
-  # "Menu entries" screen uses, so the two can never disagree again.
   [[ -f $MENU ]] && ! grep -qE "^[[:space:]]*\"$(menu_entries_marker mosquitomarchy)\"[[:space:]]*:" "$MENU" 2>/dev/null && \
     printf '{"kind":"infra","id":%s,"label":%s,"detail":%s}\n' \
       "$(json_str menu)" "$(json_str "Omarchy menu entry")" \
@@ -2447,11 +1796,6 @@ cmd_health(){
   return 0
 }
 
-# ─── Heal: re-apply every missing piece of the chosen install ──────────────
-# Each infra piece is keyed by its short id (tui, menu, shortcut, hook, skill);
-# modules use their module id. With no args, everything found by cmd_health is
-# re-applied; with args, only the ticked ids are (the TUI's Health check list
-# sends its checked rows).
 cmd_heal(){
   local want=("$@")
   [[ ${#want[@]} -gt 0 ]] && msg "Health check: re-applying ${#want[@]} selected piece(s)…"
@@ -2459,8 +1803,6 @@ cmd_heal(){
   MODULE_FAILURES=0
   msg "Health check: re-applying the missing pieces…"
 
-  # `in_want id`: wanted when the user gave a selection and `id` is in it, or
-  # when no selection was given (heal everything found).
   in_want(){
     [[ ${#want[@]} -eq 0 ]] && return 0
     local w
@@ -2468,9 +1810,6 @@ cmd_heal(){
     return 1
   }
 
-  # 0. Hyprland config prerequisites. hyprpm is a separate package in Omarchy;
-  # the kinetic plugin is installed by its owning module (touchpad.sh), which
-  # also re-writes touchpad.lua and reloads Hyprland.
   if in_want hypr-hyprpm && _hyprpm_wanted && ! command -v hyprpm >/dev/null 2>&1; then
     msg "Installing hyprpm…"
     mq_sudo pacman -S --needed --noconfirm hyprpm \
@@ -2490,16 +1829,12 @@ cmd_heal(){
     fi
   fi
 
-  # 1. Launcher infra (idempotent): TUI binary + dispatcher + float rule + crash tool + skill.
   if in_want tui; then
     ensure_mosquitomarchy_tui || warn "Launcher re-deploy reported an issue."
   fi
-  # 2. Omarchy menu entry (same key test as cmd_health, so heal only fires on
-  # what health actually reported).
   if in_want menu; then
     grep -qE "^[[:space:]]*\"$(menu_entries_marker mosquitomarchy)\"[[:space:]]*:" "$MENU" 2>/dev/null || install_menu_entry || true
   fi
-  # 3. Shortcut — only when the user had accepted the prompt.
   if in_want shortcut && shortcut_was_accepted; then
     kb_ensure "SUPER + ALT + M" "mosquitOmarchy" "$HOME/.local/bin/mosquitomarchy" cmd \
       || warn "Shortcut re-add reported an issue."
@@ -2507,26 +1842,17 @@ cmd_heal(){
       kb_reload || warn "Shortcut re-add reported an issue."
     fi
   fi
-  # 4. Update-check + plugin-clone hooks.
   if in_want hook; then
     if [[ ! -x "$HOME/.config/omarchy/hooks/post-boot.d/zzz-mosquitomarchy-update-check" ]] \
        || [[ ! -x "$HOME/.config/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones" ]]; then
       run_mosquitomarchy_update >/dev/null 2>&1 || true
     fi
   fi
-  # 5. Crash skill symlink (the codebase `mosquitomarchy-crash` skill the agent reads).
-  # NOTE: the source lives next to THIS script (code/main tui/),
-  # not under APP_DIR (the repo root) — APP_DIR/skills/... dangles, so the
-  # heal "succeeded" while `[[ -e ]]` kept failing and health re-reported it.
   if in_want skill; then
     mkdir -p "$HOME/.agents/skills"
     ln -sfn "$ACTIONS_DIR/skills/mosquitomarchy-crash" "$HOME/.agents/skills/mosquitomarchy-crash"
   fi
 
-  # 6. Rebuild drifted clones from the current Omarchy source. This is the one
-  # action that can discard files edited outside mosquitOmarchy; only rows the
-  # user ticked (or every drifted clone when heal is called with no selection)
-  # are rebuilt.
   local key want_id drift refreshed_plugins=0
   for key in levels-guard battery; do
     want_id="plugin-$key"
@@ -2543,7 +1869,6 @@ cmd_heal(){
     refreshed_plugins=$((refreshed_plugins + 1))
   done
 
-  # 7. Re-apply the ticked partially-installed modules (or all, when no selection).
   load_excluded
   local row id state raw detail
   SELECTED=()
@@ -2555,8 +1880,6 @@ cmd_heal(){
     if ! in_want "$id"; then
       continue
     fi
-    # `|| true` INSIDE the substitution: a failing module_state must not abort
-    # the whole heal under `set -e` (a bare `var="$(cmd)"` would).
     state="$(module_state "$id" 2>/dev/null || true)"; state="${state%%:*}"
     [[ $state == partial ]] && SELECTED+=("$id")
   done
@@ -2575,12 +1898,6 @@ cmd_heal(){
   return 0
 }
 
-# ─── Actions (streamed to the Runner) ─────────────────────────────────────
-# Verify, after an install run, that the selected items are REALLY installed.
-# This is the safety net against every silent no-op: a skipped/unknown entry, a
-# module that returned 0 without installing, an apps-module run that swallowed
-# its failure. A module whose state cannot be read (no module_state function) is
-# not flagged, to avoid false negatives.
 _verify_selection_installed(){ # cat keys...
   local cat="$1"; shift
   local bad=0 k name st
@@ -2594,11 +1911,6 @@ _verify_selection_installed(){ # cat keys...
       theme)   : ;;  # theme build is verified by the script's own output
       theme:*|stocktheme:*) : ;; # theme install/uninstall has its own path
       *)
-               # The FINAL STATE decides (ultra-optimized check: one
-               # module_state call per module, direct disk probes). `ok` =
-               # fully deployed; `partial` = something declared installed is
-               # missing → the Health check will re-apply it; `missing`
-               # means the install genuinely did not land.
                st="$(module_state "$k" 2>/dev/null || true)"; st="${st%%:*}"
                if [[ -n $st ]]; then
                  case $st in
@@ -2613,11 +1925,6 @@ _verify_selection_installed(){ # cat keys...
   return $bad
 }
 
-# Ableton has its own installer module: run it non-interactively (-y) so it can
-# stream inside the TUI's Runner (no terminal takeover, no gum prompt). The
-# module selects the single archive automatically; the live frame is what the
-# user watches. At the end, append the newest native installer log so the TUI
-# frame also contains the upstream installer's own transcript.
 cmd_ableton_install(){
   local id="${1:-ableton-wires-wl}" script before="" newest="" rc=0 dir variant=""
   local -a vargs=()
@@ -2636,9 +1943,6 @@ cmd_ableton_install(){
     return $?
   fi
   before="$(ls -1t "$dir"/ableton-linux-installer-*.log 2>/dev/null | head -1 || true)"
-  # Run from the module folder so the .run writes its timestamped log there
-  # (same place the module's own workaround copies it), where the check below
-  # can find it and append it to the streamed frame.
   ( cd "$dir" && bash "$script" "${vargs[@]}" --install -y ) || rc=$?
   newest="$(ls -1t "$dir"/ableton-linux-installer-*.log 2>/dev/null | head -1 || true)"
   if [[ -n $newest && $newest != "$before" ]]; then
@@ -2648,16 +1952,12 @@ cmd_ableton_install(){
   return "$rc"
 }
 
-# Install a setup category with the given candidate keys.
 cmd_install(){
   local cat="${1:-}"
   shift
   CATEGORY_SELECTED=("$@")
   YES=1
   MODULE_FAILURES=0
-  # An explicit TUI selection overrides a previous "uninstalled by you": lift
-  # the exclusion (persistently) so category_run does not silently skip it and
-  # report a false success.
   load_excluded
   local k bad=0
   for k in "${CATEGORY_SELECTED[@]:-}"; do
@@ -2669,11 +1969,6 @@ cmd_install(){
     _verify_selection_installed "$cat" "${CATEGORY_SELECTED[@]}" || bad=1
     (( MODULE_FAILURES > 0 )) && bad=1
     if ((bad)); then
-      # Name the modules that did not land, so the failure is actionable: the
-      # log already says WHICH one, but the summary line is what stays on
-      # screen, and "finished with errors" on its own sends the user hunting
-      # through a long log. The count distinguishes "one module missed" from
-      # "the batch is a mess".
       local -a notok=()
       local nk
       for nk in "${CATEGORY_SELECTED[@]:-}"; do
@@ -2684,8 +1979,6 @@ cmd_install(){
       if ((${#notok[@]})); then
         err "Install finished with errors — not fully installed: ${notok[*]}"
       else
-        # No module is actually short: something else in the run failed
-        # (a script's own non-zero step). Say so rather than blaming a module.
         err "Install finished with errors — see the messages above."
       fi
       return 1
@@ -2696,7 +1989,6 @@ cmd_install(){
   fi
 }
 
-# Apply quick fixes (ids from cmd_fixes).
 cmd_fixes_run(){
   RESULTS=()
   FIXES_SELECTED=("$@")
@@ -2710,7 +2002,6 @@ cmd_fixes_run(){
   final_report
 }
 
-# Apply quick tweaks (ids from cmd_tweaks). Same machinery, TWEAKS catalog.
 cmd_tweaks_run(){
   RESULTS=()
   TWEAKS_SELECTED=("$@")
@@ -2724,7 +2015,6 @@ cmd_tweaks_run(){
   final_report
 }
 
-# Re-apply the given installed modules (update flow).
 cmd_update(){
   local -a inline=()
   mapfile -t inline < <(without_mosquitomarchy "$@")
@@ -2746,13 +2036,6 @@ cmd_update(){
   final_report
 }
 
-# Apply a multi-category Setup selection in ONE streamed run.
-# Each argument is one group of TAB-separated fields: "<folder>\t<key>\t…"
-# (keys may contain spaces and "|", but never a tab). Groups run in the given
-# order. The TUI's Setup tree uses this so a single Runner shows the whole
-# batch instead of chaining per-category runs.
-# Run the patch script(s) for the selected apps (streamed). Apps without a
-# patch script are skipped; the TUI only asks for the ones it found.
 cmd_run_patch(){
   local folder="${1:-}"; shift || true
   if [[ $folder != apps && $folder != ableton && $folder != file-managers ]]; then warn "no patch for '$folder'."; return 0; fi
@@ -2782,7 +2065,6 @@ cmd_run_patch(){
   return $rc
 }
 
-# Revert (remove) the patch script(s) for the selected apps (streamed).
 cmd_remove_patch(){
   local folder="${1:-}"; shift || true
   if [[ $folder != apps ]]; then warn "no patch for '$folder'."; return 0; fi
@@ -2817,8 +2099,6 @@ cmd_apply(){
     local -a keys=("${arr[@]:1}")
     case $folder in
       fixes)
-        # Restore instructions carry the uninstall tree's "fix:" prefix; the
-        # runner wants bare ids.
         local -a fk=()
         local k
         for k in "${keys[@]:-}"; do [[ -n $k ]] && fk+=("${k#fix:}"); done
@@ -2834,9 +2114,6 @@ cmd_apply(){
         cmd_menu_entry
         ;;
       *)
-        # A folder may mix installable keys with navigation keys (the
-        # mosquito folder carries menu-entry, any tree the preinstalls row),
-        # so route each key and silently drop the navigation.
         local -a inst=()
         local k
         for k in "${keys[@]:-}"; do
@@ -2855,11 +2132,6 @@ cmd_apply(){
   done
 }
 
-# Git pull the repo (update zone).
-# without_mosquitomarchy <ids...> — prints all but the manager module (one per
-# line); rc=0 when mosquitomarchy was among them. Rebuilding the RUNNING
-# manager inline froze the TUI mid-run, so update flows defer it to the next
-# launch (flag file the dispatcher honors) instead of re-applying it here.
 without_mosquitomarchy(){
   local m found=1
   for m in "$@"; do
@@ -2868,8 +2140,6 @@ without_mosquitomarchy(){
   return $found
 }
 
-# flag_tui_rebuild — record that the manager must rebuild on next launch
-# (the dispatcher consumes the flag). Content is the new HEAD when known.
 flag_tui_rebuild(){
   local dir="$HOME/.local/state/mosquitomarchy"
   mkdir -p "$dir" 2>/dev/null || true
@@ -2887,16 +2157,12 @@ cmd_update_repo(){
   local before="" after=""
   before="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
   update_repo_ff || return 1
-  # An update must leave the user's addons in place, re-applied from the new
-  # checkout. Recorded addons that no longer exist are pruned by the script.
   cmd_addons_reinstall || warn "Addon reinstall failed."
   after="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
   if [[ -z $before || -z $after || $before == "$after" ]]; then
     ok "Repo already current — nothing to re-apply."
     return 0
   fi
-  # The repo moved: the installed manager rebuilds on NEXT launch (flag),
-  # never inline — rebuilding the running TUI froze the update mid-run.
   local st; st="$(module_state mosquitomarchy 2>/dev/null || true)"; st="${st%%:*}"
   if [[ $st != ok && $st != partial ]]; then
     warn "mosquitomarchy module not installed — nothing scheduled."
@@ -2905,15 +2171,8 @@ cmd_update_repo(){
   flag_tui_rebuild
 }
 
-# Update modules: fast-forward the LOCAL repo from GitHub FIRST (so both
-# versions are in sync), then re-apply the installed modules whose files
-# changed. With no repo update (or no connection), it re-applies the modules
-# changed in the local scripts. This is the single "Update modules" action.
 cmd_update_modules(){
   YES=1
-  # Optional subset: module ids from the TUI's selectable list. When given,
-  # ONLY those modules are re-applied (the repo fast-forward happens as
-  # usual, so the scripts themselves are up to date either way).
   local -a only=("$@")
   local before="" after="" p m row id state
   [[ -d "$REPO_DIR/.git" ]] && before="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
@@ -2946,9 +2205,6 @@ cmd_update_modules(){
   done
 
   if ((${#only[@]})); then
-    # Re-apply just the subset the user kept selected in the TUI — except
-    # the manager itself, which rebuilds on next launch (flag) instead of
-    # freezing this run by rebuilding the TUI it streams through.
     local -a inline=()
     mapfile -t inline < <(without_mosquitomarchy "${only[@]}")
     if ((${#inline[@]} != ${#only[@]})); then
@@ -2994,22 +2250,14 @@ cmd_update_modules(){
   fi
 }
 
-# Uninstall modules one by one (never the gum chooser). Catalog keys from the
-# uninstall tree (APP/TUI/WEB …) are routed to the apps module's uninstaller.
 cmd_uninstall(){
   migrate_legacy_config_markers
   local -a modules=() catalog=() patches=() fixids=() tweakids=() menuops=() prestock=()
   local -a themekeys=() stockthemes=()
   local id
-  # Orientation first: elevation prompts (sudo password dialog) open on the
-  # DESKTOP, not inside the TUI, so a user staring at the spinner never sees
-  # them — which used to read as "uninstalling forever". This line proves the
-  # backend is alive, and says where to look.
   if ! sudo -n -v 2>/dev/null; then
     msg "Uninstalling: if a step needs root, answer the password dialog on the desktop (3 min, then it continues without)."
   fi
-  # Dedupe first: the same row reached twice must run once, not fail the
-  # second time as "already removed".
   local -a seen=() args=() s
   for id in "$@"; do
     local dup=false
@@ -3115,21 +2363,11 @@ cmd_uninstall(){
   fi
 }
 
-# Register the mosquitOmarchy menu entry (menu category).
 cmd_menu_entry(){
   YES=1
   install_menu_entry || { err "Could not register the mosquitOmarchy menu entry."; return 1; }
 }
 
-# Dated backup now. Options (all optional):
-#   --vst=list|full|none   VST plugin handling (default: list)
-#   --keepass=yes|no       include KeePassXC passwords when installed
-#   --zen=yes|no           include the Zen browser settings (default: yes)
-#   --mixbay=yes|no        include MixBay audio-interface profiles + integrations (default: yes)
-#   --betterbird=yes|no    include the Betterbird settings + addons (default: yes)
-#   --bar=yes|no           include the Omarchy bar layout (default: yes)
-#   --selection=FILE       apps.selected content (the TUI's checkbox tree)
-#   --name=TEXT            label for the archive; sanitised into the filename
 cmd_backup(){
   local vst="list" keepass="yes" keepass_settings="yes" zen="yes" reaper="full"
   local mixbay="yes" betterbird="yes"
@@ -3152,9 +2390,6 @@ cmd_backup(){
   done
   YES=1
   VST_MODE="$vst"
-  # Plain ifs, never `[[ … ]] && export`: under `set -e` a false condition
-  # makes the whole && list return 1, which is a landmine that moves as soon
-  # as the caller stops swallowing the status.
   if [[ $keepass == no ]]; then export BACKUP_SKIP_KEEPASS=1; fi
   if [[ $keepass_settings == no ]]; then export BACKUP_SKIP_KEEPASS_SETTINGS=1; fi
   if [[ $zen == no ]]; then export BACKUP_SKIP_ZEN=1; fi
@@ -3162,8 +2397,6 @@ cmd_backup(){
   if [[ $betterbird == no ]]; then export BACKUP_SKIP_BETTERBIRD=1; fi
   if [[ $bar == no ]]; then export BACKUP_SKIP_BAR=1; fi
   if [[ $hyprland == no ]]; then export BACKUP_SKIP_HYPR=1; fi
-  # REAPER depth: none | settings | full. An unknown value is the default
-  # rather than an error: a malformed preference must not kill a backup.
   case "$reaper" in
     none|settings|full) export BACKUP_REAPER_MODE="$reaper" ;;
     *)                  export BACKUP_REAPER_MODE="full" ;;
@@ -3173,15 +2406,10 @@ cmd_backup(){
     *)             export BACKUP_KEYBINDINGS="no" ;;
   esac
   if [[ -n $sel && -f $sel ]]; then export BACKUP_APPS_SELECTION_FILE="$sel"; fi
-  # Empty is meaningful here (an unnamed backup falls back to the dated name),
-  # so it is exported unconditionally rather than only when set.
   export BACKUP_NAME="$name"
   do_backup || true
 }
 
-# What a backup archive actually contains. Used before the restore-options
-# page, so sections that were never backed up are not offered at all. Encrypted
-# archives are opened with OMARCHY_BACKUP_PASSPHRASE (the TUI asked for it).
 _backup_folder_label(){ # <folder> -> label used by the backup content tree
   case "$1" in
     apps) printf 'Apps' ;;
@@ -3228,8 +2456,6 @@ cmd_backup_manifest(){
   [[ -f $arc ]] || arc="$BACKUP_DIR/$file"
   [[ -f $arc ]] || { err "backup-manifest: $file not found"; return 1; }
   tmp="$(mktemp -d)"
-  # EXIT, not RETURN: RETURN would fire on every nested function return and
-  # delete the temp dir while the manifest is still being built.
   trap "rm -rf '$tmp'" EXIT
   if [[ $arc == *.gpg ]]; then
     [[ -n ${OMARCHY_BACKUP_PASSPHRASE:-} ]] || { err "backup-manifest: encrypted archive needs a passphrase"; return 1; }
@@ -3295,9 +2521,6 @@ cmd_backup_manifest(){
         [[ -n $item ]] || continue
         case $item in
           theme:*|stocktheme:*|omarchyplugin:*) continue ;;
-          # The preinstall group is a removal list. An app that is not on this
-          # machine has nothing to remove, so it does not appear in the
-          # restore tree either.
           preinstall:*) preinstall_present "${item#preinstall:}" || continue ;;
         esac
         ((first_item)) || items+=','
@@ -3321,11 +2544,6 @@ cmd_backup_manifest(){
     "$config" "$vst" "$vst_files" "$vst_list" "$reaper" "$zen" "$keepass" "$keepass_settings" "$themes" "$omarchy_plugins" "$mixbay" "$bar" "$hyprland" "$(json_str "$keybindings")" "$install_groups" "$pkglist" "$aurlist"
 }
 
-# Is it worth updating before a restore? Two independent answers:
-#   repo_update    — the mosquitomarchy scripts have a newer HEAD
-#   omarchy_update — Omarchy itself has an update, but only when the machine is
-#                    on the packaged/stable branch. A dev checkout on another
-#                    branch is deliberately not checked.
 cmd_restore_update_check(){
   local repo=false omarchy=false branch=""
   repo_update_avail && repo=true
@@ -3336,18 +2554,6 @@ cmd_restore_update_check(){
   printf '{"repo_update":%s,"omarchy_update":%s}\n' "$repo" "$omarchy"
 }
 
-# Restore a backup file by name (from cmd_backups).
-# Options (all optional):
-#   --mode=safe|full     full overwrites; safe only adds missing files and
-#                        skips already-installed apps (default: full)
-#   --vst=yes|no         deploy the archived plugin folders
-#   --reaper=yes|no      deploy REAPER (installing it first in full mode)
-#   --zen=yes|no         deploy the Zen settings
-#   --keepass=yes|no     deploy KeePassXC settings + database
-#   --bar=yes|no         deploy the Omarchy bar layout (shell.json)
-#   --mixbay=yes|no      deploy MixBay audio-interface profiles + integrations
-#   --latest=yes|no      update restored modules/packages and MixBay profiles (default: yes)
-#   --install-selection=FILE  install.list-shaped subset written by the TUI
 cmd_restore(){
   local file="" mode="full" vst="yes" reaper="yes" zen="yes" keepass="yes"
   local mixbay="yes" latest="yes"
@@ -3395,10 +2601,6 @@ cmd_restore(){
   restore_flow
 }
 
-# ─── Keybindings (mosquitOmarchy-managed SUPER bindings) ───────────────────
-# The manager is part of the TUI now; these subcommands are its backend. The
-# primitives (kb_ensure/kb_remove/kb_reset/kb_reload) live in
-# code/lib/keybindings.bash, sourced via mosquitomarchy-setup.sh.
 cmd_kb_list(){
   kb_load_ours
   local k label cmd type def
@@ -3440,9 +2642,6 @@ cmd_kb_add(){ # <combo> <label> <cmd> <type> [force]
   local combo="$1" label="$2" cmd="$3" type="$4" force="${5:-}" where
   combo="$(tr 'a-z' 'A-Z' <<< "$combo" | sed -E 's/ *\+ */ + /g; s/^ +//; s/ +$//')"
   [[ "$combo" =~ ^([A-Z0-9_]+( +\+ )?)+[A-Z0-9_]+$ ]] || { err "Invalid combo format: $combo"; return 1; }
-  # A combo bound OUTSIDE our block would duplicate: the TUI warns first and
-  # only passes "force" when the user accepts the override. Our block is
-  # written last (with hl.unbind), so it wins over the earlier binding.
   kb_bound_elsewhere "$combo"
   local where="$KB_CONFLICT_WHERE"
   if [[ -n "$where" ]]; then
@@ -3474,8 +2673,6 @@ cmd_kb_reload(){
   kb_reload
 }
 
-# Register the global shortcut (SUPER + ALT + M) that opens mosquitOmarchy.
-# Also marks the first-run prompt as answered.
 cmd_add_shortcut(){
   YES=1
   mkdir -p "$HOME/.local/state/mosquitomarchy" 2>/dev/null || true
@@ -3488,14 +2685,7 @@ cmd_add_shortcut(){
   fi
 }
 
-# ─── dispatch ──────────────────────────────────────────────────────────────
 
-# ─── Disk space estimates for the install/uninstall confirms ────────────────
-# Free space is exact (df). Required/freed are BEST EFFORT: the backend adds
-# what it can prove — package sizes (installed ones too, so a module that is
-# already there no longer reads "0 KiB") and the extra paths listed in
-# module-sizes.tsv — and flags the rest unknown. The TUI only ever displays
-# this line; nothing blocks or refuses on it.
 _pkg_kb(){ # _pkg_kb S|Q <pkg> -> size in KiB on stdout, rc=1 when unknown
   local out
   if [[ $1 == S ]]; then
@@ -3506,13 +2696,9 @@ _pkg_kb(){ # _pkg_kb S|Q <pkg> -> size in KiB on stdout, rc=1 when unknown
   if _size_text_kb "$out"; then
     return 0
   fi
-  # AUR packages have no sync DB row (a removed package has neither): the
-  # built package the AUR helper left in its cache is the last resort.
   _aur_cache_kb "$2"
 }
 
-# _size_text_kb reads the "Installed Size" of any `pacman -Si/-Qi/-Qpi`
-# output and prints it in KiB. rc=1 when the line is absent or unreadable.
 _size_text_kb(){ # <pacman info text>
   local line val unit
   [[ -n $1 ]] || return 1
@@ -3526,9 +2712,6 @@ _size_text_kb(){ # <pacman info text>
   }'
 }
 
-# pacman cannot size an AUR package that is not installed, but yay/paru keep
-# the package they built, and `pacman -Qpi` reads its exact installed size.
-# Newest file first, so an older build in the cache does not win.
 _aur_cache_file(){ # pkg -> newest built package path, rc=1 when none
   local d f
   for d in "${XDG_CACHE_HOME:-$HOME/.cache}/yay/$1" \
@@ -3549,10 +2732,6 @@ _aur_cache_kb(){ # pkg -> installed size of its cached build, rc=1 when none
   _size_text_kb "$out"
 }
 
-# Extra paths a module owns outside its packages (VM images, Wine prefixes,
-# /opt payloads, downloaded models). The sizes in module-sizes.tsv are a
-# reference only: cmd_space measures the paths that exist on THIS machine, so
-# a stale manifest can never inflate a confirm.
 _space_manifest_file(){
   local f="$ACTIONS_DIR/module-sizes.tsv"
   [[ -f $f ]] || f="$APP_DIR/code/main tui/module-sizes.tsv"
@@ -3565,8 +2744,6 @@ _space_manifest_row(){ # key -> the TSV row, rc=1 when the key is not listed
   awk -F'|' -v k="$1" '!/^[[:space:]]*#/ && $1==k {print; exit}' "$f"
 }
 
-# A theme is a folder, not a package: the local copy when one exists,
-# otherwise Omarchy's stock copy it would be installed from.
 _space_theme_dir(){ # stocktheme:<slug> | theme:<slug> -> folder, rc=1 otherwise
   local slug d
   case "$1" in
@@ -3581,8 +2758,6 @@ _space_theme_dir(){ # stocktheme:<slug> | theme:<slug> -> folder, rc=1 otherwise
   return 1
 }
 
-# GPU-specific OpenCL package, using the same lspci mapping as
-# code/modules/Apps/davinci/setup-davinci.sh's detect_opencl_pkg.
 _space_opencl_pkg(){
   local gpu
   gpu="$(lspci -k 2>/dev/null | grep -iE 'vga|3d|display' \
@@ -3595,9 +2770,6 @@ _space_opencl_pkg(){
   esac
 }
 
-# The Davinci installer needs ~30 GiB free in ONE writable temp base before it
-# extracts the payload. Same candidate order and threshold as
-# davinci_work_base() in setup-davinci.sh.
 _space_davinci_temp_ok(){
   local base avail
   for base in "$HOME/.cache" "${TMPDIR:-/tmp}" /var/tmp /opt; do
@@ -3609,11 +2781,6 @@ _space_davinci_temp_ok(){
   return 1
 }
 
-# Key -> packages that key installs (or removes). Returns:
-#   0 = complete, 2 = known but incomplete (e.g. GPU-dependent OpenCL),
-#   3 = known to install nothing, 1 = unknown.
-# TUI rows are package names by construction. Module
-# mappings stay narrow: only packages the module really adds/removes.
 _space_is_fix_or_tweak(){ # id -> rc 0 for a config-only quick fix/tweak
   local e
   for e in "${FIXES[@]:-}" "${TWEAKS[@]:-}"; do
@@ -3632,7 +2799,6 @@ _space_pkgs(){
       return 1 ;;
     "PLUG "*|cat:*|item:*) return 1 ;;
     theme|theme:*|stocktheme:*)
-      # Themes are folders measured by cmd_space, never packages.
       return 3 ;;
     preinstall:*)
       case "${key#preinstall:}" in
@@ -3641,8 +2807,6 @@ _space_pkgs(){
       esac ;;
     *:*) key="${key##*:}" ;;
   esac
-  # A quick fix or a tweak edits settings/scripts only; its payload stays far
-  # below the bananas threshold, so "known, installs nothing" is honest.
   if _space_is_fix_or_tweak "$key"; then return 3; fi
   case "$op:$key" in
     install:signal)      printf '%s\n' signal-desktop ;;
@@ -3654,8 +2818,6 @@ _space_pkgs(){
       done
       printf '%s\n' superfile ;;
     install:flea)
-      # An installed variant is what the module actually weighs; otherwise
-      # show the package the installer would pull (repo first, AUR release).
       for p in flea flea-bin flea-git; do
         pkg_has "$p" && { printf '%s\n' "$p"; return 0; }
       done
@@ -3671,8 +2833,6 @@ _space_pkgs(){
     install:bitwig)      printf '%s\n' bitwig-studio ;;
     install:mx-master)   printf '%s\n' logiops ;;
     install:davinci|install:davinci-resolve)
-      # Base dependencies plus the GPU-specific OpenCL runtime the installer
-      # would pick. Only an unidentified GPU leaves the package half unknown.
       printf '%s\n' gtk3 apr ocl-icd libxcrypt-compat librsvg libgudev glu clinfo unzip curl pciutils ffmpeg
       local opencl
       opencl="$(_space_opencl_pkg)"
@@ -3687,8 +2847,6 @@ _space_pkgs(){
     install:spektrafilm|uninstall:spektrafilm) printf '%s\n' spektrafilm-git ;;
     install:douze) printf '%s\n' python-pyusb ;;
     install:audio-plugin-manager)
-      # Same runtime deps setup-audio-plugin-manager.sh installs; the runtime
-      # itself is built from master into ~/.local/share/yabridge.
       printf '%s\n' wine-staging yabridgectl realtime-privileges winetricks \
         meson ninja git jq python python-numpy gcc pkgconf \
         libxcb xcb-util xcb-util-wm xcb-util-cursor xcb-util-keysyms \
@@ -3730,9 +2888,6 @@ _space_pkgs(){
   esac
 }
 
-# Print the packages an install would actually add: missing dependencies
-# included, already-installed ones omitted. rc=1 means at least one package
-# could not be resolved; the resolved ones are still printed.
 _space_install_targets(){
   local -a pkgs=("$@") found=()
   local out p rc=0
@@ -3742,15 +2897,11 @@ _space_install_targets(){
     return 0
   fi
   for p in "${pkgs[@]}"; do
-    # An installed AUR package is not in the sync DB, so pacman cannot
-    # resolve it; it also needs no space. Repo upgrades are still caught by
-    # the all-packages call above.
     pkg_has "$p" && continue
     if out=$(LC_ALL=C timeout 15 pacman -S --print --print-format '%n' \
                --noconfirm --needed "$p" 2>/dev/null); then
       [[ -n $out ]] && found+=("$out")
     elif _aur_cache_file "$p" >/dev/null; then
-      # AUR: pacman cannot see it, but the helper's built package can size it.
       found+=("$p")
     else
       rc=1
@@ -3760,10 +2911,6 @@ _space_install_targets(){
   return $rc
 }
 
-# Live 12 numbers from upstream install.sh (set_version, NEEDED_GB /
-# PROGRAM_DONE_GB / AFTER_GB): 25 GB peak, 13 GB once the program is in,
-# 1 GB once the content is in. The two archive sizes are the CDN
-# Content-Length of the links in the upstream README.
 _ableton_native_space(){ # -> need_bytes, in GiB via cmd_space like every other module
   local prefix="${XDG_DATA_HOME:-$HOME/.local/share}/ableton-live-12"
   local dir="$APPS_DIR/ableton/native" peak=25000000000 downloads=0
@@ -3785,7 +2932,6 @@ _ableton_native_space(){ # -> need_bytes, in GiB via cmd_space like every other 
 }
 
 
-# ─── Generic asset downloads (background, shared archive folder) ───────────
 ASSET_DL_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/asset-downloads"
 SUITE_CDN_URL="https://cdn-downloads.ableton.com/channels/12.4.7/ableton_live_suite_12.4.7_64.zip"
 PUSH_CDN_URL="https://cdn-downloads.ableton.com/hardware_updates/push3/2.4.7/Push3-RecoveryImage-2.4.7.zip"
@@ -3814,8 +2960,6 @@ _dl_notify_all_done(){
 }
 
 
-# One row per archive still missing for a module key, with the direct URL when
-# mosquitomarchy can fetch it and the page URL when the user must download it.
 cmd_asset_missing(){
   local key="${1:-}" name url page expected dl dir hint
   dl="$(_asset_dl)"
@@ -3847,8 +2991,6 @@ cmd_open_download_page(){
   local key="${1:-}" spec url opener
   spec="$(_manual_asset_spec "$key")"; url="${spec#*|}"
   [[ -n $url ]] || return 0
-  # Detach the browser from this short-lived script: a plain "&" child died
-  # with the caller, which is why no page ever opened from the TUI.
   if command -v omarchy-launch-browser >/dev/null 2>&1; then
     setsid omarchy-launch-browser "$url" >/dev/null 2>&1 < /dev/null &
   elif command -v xdg-open >/dev/null 2>&1; then
@@ -3862,9 +3004,6 @@ cmd_open_download_page(){
 }
 
 
-# Every archive candidate for a gated key: the module folder first, then the
-# browser's download folder. The gate and the readiness watcher share this
-# list, so a finished download is both visible and adoptable.
 _asset_dl(){ # Downloads dir, resolved once per backend run
   [[ -n ${_MQ_ASSET_DL:-} ]] || _MQ_ASSET_DL="$(command -v xdg-user-dir >/dev/null 2>&1 && xdg-user-dir DOWNLOAD 2>/dev/null || echo "$HOME/Downloads")"
   printf '%s\n' "$_MQ_ASSET_DL"
@@ -3902,10 +3041,6 @@ _asset_files(){ # key -> existing files matching _asset_globs
   done < <(_asset_globs "$key")
 }
 
-# Is this archive complete? Cheap on purpose: this runs on a timer. A fresh
-# mtime means a writer is probably still busy, and a zip is only trusted once
-# its central directory reads back (unzip -l reads the tail, not the payload).
-# The answer is cached by size+mtime so a 4 GB zip is verified once.
 _asset_complete(){
   local f="$1" now mtime age size cache key
   [[ -f $f && -s $f ]] || return 1
@@ -3927,21 +3062,14 @@ _asset_complete(){
         return 0
       fi
       return 1 ;;
-    # shortcut: deb/exe/iso have no cheap embedded length check; age+size is
-    # the signal, add a checksum when one ships next to the file.
   esac
   return 0
 }
 
-# Print the keys whose archives are now present and complete. A finished
-# download sitting in ~/Downloads is adopted into the module folder first, so
-# the existing installers (which only read their own folder) just work.
 cmd_asset_ready(){
   local key f dir have
   for key in "$@"; do
     dir="$APPS_DIR/$(_asset_dir "$key")"
-    # Adopt a finished download only when the module folder has no complete
-    # archive of its own: the installers read that folder, not Downloads.
     have=0
     while IFS= read -r f; do
       [[ $f == "$dir"/* ]] || continue
@@ -3958,8 +3086,6 @@ cmd_asset_ready(){
     [[ -z "$(_asset_gate "$key")" ]] || continue
     while IFS= read -r f; do
       if _asset_complete "$f"; then
-        # The cached Setup tree still says the row is gated; drop it so a
-        # later visit cannot grey the row again.
         rm -f "$MQ_QUERY_CACHE/setup-tree" 2>/dev/null || true
         printf '%s\n' "$key"; break
       fi
@@ -4015,7 +3141,6 @@ cmd_download_assets(){
     printf '{"started":true,"count":%d}\n' "${#started[@]}"
     return 0
   fi
-  # Nothing downloadable: send the user to the account page and explain.
   spec="$(_manual_asset_spec "$key")"; open_url="${spec#*|}"
   command -v notify-send >/dev/null 2>&1 && notify-send -u normal "mosquitomarchy" "Download the required archive into ~/Downloads so mosquitomarchy can read it."
   printf '{"started":false,"open_url":%s}\n' "$(json_str "$open_url")"
@@ -4077,9 +3202,6 @@ cmd_space(){
     if [[ -n $row ]]; then
       IFS='|' read -r _ ipaths upaths ref_install_kb _ _ <<< "$row"
     fi
-    # Native Ableton is not a package and its install folder does not exist
-    # yet: measure it from upstream's own peak figure, plus the archive
-    # downloads only when they are not already in the module folder.
     if [[ $op == install && $mkey == ableton-native ]]; then
       need_kb=$(( $(_ableton_native_space) / 1024 ))
       key_known=1; resolved=$((resolved+1))
@@ -4088,7 +3210,6 @@ cmd_space(){
     key_known=0
     path_found=0
     path_missing=0
-    # Themes are folders, not packages: measure the theme directory itself.
     if d="$(_space_theme_dir "$k")"; then
       if size=$(timeout 20 du -sk -- "$d" 2>/dev/null | awk '{print $1}') && [[ -n $size ]]; then
         if [[ $op == install ]]; then need_kb=$((need_kb+size));
@@ -4118,11 +3239,6 @@ cmd_space(){
           path_missing=1
         fi
       done < <(tr ';' '\n' <<< "$plist")
-      # Nothing under this key exists yet, so the live measurement has no
-      # answer. Fall back to the committed reference size (the same number
-      # gen-module-sizes.sh produces) instead of declaring the whole module
-      # unknown. A partial measurement stays unknown: one reference total
-      # cannot be split across the paths that happen to exist.
       if [[ $op == install && $path_missing == 1 ]]; then
         if (( !path_found )) && [[ $ref_install_kb =~ ^[0-9]+$ ]] && (( ref_install_kb > 0 )); then
           need_kb=$((need_kb+ref_install_kb))
@@ -4147,18 +3263,12 @@ cmd_space(){
       [[ -n $pkg ]] || continue
       if [[ $op == install ]]; then
         if pkg_has "$pkg"; then
-          # Already installed: show what the module itself weighs instead of
-          # the old "0 KiB" (nothing left to pull).
           if size=$(_pkg_kb Q "$pkg"); then need_kb=$((need_kb+size)); key_known=1;
           else need_unknown=true; fi
         else
           install_pkgs+=("$pkg")
         fi
       else
-        # An uninstall only frees what is really installed. A package that is
-        # already gone frees nothing and must not be reported as a resolved
-        # "0 KiB" (a stale tree row can still name it): leaving key_known at 0
-        # makes the whole answer "unknown" instead of a false zero.
         if pkg_has "$pkg"; then
           key_known=1
           if size=$(_pkg_kb Q "$pkg"); then freed_kb=$((freed_kb+size));
@@ -4199,9 +3309,6 @@ cmd_space(){
 
 sub="${1:-}"
 shift || true
-# Elevate at launch, not mid-run, and share one prompt across simultaneous
-# launches (mq_elevate_once takes a flock around mq_sudo_prime). Read-only
-# queries must stay silent, so only mutating subcommands prime it.
 case $sub in
   space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|webapp-browsers|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel|clones) : ;;
   *)
@@ -4212,25 +3319,11 @@ case $sub in
     fi
     ;;
 esac
-# Elevation is primed ONCE per action (mq_sudo_prime, called from
-# exec_modules/run_fixes/uninstall_module and lazily by mq_sudo): the first root
-# step prompts through the GUI askpass, everything after reuses the sudo cache —
-# one prompt per install, including "Install selection". The old per-call
-# `sudo`->pkexec shim is now only a fallback inside mq_sudo_prime (see
-# code/lib/elevate.bash), so nothing is enabled here.
-# ─── Crash-notification AI-diag toggle ─────────────────────────────────────
-# Read or set the "crash notifications with AI diagnosis" switch: the log
-# file is ALWAYS written; only the desktop TOAST is off-able. State file:
-# ~/.local/state/mosquitomarchy/crash-notify ("on" = clickable toast
-# "diagnose with AI"; absent or "off" = no toast, the default). The mosquitomarchy
-# TUI's Extras screen toggles the flag through this action.
 cmd_crash_notify() {
   local flag="$HOME/.local/state/mosquitomarchy/crash-notify"
   mkdir -p "$(dirname "$flag")" 2>/dev/null || true
   local how="${1:-get}"
   case "$how" in
-    # Off by default on a fresh install: only an explicit "on" enables the
-    # toast. The dated crash log is always written regardless.
     get|"")
       [[ -f $flag && "$(cat "$flag" 2>/dev/null)" == on ]] && val=true || val=false ;;
     on|enable) printf 'on\n' > "$flag"; val=true ;;
@@ -4240,12 +3333,6 @@ cmd_crash_notify() {
   printf '{"crashNotify": %s}\n' "$val"
 }
 
-# ─── Web app browser (Extras → Web app browser) ────────────────────────────
-# Every mosquito web app launches through the SAME resolver as this action
-# (code/lib/webapp-browser.bash), so the choice written here is the one they
-# really use. The profiles are plain Chromium profiles and are reused in
-# place, so a switch needs no data copy — only the windows that are already
-# open are closed, and the next launch picks the new browser up.
 cmd_webapp_browsers(){
   local mode="${1:-list}" arg="${2:-}"
   case "$mode" in
@@ -4275,7 +3362,6 @@ cmd_webapp_browsers(){
   esac
 }
 
-# Close the mosquito web apps that are open so a switch is immediate.
 webapp_browser_stop_running(){
   local prof
   for prof in "$HOME/.cache/move-manager" "$HOME/.cache/schwung-manager" \
@@ -4285,79 +3371,27 @@ webapp_browser_stop_running(){
   pkill -f -- '--app=https://web.whatsapp.com/' >/dev/null 2>&1 || true
 }
 
-# ─── is any agentic piece of omarchy still missing? ─────────────────────────
-# The Setup row reads "bring back omarchy's agentic stuff", so the only
-# question that matters is whether there is anything LEFT to bring back.
-#
-# It used to answer that with the remove-all-ai marker file, i.e. "did THIS
-# module ever run?". That is the wrong question: an Omarchy whose agentic bits
-# were removed by other means has nothing to bring back either, yet the marker
-# was absent, so the row stayed enabled and offered a restore that could not
-# change anything. So probe the machine instead, and treat the marker as only
-# one of the signals — it is still the cheapest and most reliable "a removal
-# definitely happened" evidence when the user removed the pieces themselves.
 cmd_ai_removed() {
   local removed=false
 
-  # What counts as "the agentic stuff" is EXACTLY what Omarchy ships: the
-  # omarchy.agents bar widget, the AI-diagnosis crash toasts, and the menu
-  # entries that offer to install an agent. Not third-party AI tools and not
-  # Claude Code -- those are tools a user adds on top, they are not part of the
-  # default install, and this module must not install more than Omarchy does.
-  #
-  # 1) the Agents plugin, read from omarchy's own state.
   if ! omarchy plugin list 2>/dev/null | grep -qiE '^omarchy\.agents\b.*\benabled\b'; then
     removed=true
   fi
-  # 2) the AI-diagnosis crash toasts are a USER PREFERENCE now (off by
-  # default), not evidence that the agentic surface was removed. Counting them
-  # here made a fresh install look like a completed removal.
 
-  # The remove-all-ai marker is deliberately NOT consulted: it records that the
-  # removal RAN, not that anything is still missing. Keeping it in the answer
-  # meant that once the user (or an uninstall run) had removed the agentic bits
-  # and then put them back by other means, the row stayed greyed forever with
-  # no way to clear it, and one that was stale the other way offered a restore
-  # with nothing to do.
   printf '{"removed": %s}\n' "$removed"
 }
 
 
 
 
-# ─── Menu entries toggle (the marked mosquito blocks) ────────────────
-# Lets the TUI un-check the menu entries mosquito adds automatically
-# (mega caffeine, live-mode Trigger entries, the move converter and
-# mosquitomarchy itself): `list` shows name<TAB>present<TAB>label;
-# `strip  <name>` removes that marked block from omarchy-menu.jsonc;
-# `restore <name>` re-runs the module's menu installer.
-# The env override is what lets the TUI's Go tests exercise the real
-# strip/restore code path against a throwaway file. Without it, a test that
-# pressed "apply" was editing the user's LIVE menu: the suite silently left
-# `move-converter` and `live-mode` stripped out of the real
-# omarchy-menu.jsonc. Never point this at the live file from a test.
 MENU_JSONC="${MOSQUITOMARCHY_MENU_JSONC:-$HOME/.config/omarchy/extensions/omarchy-menu.jsonc}"
 
-# The menu KEY of each entry, which is what the list/strip logic matches on.
-# These used to be labels and comment fragments ("mosquitOmarchy setup",
-# "managed by setup-battery-management.sh", "ableton-move-converter"), so once
-# the entries were regrouped under setup.mosquito.* the Move Manager was
-# reported as missing and could not be stripped: the marker it looked for no
-# longer existed anywhere in omarchy-menu.jsonc.
 menu_entries_marker() {
   case "$1" in
-    # Every entry below is a key that really exists in the installed menu.
-    # `live-mode` used to map to trigger.music.live-mode, which no longer
-    # exists: the Live Mode row moved into the managed Setup > mosquito block
-    # as setup.mosquito.live. Pointing at the dead key meant the TUI could
-    # only ever report it "not installed" and could never restore it.
     mosquitomarchy) printf 'setup.mosquito.manager' ;;
     audio-plugins) printf 'setup.mosquito.audio-plugins' ;;
     move-converter) printf 'setup.mosquito.move' ;;
     live-mode)      printf 'setup.mosquito.live' ;;
-    # The toggle is a SECOND, separate row: setup.mosquito.live only opens the
-    # manager TUI, while this one is what actually turns a session on. Listing
-    # only the manager is why "Live Mode" was nowhere in Menu entries.
     live-mode-toggle) printf 'trigger.toggle.live-mode' ;;
     mixbay)         printf 'setup.mosquito.mixbay' ;;
     jamjamjam)      printf 'setup.mosquito.jam' ;;
@@ -4366,8 +3400,6 @@ menu_entries_marker() {
   esac
 }
 
-# menu_entry_label <id> -- where the entry actually lives in the menu, as the
-# user sees it. Kept next to menu_entries_marker so the two cannot drift.
 menu_entry_label() {
   case "$1" in
     mosquitomarchy) printf 'mosquitOmarchy' ;;
@@ -4382,7 +3414,6 @@ menu_entry_label() {
   esac
 }
 
-# menu_entry_zone <id> -- the menu section the entry sits in.
 menu_entry_zone() {
   case "$1" in
     mega-caffeine|live-mode-toggle) printf 'Trigger ▸ Toggle' ;;
@@ -4390,11 +3421,6 @@ menu_entry_zone() {
   esac
 }
 
-# menu_strip_key <jsonc> <key> -- delete the whole top-level object whose key is
-# <key>, braces included. The previous implementation took the marker's line
-# plus the SECOND line containing the marker as the block bounds, which only
-# worked for the two-line comment+key pairs the installer used to emit; a real
-# key appears once, so the bounds were empty and the strip always errored out.
 menu_strip_key() {
   local file="$1" key="$2"
   python3 - "$file" "$key" <<'PYEOF'
@@ -4424,9 +3450,6 @@ open(path, "w", encoding="utf-8").writelines(lines)
 PYEOF
 }
 
-# State of every stock preinstall for a picker/tool that wants the whole list:
-# installed/removable/protected. Setup itself lists the missing ones as
-# installable and greys the present ones, so this query stays a plain snapshot.
 cmd_preinstalls(){
   local p installed removable protected
   while read -r p; do
@@ -4453,10 +3476,6 @@ cmd_preinstalls_install(){
 
 cmd_menu_entries() {
   local how="${1:-list}" id mark tmp b present label
-  # Every entry mosquitOmarchy installs, not just the first four: the menu
-  # also carries the Audio Plugin Manager and JamJamJam rows, and a
-  # "Menu entries" screen that hides rows the user can see in their own menu
-  # is exactly what made it look broken.
   local -a NAMES=(mosquitomarchy audio-plugins move-converter live-mode live-mode-toggle mixbay jamjamjam mega-caffeine)
   case "$how" in
     list)
@@ -4481,23 +3500,11 @@ cmd_menu_entries() {
     restore)
       id="${2:?menu id required}"
       case "$id" in
-        # NOT the whole engine: `mosquitomarchy-setup.sh` with no target runs the
-        # launcher, does nothing without a tty and still exits 0, so this printed
-        # "menu re-added" while the entry stayed missing. The launcher row is part
-        # of the setup.mosquito.* block that install_menu_entry rewrites.
-        #
-        # That block is ATOMIC: install_menu_entry rewrites the whole of it, so
-        # restoring any one of its rows brings its siblings back too. The TUI
-        # re-lists straight after applying, so the rows show their real state
-        # again rather than the one that was asked for.
         mosquitomarchy|audio-plugins|move-converter|live-mode|mixbay|jamjamjam)
           install_menu_entry >/dev/null 2>&1 \
             && ok "menu re-added: $id" || warn "restore failed: $id" ;;
         mega-caffeine)  bash "$MEGA_CAFFEINE_DIR/setup-mega-caffeine.sh" >/dev/null 2>&1 \
           && ok "menu re-added: mega-caffeine" || warn "restore failed: mega-caffeine" ;;
-        # Its own module's installer, but WITHOUT -y: the sudoers part of it
-        # needs root and the password prompt is the point. --status is the
-        # cheap check first so a healthy install does not prompt for nothing.
         live-mode-toggle)
           if bash "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh" --status >/dev/null 2>&1; then
             bash "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh" >/dev/null 2>&1 \
@@ -4505,21 +3512,12 @@ cmd_menu_entries() {
           else
             warn "live-mode is not installed — run the live-mode module first"
           fi ;;
-        # NOT the module's own setup script: that one needs root (udev rule,
-        # chromium policy, ydotool NOPASSWD) so -y opens dialogs and then blocks
-        # on `sudo` for a password, and without a flag it refuses to start at
-        # all ("stdin without a TTY: a flag is required") -- the restore never
-        # worked. The Move Manager row lives in the setup.mosquito.* menu block,
-        # which install_menu_entry owns and rewrites idempotently without root.
       esac
       ;;
     *) err "menu-entries <list|strip|restore> <name>"; return 1 ;;
   esac
 }
 
-# cmd_theme_list_any — list ALL themes in ~/.config/omarchy/themes, including
-# stock symlinks. Used by "Remove Themes (any)" so the user can hide stock
-# themes they don't want to see.
 cmd_theme_list_any(){
   local dir="$HOME/.config/omarchy/themes" n
   [[ -d $dir ]] || exit 0
@@ -4529,8 +3527,6 @@ cmd_theme_list_any(){
   local want; want="$(norm "$cur")"
   while IFS= read -r n; do
     [[ -n $n ]] || continue
-    # Include symlinks (stock themes) — they are marked so the UI can show them
-    # differently, and removing one just deletes the symlink.
     local is_symlink=false
     [[ -L "$dir/$n" ]] && is_symlink=true
     jq -nc --arg name "$n" --argjson current "$([[ "$(norm "$n")" == "$want" ]] && echo true || echo false)" \
@@ -4539,31 +3535,23 @@ cmd_theme_list_any(){
   done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
 }
 
-# cmd_theme_remove_any <name...> — remove themes including stock symlinks.
-# For regular dirs it uses omarchy-theme-remove; for symlinks it just unlinks.
-# If a stock theme is not in the user dir, it is not removable (it lives in
-# /usr/share/omarchy/themes and is managed by Omarchy). The action reports this.
 cmd_theme_remove_any(){
   local user_dir="$HOME/.config/omarchy/themes" n rc=0
   (($#)) || { err "theme-remove-any: at least one theme required"; return 2; }
   for n in "$@"; do
     if [[ -L "$user_dir/$n" ]]; then
-      # Stock symlink in user dir: remove the symlink
       if rm -f "$user_dir/$n" 2>/dev/null; then
         echo "removed (stock): $n"
       else
         rc=1; echo "could not remove: $n" >&2
       fi
     elif [[ -d "$user_dir/$n" ]]; then
-      # User theme: use omarchy-theme-remove
       if omarchy-theme-remove "$n" >/dev/null 2>&1; then
         echo "removed: $n"
       else
         rc=1; echo "could not remove: $n" >&2
       fi
     elif [[ -d "/usr/share/omarchy/themes/$n" ]]; then
-      # Stock theme exists in Omarchy but not in user dir: cannot remove,
-      # it's managed by Omarchy. User would need to hide it via other means.
       echo "stock theme '$n' is not in your theme directory (managed by Omarchy)"
     else
       rc=1; echo "not a theme: $n" >&2
@@ -4573,12 +3561,6 @@ cmd_theme_remove_any(){
 }
 
 
-# ─── Read-only query cache ──────────────────────────────────────────────────
-# The repeated screens (Status, Health, Update, Backup options, backups) were
-# rebuilt by a fresh backend subprocess every time, and detection dominates
-# their cost. APM solved the same problem with a disk cache; the same idea
-# applies here. Entries are short-lived and every mutating action clears the
-# directory, so a cached answer can never survive an install/uninstall.
 MQ_QUERY_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/mosquitomarchy/query-cache"
 mq_cache_clear(){ rm -rf "$MQ_QUERY_CACHE" 2>/dev/null || true; }
 mq_cached(){
@@ -4598,10 +3580,6 @@ mq_cached(){
   return 1
 }
 
-# ── Extras → Cleanup temporary files ───────────────────────────────────────
-# One pass over the temp/install debris the apps leave behind. Every option
-# is independent (the TUI's Cleanup screen owns the toggles); the list passed
-# here is already in the logical order, so the report reads biggest first.
 
 cleanup_apm_bin(){
   local c
@@ -4628,8 +3606,6 @@ cleanup_mixbay_bin(){
   command -v mixbay-audio-foundation 2>/dev/null
 }
 
-# Leftovers from installs that were interrupted: the TUI scratch selections,
-# the Ableton staging dirs, aborted restore dirs. Nothing here is read back.
 cleanup_setup_cache(){
   local n=0 p
   while IFS= read -r -d '' p; do
@@ -4639,8 +3615,6 @@ cleanup_setup_cache(){
   while IFS= read -r -d '' p; do
     rm -rf -- "$p" 2>/dev/null && n=$((n + 1))
   done < <(find "$HOME" -maxdepth 6 -type d -name '.mosquitomarchy-restore.*' -print0 2>/dev/null || true)
-  # A stray TUI build dropped in ~/.cache by an interrupted build. It is a
-  # 20 MB ELF, never read by anything.
   if [[ -f "$HOME/.cache/mosquitomarchy-tui" ]]; then
     rm -f -- "$HOME/.cache/mosquitomarchy-tui" 2>/dev/null && n=$((n + 1))
   fi
@@ -4648,8 +3622,6 @@ cleanup_setup_cache(){
   ok "mosquitOmarchy setup cache: $n leftover item(s) removed."
 }
 
-# Caches that only exist to draw a list faster. All are regenerated on the
-# next screen, none is an input to an install.
 cleanup_lists_cache(){
   rm -rf -- "$HOME/.cache/mosquitomarchy/query-cache" 2>/dev/null || true
   find "$HOME/.cache/mosquitomarchy" -maxdepth 1 -type f -name 'tree-*' -delete 2>/dev/null || true
@@ -4699,9 +3671,6 @@ cleanup_apm_drives(){
   ok "APM Wine drive letters: $removed redundant mapping(s) removed, $skipped skipped (prefix in use or letter referenced)."
 }
 
-# Empty the wine prefix temps through APM, which owns the prefix list and the
-# same cleanup used by the APM menu. Named for mosquitOmarchy because it is a
-# main-TUI cleanup row, even though the work is delegated.
 cleanup_mq_prefix_temps(){
   local bin out n skipped
   bin="$(cleanup_apm_bin)" || { warn "APM not installed — wine prefix temps skipped."; return 0; }
@@ -4712,9 +3681,6 @@ cleanup_mq_prefix_temps(){
   ok "APM wine prefix temps: $n temp entr(y/ies) deleted, $skipped busy prefix(es) skipped."
 }
 
-# cleanup_vm_removable — one "path<TAB>size" line per file the VM cache clean
-# would remove. Complete ISOs referenced by a VM are never listed; VM disks and
-# configs are never touched.
 cleanup_vm_removable(){
   local root="${OMARCHY_VM_ROOT:-${MOSQUITO_VM_ROOT:-$HOME/VMs}}"
   local dir="${OMARCHY_VM_ISO_CACHE:-$HOME/.cache/omarchy-vm}"
@@ -4761,8 +3727,6 @@ cleanup_vm_removable(){
 
 cleanup_vm_bytes(){ cleanup_vm_removable 2>/dev/null | awk -F'\t' '{s+=$2} END{print s+0}'; }
 
-# Incomplete/interrupted VM downloads and stale temp files. Complete ISOs and
-# every VM disk/config are kept.
 cleanup_vm_cache(){
   local dir="${OMARCHY_VM_ISO_CACHE:-$HOME/.cache/omarchy-vm}"
   local before=0 after=0 freed=0 p _s
@@ -4796,7 +3760,6 @@ cleanup_mixbay_history(){
   fi
 }
 
-# ── Cleanup preview: how much the selected pass would free ────────────────────
 cleanup_sum_paths(){
   local t=0 p s
   for p in "$@"; do
@@ -4940,11 +3903,6 @@ case "$sub" in
   preinstalls-remove) mq_cache_clear; cmd_preinstalls_remove "$@" ;;
   preinstalls-install) mq_cache_clear; cmd_preinstalls_install "$@" ;;
   backup-options)
-    # Not mq_cached: the default ticks are "present on this machine", so a
-    # 600 s cache would keep offering a package that was just removed. The
-    # expensive part (the Uninstall tree) has its own fingerprint cache.
-    # `set +e` in a subshell keeps this script's errexit out of the tree
-    # builders, which were written to run inside mq_cached's `if`.
     ( set +e; cmd_backup_options ) ;;
   backup-opts)              cmd_backup_opts "${1:-get}" "${2:-}" ;;
   backup-sel)               cmd_backup_sel "${1:-get}" "${2:-}" ;;
@@ -4962,20 +3920,11 @@ case "$sub" in
   addons-reinstall)         cmd_addons_reinstall ;;
   fixes-run) mq_cache_clear; cmd_fixes_run "$@" ;;
   tweaks-run) mq_cache_clear; cmd_tweaks_run "$@" ;;
-  # DaVinci 780M profile: only ever reached from the explicit D key on the
-  # davinci row (never from a restore), so it can be non-interactive.
   davinci-alt-drivers) bash "$DAVINCI_DIR/setup-davinci.sh" --alt-drivers ;;
   davinci-alt-drivers-revert) bash "$DAVINCI_DIR/setup-davinci.sh" --alt-drivers-revert ;;
-  # REAPER theme + custom config: only ever reached from the explicit C key on
-  # the reaper row, never from a normal install/restore. C in Uninstall runs the
-  # same script backwards.
   reaper-custom-config) bash "$REAPER_DIR/setup-reaper-config.sh" "--fonts=${1:-system}" ;;
   reaper-custom-config-revert) bash "$REAPER_DIR/setup-reaper-config.sh" --revert ;;
-  # Read-only: can ReaPack + SWS be obtained (Downloads or GitHub)? The P prompt
-  # only mentions them when the answer is "missing".
   reaper-addons-status) bash "$REAPER_DIR/reaper-addons.bash" status ;;
-  # Read-only: is a REAPER process alive? The config install/restore must not
-  # rewrite files while REAPER has them open (it crashes the app).
   reaper-running) pgrep -x reaper >/dev/null 2>&1 && echo yes || echo no ;;
   theme-images)              cmd_theme_images "${1:-}" ;;
   theme-default-dir)         cmd_theme_default_dir "${1:-get}" "${2:-}" ;;
@@ -4993,15 +3942,7 @@ case "$sub" in
   uninstall) mq_cache_clear; cmd_uninstall "$@" ;;
   menu-entry) mq_cache_clear; cmd_menu_entry ;;
   add-shortcut) mq_cache_clear; cmd_add_shortcut ;;
-  # "$@" or the backup silently ignores EVERY option it is given: --vst=,
-  # --keepass=, --zen= and --selection= were all dropped on the floor, so the
-  # TUI's toggles (and the apps.selected tree it writes) never reached
-  # do_backup, which fell back to its own defaults.
   backup) mq_cache_clear; cmd_backup "$@" ;;
-  # No argument means "tell me", not "turn it on". The default was ${1:-on},
-  # so `crash-notify` READ as if the toasts were on even when the flag file
-  # said off -- which is how the agentic row kept claiming there was something
-  # to bring back after it had been taken away.
   crash-notify)             cmd_crash_notify "${1:-get}" ;;
   webapp-browsers)          cmd_webapp_browsers "${1:-list}" "${2:-}" ;;
   ai-removed)               mq_cached ai-removed 30 cmd_ai_removed ;;

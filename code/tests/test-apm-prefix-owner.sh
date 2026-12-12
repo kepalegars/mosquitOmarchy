@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# A plugin found through a prefix's symlinked VST folder must not be recorded
-# as owned by that prefix — all prefixes link to the same shared store, and the
-# first scan hit used to be ~/.wine, the gaming prefix.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

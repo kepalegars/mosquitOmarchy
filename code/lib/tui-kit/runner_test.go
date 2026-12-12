@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// TestRunnerShortcutsHint pins the runner hint contract: a running runner
-// only advertises cancel, and a finished runner advertises enter/esc to
-// leave the log.
 func TestRunnerShortcutsHint(t *testing.T) {
 	if got := NewRunner().ShortcutsHint(); !strings.Contains(got, "esc/h/q cancel") {
 		t.Fatalf("running hint = %q, want esc/h cancel", got)
@@ -27,9 +24,6 @@ func TestRunnerShortcutsHint(t *testing.T) {
 	}
 }
 
-// TestRunnerProgressMarkers pins the streamed-download channel: \001progress
-// lines feed Progress() and never pollute the visible log, values are capped
-// at 100, and \001progress -1 clears the bar.
 func TestRunnerProgressMarkers(t *testing.T) {
 	r := NewRunner()
 	if _, ok := r.Progress(); ok {
@@ -60,9 +54,6 @@ func TestRunnerProgressMarkers(t *testing.T) {
 	}
 }
 
-// TestWaitErrCleanExitWithWaitDelay pins the false-failure fix: a command that
-// exits 0 while a background child keeps its stdout open makes Wait return
-// exec.ErrWaitDelay, which must not be reported as a failed module.
 func TestWaitErrCleanExitWithWaitDelay(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "sleep 1 & exit 0")
 	pr, pw := io.Pipe()

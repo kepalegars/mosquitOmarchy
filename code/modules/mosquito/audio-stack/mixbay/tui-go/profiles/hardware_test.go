@@ -104,8 +104,6 @@ func TestValidateMeterBindingEdges(t *testing.T) {
 	}
 }
 
-// spec.upstream is part of the format (direct RME updates); it must survive
-// the strict key check like any other field.
 func TestParseAcceptsUpstream(t *testing.T) {
 	raw := `{"schema_version":1,"spec":{"id":"lab","display":"Lab","vendor":"Acme","num_inputs":1,"num_output_pairs":1,"backend":"alsa","version":"v1","caps":{"volume":true},"upstream":"https://raw.githubusercontent.com/kepalegars/mosquito-mixbay-profiles/main/cards/lab/card.json"},"ui":{"preset":"auto"}}`
 	if _, issues, err := Parse([]byte(raw)); err != nil {

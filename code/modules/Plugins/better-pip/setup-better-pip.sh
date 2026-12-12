@@ -1,27 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Mosquito Better PiP
-# =============================================================================
-# Fork of ricardo-ti.pip-solver (MIT, (c) 2026 Ricardo Franco)
-#   https://github.com/rfranco-ti/pip-solver
-#
-# Every picture-in-picture window (Firefox, Zen, Chromium, Brave, Edge, Meet):
-#   • floats, unpinned, on its own workspace — it no longer stays above every
-#     window and does not follow you when you switch workspaces;
-#   • keeps the video aspect ratio and a grabbable border;
-#   • holds an idle inhibitor while it exists (no screensaver / lock).
-#
-# Changes from upstream:
-#   • also matches the French/localized Zen title "Incrustation vidéo";
-#   • pinning removed (upstream kept the PiP always on top on every workspace).
-#
-# Usage:
-#   ./setup-better-pip.sh            # install + enable (idempotent)
-#   ./setup-better-pip.sh --remove   # disable + delete the plugin
-#
-# This is a normal mosquitOmarchy Setup module (row, category, backup entry and
-# update zone). The orchestrator calls it through run_better_pip.
-# =============================================================================
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 set -euo pipefail
 
@@ -384,8 +361,6 @@ retired=0
 retire_upstream && retired=1 || true
 reload_plugins
 
-# Stale rules from the upstream plugin stay in the compositor until a config
-# reload; the new service re-registers on configreloaded.
 if (( retired )); then
   hyprctl reload >/dev/null 2>&1 || true
 fi

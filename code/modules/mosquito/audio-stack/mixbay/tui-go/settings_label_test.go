@@ -19,8 +19,6 @@ func settingRow(t *testing.T, value string) tuikit.PickerItem {
 	return tuikit.PickerItem{}
 }
 
-// The connection notice row took a few names while chasing the watcher
-// switches; keep the one the user settled on.
 func TestConnectionNoticeSettingName(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if got := settingRow(t, "notify_cards").Display; got != "Notify when an interface is connected: on" {
@@ -28,8 +26,6 @@ func TestConnectionNoticeSettingName(t *testing.T) {
 	}
 }
 
-// Detection owns every watcher notice setting. With detection off, keeping
-// notices on screen is meaningless and must be greyed like the other two rows.
 func TestStickyNoticeGreyedWithDetection(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()

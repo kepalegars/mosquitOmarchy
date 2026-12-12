@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// The patchbay slot defaults to mixbay+qpwgraph: mosquito mixbay as the
-// session's desk tool plus qpwgraph as the PipeWire graph, parked together.
-// A fresh machine that never touched the settings must already prefer it.
 func TestThePatchbayDefaultsToBoth(t *testing.T) {
 	isolateSettings(t)
 	if got := defaultSettings().PatchbayApp; got != PatchbayBoth {
@@ -23,14 +20,12 @@ func TestThePatchbayDefaultsToBoth(t *testing.T) {
 	}
 }
 
-// An unrecognised value must fall back to the combo default, never to an app
-// name the launcher cannot resolve.
 func TestAnUnknownPatchbayValueFallsBackToBoth(t *testing.T) {
 	path := isolateSettings(t)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"peut-etre", "", "jack", "MIXBAY"} {
+	for _, v := range []string{"maybe", "", "jack", "MIXBAY"} {
 		if err := os.WriteFile(path, []byte("PATCHBAY_APP=\""+v+"\"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -40,8 +35,6 @@ func TestAnUnknownPatchbayValueFallsBackToBoth(t *testing.T) {
 	}
 }
 
-// The choice has to survive a write and a read, since the manager rewrites
-// the whole file on every settings change.
 func TestThePatchbayChoiceSurvivesAWriteAndARead(t *testing.T) {
 	isolateSettings(t)
 	s := defaultSettings()
@@ -54,8 +47,6 @@ func TestThePatchbayChoiceSurvivesAWriteAndARead(t *testing.T) {
 	}
 }
 
-// The row is on the manager's main page, showing the current choice so the
-// consequence (which apps a session parks) is obvious before activation.
 func TestThePatchbayHasARowOnTheMainPage(t *testing.T) {
 	isolateSettings(t)
 	m := initialModel()
@@ -70,8 +61,6 @@ func TestThePatchbayHasARowOnTheMainPage(t *testing.T) {
 	t.Fatal("no patchbay row on the main page")
 }
 
-// With neither mixbay nor qpwgraph on the machine, the routing and patchbay
-// rows stay greyed out and inert; installing either one re-enables them.
 func TestScratchpadRowsLockWithoutProviders(t *testing.T) {
 	isolateSettings(t)
 	old := lookPath
@@ -96,7 +85,6 @@ func TestScratchpadRowsLockWithoutProviders(t *testing.T) {
 	}
 }
 
-// With a provider present the rows are enabled again.
 func TestScratchpadRowsUnlockWithAProvider(t *testing.T) {
 	isolateSettings(t)
 	old := lookPath

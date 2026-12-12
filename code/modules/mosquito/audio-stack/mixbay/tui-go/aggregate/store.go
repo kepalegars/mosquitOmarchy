@@ -12,8 +12,6 @@ import (
 	"mosquitomarchy.local/mosquitomixbay-tui/patchbay"
 )
 
-// Dir is the aggregate store. It deliberately lives outside pipewire/ so the
-// patchbay preset reader never tries to parse these recipes.
 func Dir() string { return filepath.Join(config.Dir(), "aggregate") }
 
 func presetPath(name string) string { return filepath.Join(Dir(), name+".json") }
@@ -41,8 +39,6 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// Save writes a preset. Overwrite is refused by the TUI and allowed by the CLI
-// only when explicitly requested, the same split patchbay uses.
 func Save(p Preset, overwrite bool) error {
 	if err := p.Validate(); err != nil {
 		return err
@@ -62,7 +58,6 @@ func Save(p Preset, overwrite bool) error {
 	return writeAtomic(path, data)
 }
 
-// Load reads one named preset.
 func Load(name string) (Preset, error) {
 	if err := validName(name); err != nil {
 		return Preset{}, err
@@ -81,7 +76,6 @@ func Load(name string) (Preset, error) {
 	return p, nil
 }
 
-// List returns the saved recipes sorted by name.
 func List() ([]Preset, error) {
 	entries, err := os.ReadDir(Dir())
 	if os.IsNotExist(err) {
@@ -92,8 +86,6 @@ func List() ([]Preset, error) {
 	}
 	var out []Preset
 	for _, e := range entries {
-		// active.json, draft.json and labels.json are state, not recipes:
-		// they have no members and must not surface as "error: … no members".
 		switch e.Name() {
 		case "active.json", "draft.json", "labels.json":
 			continue
@@ -121,7 +113,6 @@ func stringsTrimSuffix(s, suffix string) string {
 	return s
 }
 
-// Delete removes a recipe. The active one cannot be deleted while loaded.
 func Delete(name string) error {
 	if err := validName(name); err != nil {
 		return err
@@ -174,8 +165,6 @@ func ClearActive() error {
 	return err
 }
 
-// Locked reports whether Live Mode froze aggregate changes. An explicit
-// per-session unlock is the only escape, exactly like pipewire-settings' L.
 func Locked() bool {
 	if _, err := os.Stat(lockPath()); err != nil {
 		return false
@@ -194,8 +183,6 @@ func SetLock(on bool) error {
 		if err := os.MkdirAll(Dir(), 0o755); err != nil {
 			return err
 		}
-		// A stale session unlock from a crashed session must not survive a new
-		// fence: start every session locked.
 		if err := os.Remove(unlockPath()); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -226,7 +213,6 @@ func SetUnlocked(on bool) error {
 	return err
 }
 
-// EnsureWritable is called by every mutating CLI action before any side effect.
 func EnsureWritable() error {
 	if Locked() {
 		return fmt.Errorf("aggregate devices are locked by Live Mode")

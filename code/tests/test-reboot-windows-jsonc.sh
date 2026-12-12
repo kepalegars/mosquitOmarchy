@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The reboot-into-Windows entry must install into an empty JSONC menu. The
-# generated last entry has a JSONC-valid trailing comma, which jq alone rejects.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,12 +27,10 @@ bash "$ROOT/code/modules/Plugins/reboot-into-windows/setup-reboot-into-windows.s
 grep -qF '"system.reboot-windows"' "$TMP/home/.config/omarchy/extensions/omarchy-menu.jsonc"
 ! grep -qF 'Generated menu is not valid JSONC' "$TMP/run.log"
 
-# The resulting JSONC is parseable after removing its permitted trailing comma.
 grep -v '^[[:space:]]*//' "$TMP/home/.config/omarchy/extensions/omarchy-menu.jsonc" \
   | python3 -c 'import re,sys; sys.stdout.write(re.sub(r",(\s*[}\]])", r"\1", sys.stdin.read()))' \
   | /usr/bin/jq empty
 
-# A genuinely malformed existing menu still fails safely and remains intact.
 printf '{\n  invalid jsonc\n}\n' > "$TMP/home/.config/omarchy/extensions/omarchy-menu.jsonc"
 cp "$TMP/home/.config/omarchy/extensions/omarchy-menu.jsonc" "$TMP/before.jsonc"
 if bash "$ROOT/code/modules/Plugins/reboot-into-windows/setup-reboot-into-windows.sh" >"$TMP/invalid.log" 2>&1; then

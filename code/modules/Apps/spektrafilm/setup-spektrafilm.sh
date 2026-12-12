@@ -1,29 +1,4 @@
 #!/usr/bin/env bash
-# setup-spektrafilm.sh — SpektraFilm OFX + standalone app (AUR git)
-#
-# Installs BOTH parts of SpektraFilm:
-#   1. the AUR package spektrafilm-git — the standalone film-simulation app
-#      (installed with yay), and
-#   2. the OFX plugins from a local zip (any version).
-#
-# Put the official SpektraFilm OFX zip in this folder before launching:
-#   spektrafilm-OFX-linux.zip   (or any file whose name contains "spektrafilm")
-# The script extracts it to a temporary folder, runs the install.sh the archive
-# contains (system install into /usr/OFX/Plugins), then deletes the extracted
-# files. Only the zip stays on disk, ready to reinstall or update later.
-#
-# The archive is the one from the official site:
-#   https://downloads.spektrafilm.114c.de/latest/spektrafilm-OFX-linux.zip
-#
-# Usage :
-#   ./setup-spektrafilm.sh             # interactive
-#   ./setup-spektrafilm.sh -y          # non-interactive (default choices)
-#   ./setup-spektrafilm.sh --status    # read-only report
-#   ./setup-spektrafilm.sh --remove    # remove the OFX bundles and the app
-#   ./setup-spektrafilm.sh -h          # help
-#
-# After installing, restart DaVinci Resolve (or the other OFX host) and look
-# for SpektraFilm in Color > Open FX.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/elevate.bash"
@@ -57,7 +32,6 @@ ask(){
   r="${r:-$def}"; [[ $r =~ ^[oOyY] ]]
 }
 
-# The zip to use: any *.zip whose name mentions spektrafilm, whatever version.
 find_zip(){
   local f
   for f in "$ZIP_DIR"/*.zip; do

@@ -2,7 +2,6 @@ package main
 
 import "testing"
 
-// Each page keeps its OWN sort, and it survives the visit.
 func TestSortIsPerPage(t *testing.T) {
 	if got := sortModesFor("uninstall"); len(got) != 2 {
 		t.Errorf("the uninstall page offers %d orders (%v), want vendor+name only", len(got), got)
@@ -11,8 +10,6 @@ func TestSortIsPerPage(t *testing.T) {
 		t.Errorf("the installed-plugins page offers %d orders, want 4", len(got))
 	}
 
-	// Stepping within a page wraps inside that page and never lands on an order
-	// the page does not offer.
 	cur := "vendor"
 	for i := 0; i < 6; i++ {
 		cur = stepSortModeFor("uninstall", cur, 1)
@@ -29,9 +26,6 @@ func TestSortIsPerPage(t *testing.T) {
 	}
 }
 
-// The two screens of the Fixes flow share one key on purpose — they are the
-// same page at two steps — but the three pages must not share with each other,
-// or they drift back into one value and `s` looks broken again.
 func TestPagesMapToDistinctKeys(t *testing.T) {
 	seen := map[string]screen{}
 	for _, s := range []screen{scrPluginList, scrUninstallPick, scrFixPluginPick, scrFixChoose} {

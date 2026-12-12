@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The native Move helper only installs an udev rule (no Wine DllOverride),
-# and must be idempotent/reversible without touching the real /etc.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +21,6 @@ bash "$SCRIPT" >/dev/null
 grep -q 'ATTR{idVendor}=="2982"' "$MOVE_UDEV_RULE"
 [[ $(bash "$SCRIPT" --check) == 'move-native: applied' ]]
 
-# Re-applying is a no-op.
 bash "$SCRIPT" >/dev/null
 [[ $(bash "$SCRIPT" --check) == 'move-native: applied' ]]
 

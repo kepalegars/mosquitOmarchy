@@ -7,12 +7,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Geometry guard for the splash and the panels: see the rule in
-// code/lib/tui-kit/responsive.go. The splash in particular was 13 rows at
-// every size — it concatenated the boxed mosquito and the subtitle wordmark
-// unconditionally — so in a short tile it overflowed the window and the
-// terminal scrolled it away on the one screen the user is guaranteed to see.
-
 func TestSplashFitsTheWindow(t *testing.T) {
 	for w := 20; w <= 200; w += 3 {
 		for h := 6; h <= 60; h += 2 {

@@ -9,8 +9,6 @@ func TestConfirmFocusYes(t *testing.T) {
 	}
 }
 
-// A cleanup prompt with a list keeps the list under the message and stays
-// scrollable without changing the Yes focus.
 func TestConfirmFocusYesWithList(t *testing.T) {
 	c := NewConfirm("Clean up?", "No", "Yes").FocusYes().
 		SetList("Selected cleanups", []string{"one", "two", "three"}, 2)

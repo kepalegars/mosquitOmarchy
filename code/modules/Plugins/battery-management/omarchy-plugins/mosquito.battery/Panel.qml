@@ -10,8 +10,6 @@ Panel {
   id: root
   moduleName: "mosquito.battery"
   ipcTarget: "mosquito.battery"
-  // manageIpc: false so this panel can own the single IpcHandler the target
-  // permits — needed for the togglePercentage method below.
   manageIpc: false
   property var batteryInfo: ({})
   property var profiles: []
@@ -21,16 +19,10 @@ Panel {
   property string focusRow: "profile"
   property string chargeLimitError: ""
   property bool cursorActive: false
-  // Last value of `battery-status --fingerprint`. Empty means "not seen yet", so
-  // the very first reading only establishes a baseline and does not count as a
-  // change (there is nothing stale to fix on the first paint).
   property string lastFingerprint: ""
   readonly property var batteryService: bar && bar.shell && typeof bar.shell.firstPartyServiceFor === "function"
     ? bar.shell.firstPartyServiceFor("omarchy.battery") : null
   readonly property bool showPercentage: setting("showPercentage", false) === true
-  // With the percentage shown the button paints a text block wider than an
-  // icon, so the open-panel mark takes the painted width instead of the
-  // icon-sized fraction of the slot the fallback assumes.
   readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.paintedContentWidth : 0
   readonly property bool batteryPresent: {
     var device = UPower.displayDevice
@@ -101,12 +93,6 @@ Panel {
     return device && device.isPresent && device.state === UPowerDeviceState.FullyCharged && !root.chargeThresholdActive
   }
   readonly property bool discharging: {
-    // Mosquito: "discharging" is what every label, phrase and profile choice
-    // keys off. Prefer the corrected state that battery-status --shell reports
-    // and only fall back to UPower.onBattery before that key has arrived.
-    // UPower treats any online USB supply as external power, so a bus-powered
-    // USB-C disk or hub flipped this to "not on battery" while the battery kept
-    // draining.
     var device = UPower.displayDevice
     if (!(device && device.isPresent)) return false
     var state = batteryInfo.state
@@ -114,9 +100,6 @@ Panel {
     if (state === "charging" || state === "full" || state === "holding" || state === "plugged") return false
     return !!UPower.onBattery
   }
-  // False from the moment external power arrives until the battery has had
-  // time to report a charge rate measured with it. Some batteries refresh
-  // the rate only every half minute, and until then it reads 0 W.
   property bool chargeRateFresh: true
   onDischargingChanged: {
     chargeRateFresh = discharging
@@ -135,7 +118,6 @@ Panel {
   readonly property bool batteryFull: fullyCharged || (!root.discharging && batteryFraction >= 1)
   readonly property bool batteryFlowIdle: batteryFull || chargeThresholdActive
 
-  // 0..1 charge level, used by the visual progress bar.
   readonly property real batteryFraction: {
     var d = UPower.displayDevice
     return Model.batteryFraction(d)
@@ -150,9 +132,6 @@ Panel {
     return root.bar ? root.bar.foreground : Commons.Color.foreground
   }
 
-  // Bar icon color, by power profile; the neutral fallback follows the
-  // wallpaper-adaptive bar foreground so it stays visible on any wallpaper.
-  // A critically low battery overrides the profile color.
   readonly property color batteryGlyphColor: {
     if (root.batteryPresent && Model.isLowBattery(root.batteryFraction)) return Qt.rgba(0.95, 0.20, 0.18, 1)
     if (root.activeProfile === "performance") return Qt.rgba(0.30, 0.60, 0.95, 1)
@@ -160,11 +139,8 @@ Panel {
     return root.bar ? root.bar.barForeground : Commons.Color.foreground
   }
 
-  // Mosquito: live CPU/GPU temperature line, read by battery-temps.
   property string tempText: ""
 
-  // Cute agent-flavored phrases shown in the hero status line, rotated on a
-  // timer so the panel feels alive when current is flowing (either direction).
   readonly property var chargingPhrases: [
     Commons.I18n.t("power.chargingPhrase1"),
     Commons.I18n.t("power.chargingPhrase2"),
@@ -189,7 +165,6 @@ Panel {
   ]
   property int phraseIndex: 0
 
-  // Whichever list is "active" given the current power state.
   readonly property var activePhrases: {
     if (fullyCharged) return []
     if (charging) return chargingPhrases
@@ -198,8 +173,6 @@ Panel {
   }
   readonly property bool rotatingPhrases: activePhrases.length > 0
 
-  // The battery script's readings in the current language's digits; the
-  // time field already comes translated, so it is shown as it arrives.
   function reading(raw) {
     return Model.localizeReading(raw, Commons.I18n.formatNumber)
   }
@@ -212,8 +185,6 @@ Panel {
     return modeLabel()
   }
 
-  // The battery history chart, rebuilt from the battery service's tallies
-  // only while the panel is open.
   property var usage: Model.usageChart(null, 0)
 
   function usageDuration(seconds) {
@@ -274,8 +245,6 @@ Panel {
 
   function updateBatteryInfo(raw) {
     var next = Model.parseKeyValue(raw)
-    // Keep last known good data if a refresh briefly returns nothing — happens
-    // around AC plug/unplug events. Avoids the section collapsing mid-transition.
     if (Object.keys(next).length === 0) return
     batteryInfo = next
     if (!limitProc.running && next.limit_state) {
@@ -290,8 +259,6 @@ Panel {
 
   function updateProfiles(raw) {
     var parsed = Model.parseProfiles(raw, profileIndex)
-    // Same guard as battery: preserve the last known profile list across
-    // transient empty payloads so the buttons don't blink out.
     if (parsed.profiles.length === 0) return
     profiles = parsed.profiles
     activeProfile = parsed.activeProfile
@@ -302,14 +269,8 @@ Panel {
     }
   }
 
-  // Mosquito: Live Mode holds the machine at `performance` and re-asserts it,
-  // so a profile click used to appear to work then silently revert.
-  // power-helper asks first and only applies on Yes; No leaves the profile
-  // where it was (POWER_PROFILE_PROMPT="no" turns the question off).
   function setProfile(profile) {
     if (!profile || actionProc.running) return
-    // Reflect the chosen profile immediately; on failure or daemon change, the
-    // exit/reactive handlers reconcile back to the true active profile.
     deferredProfile = ""
     activeProfile = profile
     var idx = profiles.indexOf(profile)
@@ -354,9 +315,6 @@ Panel {
   onOpenedChanged: {
     if (opened) {
       if (!batteryPresent) {
-        // Deferred: closing here writes the very property whose change
-        // is being notified, which QML reports as a binding loop for
-        // Panel.opened on every open attempt without a battery.
         Qt.callLater(function() { root.close() })
         return
       }
@@ -396,11 +354,6 @@ Panel {
 
   Process {
     id: batteryProc
-    // Mosquito's battery-status instead of omarchy-battery-status: the stock
-    // one reads a USB-C PERIPHERAL as a charger and reports a blank time / 0.0W
-    // / no charging icon on real USB-C PD chargers that never flip the AC flag.
-    // Same --shell contract, corrected state, no invented number, plus the
-    // 4.6 health / charge-limit / sleep keys the panel below reads.
     command: ["battery-status", "--shell"]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateBatteryInfo(text) }
     onExited: {
@@ -408,12 +361,6 @@ Panel {
     }
   }
 
-  // ---- self-refreshing on plug / unplug ---------------------------------
-  // The bar icon is drawn from batteryInfo.state, which only batteryProc
-  // updates, and batteryProc runs on a timer that exists only while the panel
-  // is OPEN. Poll a cheap digest of every sysfs input the probe reads; only
-  // when it MOVES does the full probe run, so the icon is correct with the
-  // panel shut.
   Process {
     id: fingerprintProc
     command: ["battery-status", "--fingerprint"]
@@ -444,7 +391,6 @@ Panel {
     }
   }
 
-  // Live CPU/GPU temperatures, on top of the 5 s panel refresh.
   Process {
     id: tempProc
     command: ["battery-temps"]
@@ -500,9 +446,6 @@ Panel {
 
   Timer { interval: 5000; running: root.opened; repeat: true; onTriggered: root.refresh() }
 
-  // Rotate the status phrase while the panel is open and we're in a
-  // rotating state (charging or on battery). The text swap is wrapped in a
-  // fade so the changeover reads as one organism rather than a hard cut.
   Timer {
     id: phraseTimer
     interval: 2800
@@ -530,9 +473,6 @@ Panel {
     }
   }
 
-  // If we leave a rotating state mid-swap, halt the animation and snap back
-  // to full opacity so "FULLY CHARGED" is legible immediately rather than
-  // appearing dimmed.
   Connections {
     target: root
     function onRotatingPhrasesChanged() {
@@ -588,7 +528,6 @@ Panel {
         anchors.top: parent.top
         spacing: Style.space(14)
 
-        // ---------- Hero: battery icon · title/status · percentage ----------
         Item {
           width: parent.width
           implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, heroPercent.implicitHeight)
@@ -656,7 +595,6 @@ Panel {
           }
         }
 
-        // ---------- Battery progress bar (+ optional charge limit tick) ----------
         Item {
           width: parent.width
           implicitHeight: Style.space(12)
@@ -683,7 +621,6 @@ Panel {
             Behavior on width { NumberAnimation { duration: Style.duration(320); easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: Style.duration(220) } }
 
-            // Subtle pulse while charging — visible signal that energy is flowing in.
             SequentialAnimation on opacity {
               running: root.charging && !root.fullyCharged && root.opened && !Style.reduceMotion
               loops: Animation.Infinite
@@ -693,7 +630,6 @@ Panel {
             }
           }
 
-          // Mark the charge limit stop directly on the bar when actively enforcing it.
           Rectangle {
             visible: opacity > 0
             width: Math.max(2, Style.space(2))
@@ -708,12 +644,6 @@ Panel {
           }
         }
 
-        // ---------- Stats (+ optional shallow-sleep warning) ----------
-        // Visibility is intentionally only gated by "we've ever loaded data" so
-        // the section never collapses mid-transition. fullyCharged is *not* part
-        // of the condition: UPower briefly reports FullyCharged on plug-in when
-        // the battery sits above the charge-control start threshold, and we
-        // refuse to flicker the whole panel for that ~1s window.
         Column {
           visible: root.batteryInfo.percentage !== undefined
           width: parent.width
@@ -732,7 +662,6 @@ Panel {
                 label: Commons.I18n.t("power.batteryHealth")
                 value: root.reading(root.batteryInfo.health)
               }
-              // Mosquito: live CPU/GPU temperature (battery-temps).
               InfoPair { visible: root.tempText !== ""; label: "Temps"; value: root.tempText }
             }
 
@@ -802,7 +731,6 @@ Panel {
           }
         }
 
-        // ---------- Last 24 hours: level, external power, screen-on time ----------
         PanelSeparator {
           foreground: root.bar.foreground
         }
@@ -822,9 +750,6 @@ Panel {
             fontFamily: root.bar.fontFamily
           }
 
-          // One column per hour, oldest first in every language: the level as
-          // a bar (dimmed where it is only the line between two readings) over
-          // a strip for the part of the hour on external power.
           Item {
             id: usageChart
             width: parent.width
@@ -887,7 +812,6 @@ Panel {
               hoverEnabled: true
             }
 
-            // Follows the hovered hour: its time and the level's change over it.
             PanelToolTip {
               visible: usageSection.hovered !== null
               delay: 0
@@ -899,7 +823,6 @@ Panel {
                 if (!hour) return ""
                 var from = root.usageTime(hour.start)
                 var to = root.usageTime(hour.start + 3600)
-                // A single-digit change keeps a decimal, unless that decimal is zero.
                 var change = Math.abs(hour.change) < 9.95 ? Math.round(hour.change * 10) / 10 : Math.round(hour.change)
                 if (hour.level < 0 || change === 0) return Commons.I18n.t("power.usageHourEmpty").arg(from).arg(to)
                 return (change > 0 ? Commons.I18n.t("power.usageHourGained") : Commons.I18n.t("power.usageHourUsed"))
@@ -926,7 +849,6 @@ Panel {
           }
         }
 
-        // ---------- Battery saver: charge limit toggle (+ contextual one-time top-up) ----------
         PanelSeparator {
           visible: root.chargeLimitSupported
           foreground: root.bar.foreground
@@ -943,7 +865,6 @@ Panel {
             fontFamily: root.bar.fontFamily
           }
 
-          // The two switches sit as close as the battery stats lines above.
           Column {
             width: parent.width
             spacing: Style.spacing.labelGap
@@ -981,13 +902,9 @@ Panel {
               }
             }
 
-            // Collapsing container matching the Wi-Fi band pills so toggling the
-            // charge limit smoothly slides the section below instead of snapping.
             Item {
               id: topUpClip
               width: parent.width
-              // Clip only while collapsing/expanding so topUpSwitch's outer cursor
-              // ring isn't trimmed along the right/vertical edges at rest.
               clip: height < topUpRow.implicitHeight
               visible: height > 0
               height: root.showTopUpButton ? topUpRow.implicitHeight : 0
@@ -1058,7 +975,6 @@ Panel {
           }
         }
 
-        // ---------- Power profile picker ----------
         PanelSeparator {
           foreground: root.bar.foreground
         }

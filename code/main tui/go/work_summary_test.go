@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// Every run must end with the operation it was announced as, plus a duration.
-// The point is the pairing: the Working screen title and the end prompt both
-// read workOp, so they cannot drift apart.
 func TestWorkFinishedTextNamesTheOperation(t *testing.T) {
 	cases := []struct {
 		sub  string
@@ -41,7 +38,6 @@ func TestWorkFinishedTextNamesTheOperation(t *testing.T) {
 	}
 }
 
-// A model built without startWorking must not report "in 2562047h…".
 func TestWorkFinishedTextWithoutStartTime(t *testing.T) {
 	m := model{workOp: "Update"}
 	if got := m.workFinishedText(false); got != "Update finished in 0s" {

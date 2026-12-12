@@ -169,13 +169,13 @@ Last reviewed: 2026-11-03.
 - [x] **Mixbay — aggregate devices + drift correction** (shipped 2026-11-27:
       `mixbay/docs/AUDIO-PROTOCOLS-LINUX.md` §6 design implemented as
       `tui-go/aggregate/` + `Devices → Aggregate devices`; combine-stream,
-      drift flags, selector multi-clés, lock Live Mode, garde patchbay et
-      guard `pw-mon`). La source de sync est **détectée**, pas forcée (aucun
-      `priority.driver` global écrit) : le drift est ON par défaut, OFF quand
-      `clock.name` est partagé. Santé affichée : taux, quantum, flags de
-      resampling et liens — pas de ppm/xruns fiables sans outil supplémentaire,
-      et aucun bit-perfect promis. Reste la validation matérielle : deux cartes
-      USB de clocks différentes, puis une paire word-clockée.
+      drift flags, multi-key selector, Live Mode lock, patchbay guard and
+      `pw-mon` guard). The sync source is **detected**, not forced (no global
+      `priority.driver` written): drift is ON by default, OFF when
+      `clock.name` is shared. Health shown: rate, quantum, resampling and link
+      flags — no reliable ppm/xruns without an extra tool, and no bit-perfect
+      promise. Hardware validation remains: two USB cards with different
+      clocks, then a word-clocked pair.
 - [ ] **Mixbay — dedicated aggregate UI that fits every situation** (follow-up
       to the read-only `scrAggregateDetail` page). Today that page reuses the
       EVO 8 picker grid: one block per member, filled circles, and the tree

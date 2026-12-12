@@ -11,8 +11,6 @@ import (
 func ugmModel(t *testing.T) model {
 	t.Helper()
 	m := initialModel()
-	// A locally installed profile can override the preset; these panel tests
-	// describe the native UGM frame, so bind it explicitly.
 	m.preset, m.blocks = "ugm192", presetBlocks("ugm192")
 	m.deviceID = drivers.DevUGM192
 	m.nav = []screen{scrDevices, scrControls}
@@ -40,9 +38,6 @@ func TestUGMVolumeFraction(t *testing.T) {
 	}
 }
 
-// The panel is the EVO 4 frame with only the software control: no ALSA/model
-// subtitle, no LEVELS card on the controls page, no save/load, and q close on
-// the separator line like the other card interfaces.
 func TestUGMPanelUsesEvoFrame(t *testing.T) {
 	out := stripANSI(ugmModel(t).ugmView())
 	for _, want := range []string{
@@ -63,8 +58,6 @@ func TestUGMPanelUsesEvoFrame(t *testing.T) {
 	}
 }
 
-// The Levels tab is the EVO 8 vertical meter page: dB barometer, Capture
-// group (IN1/IN2) and Playback group (OUT1/OUT2).
 func TestUGMLevelsTabListsChannels(t *testing.T) {
 	m := ugmModel(t)
 	m.evo.window = evoWinLevels

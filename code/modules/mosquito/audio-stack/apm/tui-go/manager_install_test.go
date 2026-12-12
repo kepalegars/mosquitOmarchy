@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// A MANAGER install produces no plugin, so there is no list value to offer
-// fixes for — but the run is a success and must not read as "the step failed".
 func TestManagerMarkerIsRead(t *testing.T) {
 	out := "manager installed into the prefix and tracked: Kilohearts\n" +
 		"installed-manager: /p/drive_c/ProgramData/Kilohearts/Kilohearts Installer.exe\n" +

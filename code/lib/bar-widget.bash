@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Keep exactly ONE widget from a plugin family in the Omarchy bar layout,
-# adopting the original plugin's entry in place so the replacement keeps its
-# position and inline settings.
-#
-# Usage: mq_normalize_bar_widget <shell.json> <user> <suffix> [canonical-id] [extra-id…]
-#
-# <suffix> matches omarchy.<suffix>, custom.<suffix> and <user>.<suffix>.
-# The merged battery widget also adopts the stock battery family, whose bar
-# entry lived under a different suffix in older Omarchy releases.
-#
-# This edits shell.json directly on purpose: `omarchy bar` can put, move and
-# set a widget, but it has no rename, no remove, and no way to carry an
-# existing entry's inline settings onto its replacement. Those three are the
-# whole job here. Callers use `omarchy bar put` for the one case it does cover
-# (no entry at all) and fall back to an append when the shell is not running.
 
 mq_normalize_bar_widget(){
   python3 - "$1" "$2" "$3" "${@:4}" <<'PY'

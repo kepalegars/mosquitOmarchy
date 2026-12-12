@@ -7,17 +7,11 @@ import (
 	"mosquitomarchy.local/tui-kit"
 )
 
-// Leaving the untracked page with Esc must show the MAIN MENU.
-//
-// m.picker is one field every screen writes to, so the orphan rows stayed on
-// it: the menu rendered with the plugin NAMES where its own options belonged,
-// and it took two more Esc presses to get back a usable menu.
 func TestEscFromUntrackedShowsTheMainMenu(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40
 	m.nav = []screen{scrMain, scrReconcileOrphansTick}
 
-	// The orphan page fills the shared picker with its own rows.
 	m.picker = tuikit.NewPicker("Found on disk but not tracked",
 		[]tuikit.PickerItem{
 			{Display: "iZotope/Neutron 5.vst3", Value: "a"},
@@ -43,8 +37,6 @@ func TestEscFromUntrackedShowsTheMainMenu(t *testing.T) {
 	}
 }
 
-// The same leak in the other direction: entering a screen and coming back must
-// not hand the main menu somebody else's rows either.
 func TestPushThenPopRestoresTheMainMenu(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 120, 40

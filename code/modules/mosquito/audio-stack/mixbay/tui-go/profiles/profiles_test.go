@@ -76,7 +76,6 @@ func TestEffectiveMergesSparseOverride(t *testing.T) {
 	if meta.Source != "local" {
 		t.Fatalf("meta source = %q", meta.Source)
 	}
-	// Upstream stays intact: a later repo update does not absorb the tweak.
 	raw, err := os.ReadFile(upstreamFile("quantum-es4"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +103,6 @@ func TestEmbeddedCardCanBeUninstalledAndStaysRemoved(t *testing.T) {
 	if _, _, err := Effective("evo8"); err == nil {
 		t.Fatal("uninstalled card is still effective")
 	}
-	// Reading the store seeds missing embedded cards, but never a removed one.
 	for _, c := range LocalCards() {
 		if c.Spec.ID == "evo8" {
 			t.Fatal("seeding restored a removed card")
@@ -193,7 +191,6 @@ func TestImportAndUpdate(t *testing.T) {
 	if got.Spec.Version != "v1.0.0" || meta.Revision != "r1" || meta.Source != "repo" {
 		t.Fatalf("effective = %+v meta=%+v", got.Spec, meta)
 	}
-	// A second import updates in place and keeps user overrides.
 	if err := SaveUserLayout("quantum-es4", []byte(`{"preset":"auto"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +201,6 @@ func TestImportAndUpdate(t *testing.T) {
 	if eff, _, _ := Effective("quantum-es4"); eff.Preset() != "auto" {
 		t.Fatal("update destroyed the user override")
 	}
-	// Corrupt digest is refused.
 	index.Cards[0].SHA256 = "0000000000000000000000000000000000000000000000000000000000000000"
 	if _, err := Import(context.Background(), []string{"quantum-es4"}); err != nil {
 		t.Fatal(err)
@@ -476,9 +472,6 @@ func TestLegacyBetaMigration(t *testing.T) {
 	}
 }
 
-// A card that ships in the binary installs offline and without waiting on the
-// repo: the Move gets its profile the moment it is plugged in, even with no
-// network. An installed card still takes the repo path (updates).
 func TestImportNativeCardNeedsNoNetwork(t *testing.T) {
 	testHome(t)
 	t.Setenv("MIXBAY_PROFILES_URL", "http://127.0.0.1:1")
@@ -507,8 +500,6 @@ func TestImportNativeCardNeedsNoNetwork(t *testing.T) {
 	}
 }
 
-// Uninstalling the Move profile must release its audio pin before the helper is
-// deleted, otherwise the graph stays at 44.1 kHz with nothing left to undo it.
 func TestRemoveMoveReleasesFirst(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -536,8 +527,6 @@ func TestRemoveMoveReleasesFirst(t *testing.T) {
 	}
 }
 
-// Two profiles for the same box are duplicates by USB identity even when their
-// display names differ; the same vendor with another product is not.
 func TestDuplicatesByUSBIdentity(t *testing.T) {
 	testHome(t)
 	mk := func(id, display, pid string) {
@@ -563,8 +552,6 @@ func TestDuplicatesByUSBIdentity(t *testing.T) {
 	}
 }
 
-// The index is the root of trust: plain http would let a MITM swap both the
-// index and the files it checksums.
 func TestSetRepoURLRequiresHTTPS(t *testing.T) {
 	t.Setenv("MIXBAY_CONFIG_DIR", t.TempDir())
 	if _, err := SetRepoURL("http://example.com/mirror"); err == nil {

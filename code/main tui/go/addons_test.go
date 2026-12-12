@@ -103,7 +103,6 @@ func TestAddonsSearchShortcutAndFilter(t *testing.T) {
 	if got := strings.Count(m.filterBarLine(), "\n"); got != filterZoneRows-1 {
 		t.Fatalf("search frame has %d rows, want %d", got+1, filterZoneRows)
 	}
-	// Like Setup/Uninstall: opening the field alone must not flatten the tree.
 	folders := 0
 	for _, it := range m.addonsPicker.items {
 		if it.Folder {

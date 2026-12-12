@@ -7,8 +7,6 @@ import (
 	tuikit "mosquitomarchy.local/tui-kit"
 )
 
-// The Cleanup settings page is all-on except the one option that can invalidate
-// a stored Wine reference, and "Cleanup now!" sits immediately before Back.
 func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 	m := initialModel()
 	if len(m.cleanupOpts) != len(cleanupOrder) {
@@ -20,7 +18,6 @@ func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 			t.Fatalf("%s = %v, want %v", id, m.cleanupOpts[id], want)
 		}
 	}
-	// The temp row sits directly under the drive-letter row.
 	for i, id := range cleanupOrder {
 		if id == "apm-drives" {
 			if i+1 >= len(cleanupOrder) || cleanupOrder[i+1] != "apm-prefix-temps" {
@@ -30,7 +27,6 @@ func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 		}
 	}
 
-	// Enter on the drive-letter toggle flips only the local option set.
 	m.nav = []screen{scrMain, scrSettings, scrCleanup}
 	m, _ = m.update(tuikit.PickerToggleOptionMsg{
 		Value: "cleanup:apm-drives", Next: true, Previous: false,
@@ -38,7 +34,6 @@ func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 	if !m.cleanupOpts["apm-drives"] {
 		t.Fatal("drive-letter toggle did not turn on")
 	}
-	// The permament-delete row is also opt-in; enable it for the all-on check.
 	m, _ = m.update(tuikit.PickerToggleOptionMsg{
 		Value: "cleanup:apm-prefix-temps", Next: true, Previous: false,
 	})
@@ -74,8 +69,6 @@ func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 	}
 }
 
-// The "Cleanup now!" row must open a confirmation with the measured size, the
-// free space and the Yes button focused, before anything is deleted.
 func TestCleanupPreviewOpensConfirmWithSizes(t *testing.T) {
 	m := initialModel()
 	m.nav = []screen{scrMain, scrSettings, scrCleanup}

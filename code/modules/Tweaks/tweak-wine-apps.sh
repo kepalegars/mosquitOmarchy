@@ -1,35 +1,4 @@
 #!/usr/bin/env bash
-# =============================================================================
-# mosquitOmarchy - Wine: promote installer shortcuts into the Omarchy app menu
-# =============================================================================
-# A Windows installer publishes its Start-Menu shortcuts, and Wine copies them
-# into ~/.local/share/applications/wine/Programs/<vendor>/<app>/*.desktop.
-# They work, but they live in a "Wine/Programs" tree and use the installer's
-# raw name/icon. This tweak turns each real application shortcut into a normal
-# top-level app entry (so it shows in the Apps menu), copies/uses its icon, and
-# moves the original Wine .desktop to the desktop trash.
-#
-# It is not a permanent converter daemon:
-#   * a systemd .path unit watches the Wine applications tree;
-#   * a change starts a one-shot watcher service, which exits immediately when
-#     no Wine process is running (so it does nothing outside a Wine wizard);
-#   * while a Wine process is alive it follows the tree with inotifywait (or a
-#     2 s poll fallback) and converts entries as soon as they are written;
-#   * an APM install is detected and skipped entirely: APM removes its own
-#     launcher entries, and this script must never race it.
-#
-# Uninstallers, "Manual"/readme entries, NoDisplay file associations and
-# non-Wine entries are never promoted. The source .desktop is moved with
-# `gio trash` (fallback `trash-put`); if neither exists it is left in place.
-#
-# Usage:
-#   ./tweak-wine-apps.sh              # install + convert current entries
-#   ./tweak-wine-apps.sh --scan       # convert once (only during a Wine run)
-#   ./tweak-wine-apps.sh --scan --force  # convert current entries now
-#   ./tweak-wine-apps.sh --watch      # internal: watcher service
-#   ./tweak-wine-apps.sh --status
-#   ./tweak-wine-apps.sh --remove     # remove watcher/units (entries kept)
-# =============================================================================
 set -uo pipefail
 
 G='\033[1;32m'; B='\033[1;34m'; Y='\033[1;33m'; R='\033[1;31m'; N='\033[0m'
@@ -81,20 +50,15 @@ slugify(){
     | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
 }
 
-# read_key <key> <file>: one Desktop Entry value, quotes stripped.
 read_key(){
   local key="$1" file="$2" v
   v="$(grep -m1 -iE "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | sed 's/^[^=]*=[[:space:]]*//' | tr -d '\r')"
-  # Only a value wrapped in quotes loses them. Exec= usually contains its own
-  # quoted Windows paths, and stripping those turns a valid command into a
-  # truncated one.
   if [[ $v == \"*\" && $v == *\" ]]; then
     v="${v#\"}"; v="${v%\"}"
   fi
   printf '%s' "$v"
 }
 
-# skip_entry <name> <source>: true for things that are not real app entries.
 skip_entry(){
   local name="$1" src="$2"
   [[ -n $name ]] || return 0
@@ -106,7 +70,6 @@ skip_entry(){
   return 1
 }
 
-# icon_for <source.desktop> <slug>: an icon name or an absolute path.
 icon_for(){
   local src="$1" slug="$2" icon ext
   icon="$(read_key Icon "$src")"
@@ -132,11 +95,9 @@ icon_for(){
     esac
     printf '%s' "$icon"; return 0
   fi
-  # A theme icon name ("wine", "applications-games", ...) is already usable.
   printf '%s' "$icon"
 }
 
-# Move the source entry to the desktop trash; never delete it outright.
 trash_source(){
   local src="$1"
   if command -v gio >/dev/null 2>&1 && gio trash -- "$src" 2>/dev/null; then
@@ -255,16 +216,11 @@ watch_loop(){
   apm_busy && exit 0
   wine_active || exit 0
   convert_all
-  # New app directories appeared: include them in the path unit for the next
-  # run, then follow this run with inotifywait.
   if [[ $SELF == "$DEPLOYED" || -x $DEPLOYED ]]; then
     write_units
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   if command -v inotifywait >/dev/null 2>&1; then
-    # One-shot inotifywait (no -m): it returns after the first event, or after
-    # 60 s idle. The outer loop re-scans and restarts it, and exits as soon as
-    # Wine ends — so no watcher lingers after the wizard.
     while wine_active && ! apm_busy; do
       convert_all
       inotifywait -q -t 60 -r -e close_write,create,moved_to --format '%w%f' "$WINE_ROOT" 2>/dev/null |
@@ -308,8 +264,6 @@ do_apply(){
   else
     convert_all
   fi
-  # The tree changed (sources trashed, publisher dirs pruned); regenerate the
-  # watched directory list so the next wizard is covered even in a new app dir.
   write_units
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   ok "Wine app-menu promotion installed (uninstallers/manual entries and APM installs are skipped)."

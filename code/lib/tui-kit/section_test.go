@@ -18,8 +18,6 @@ func TestSectionLabelUsesTheBackBlockWithoutToggle(t *testing.T) {
 	if lipgloss.Width(label) != lipgloss.Width(plain) {
 		t.Fatalf("ANSI changed the width: %q", label)
 	}
-	// Exactly the Back row's block, but the fixed (never selected) variant:
-	// no inversion, no rounded border of its own.
 	if label != terminalRowStyle(true, false).Render("Aggregate devices") {
 		t.Fatalf("section label drifted from the Back block: %q", label)
 	}

@@ -18,8 +18,6 @@ import (
 
 func demoStatus(t *testing.T, id string) drivers.Status {
 	t.Helper()
-	// Force demo mode even where a real /dev/evo* node exists, so the
-	// assertions below always exercise the demo path deterministically.
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
 	d, err := drivers.Open(id)
 	if err != nil {
@@ -39,8 +37,6 @@ func TestControlItemsEVO8(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	st := demoStatus(t, drivers.DevEVO8)
 	items := controlItems(st, nil, "")
-	// Sections: INPUTS + OUTPUTS + ACTIONS headings, 4 inputs x
-	// (gain+mute+48V), 2 pairs x (vol+mute), mixer + save + load + back.
 	want := 3 + 4*3 + 2*2 + 4
 	if len(items) != want {
 		t.Errorf("evo8 control rows = %d, want %d", len(items), want)
@@ -83,8 +79,6 @@ func TestControlItemsALSAShowsNoGainRows(t *testing.T) {
 	}
 }
 
-// q on a plain picker cancels like esc/h: the kit emits a Canceled result
-// that the host must turn into a pop on every list screen.
 func TestQPopsPlainPickerScreens(t *testing.T) {
 	for _, screenID := range []screen{scrSettings, scrAggregate, scrFoundation, scrFoundationDefault, scrAddInterface, scrLibrary} {
 		m := initialModel()
@@ -102,7 +96,6 @@ func TestQPopsPlainPickerScreens(t *testing.T) {
 	}
 }
 
-// h moves between columns on the EVO grid; q closes the card from any page.
 func TestEvoHColumnsAndQCloses(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evoKey("l")
@@ -121,7 +114,6 @@ func TestEvoHColumnsAndQCloses(t *testing.T) {
 	}
 }
 
-// Levels is the only page without columns: there h is back to Controls.
 func TestEvoLevelsHBackToControls(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evo.setWindow(evoWinLevels)
@@ -131,8 +123,6 @@ func TestEvoLevelsHBackToControls(t *testing.T) {
 	}
 }
 
-// The UCX II has no TUI controls: its menu is the oscmix actions, listed
-// flat, with an unindented way back.
 func TestControlItemsFirefaceShowsOscmix(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	st := demoStatus(t, drivers.DevFireface)
@@ -153,7 +143,6 @@ func TestControlItemsFirefaceShowsOscmix(t *testing.T) {
 			t.Errorf("UCX II controls missing %q", want)
 		}
 	}
-	// Web UI first, GTK second, Qt third (the Qt preview is the odd one out).
 	var order []string
 	for _, it := range items {
 		if strings.HasPrefix(it.Value, "ui:") {
@@ -164,7 +153,6 @@ func TestControlItemsFirefaceShowsOscmix(t *testing.T) {
 	if strings.Join(order, ",") != strings.Join(wantOrder, ",") {
 		t.Errorf("action order = %v, want %v", order, wantOrder)
 	}
-	// The default-UI selector sits right before Back, named from the profile.
 	if !found[uiRowValue] {
 		t.Errorf("UCX II controls missing the default UI row")
 	}
@@ -184,8 +172,6 @@ func TestControlItemsFirefaceShowsOscmix(t *testing.T) {
 	}
 }
 
-// Qt is only offered when the AppImage exists: the selector cycles through
-// UIs that work, never a greyed one.
 func TestCardUIsOmitUninstalledQt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	c, ok := profiles.NativeCard(drivers.DevFireface)
@@ -213,8 +199,6 @@ func TestCardUIsOmitUninstalledQt(t *testing.T) {
 	}
 }
 
-// Enter and the horizontal arrows share one selector, and the choice lands in
-// ui.json so "Open UI & Use it" can read it.
 func TestDefaultUICyclesAndPersists(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := model{nav: []screen{scrControls}, deviceID: drivers.DevFireface, ui: loadUIPrefs()}
@@ -241,7 +225,6 @@ func TestMixerItemsBusSelectorFirst(t *testing.T) {
 	if !strings.Contains(items[0].Display, "MIX 3|4") {
 		t.Errorf("bus 1 should display MIX 3|4, got %q", items[0].Display)
 	}
-	// Bus 1 routes carry the @1 suffix.
 	found := false
 	for _, it := range items {
 		if strings.HasPrefix(it.Value, "mix:") && strings.HasSuffix(it.Value, "@1") {
@@ -292,11 +275,6 @@ func TestDbFmt(t *testing.T) {
 	}
 }
 
-// A modal prompt (quit, 48V…) must sit dead-center in the window, never
-// glued to a corner: measure equal-ish blank margins on all four sides.
-// Goes through the full View (not just centerModal): the bug was View
-// trimming the modal's bottom padding and re-centering the shorter block,
-// which pushed every prompt down.
 func TestConfirmModalIsCentered(t *testing.T) {
 	m := initialModel()
 	m.w, m.h = 100, 30
@@ -326,7 +304,6 @@ func TestConfirmModalIsCentered(t *testing.T) {
 	if abs(topBlank-botBlank) > 1 {
 		t.Errorf("modal not vertically centered: %d blank rows above, %d below", topBlank, botBlank)
 	}
-	// Horizontally: the first content row must start well past column 0.
 	for _, l := range lines {
 		if s := strings.TrimSpace(stripANSI(l)); s != "" {
 			lead := len(l) - len(strings.TrimLeft(l, " "))
@@ -338,9 +315,6 @@ func TestConfirmModalIsCentered(t *testing.T) {
 	}
 }
 
-// The EVO screens are the evotui port: render both devices on both tabs and
-// check the frame appears, fits the window, and carries evotui's own chrome
-// (tab bar, boxed cards, the MIX bus labels) instead of the picker.
 func TestEvoViewRendersEvotuiFrame(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -399,7 +373,6 @@ func TestEvoViewRendersEvotuiFrame(t *testing.T) {
 	}
 }
 
-// EVO 4 has a monitor blend knob; its card must render the IN/Mix/OUT fader.
 func TestEvo4ControlsShowMonitorBlend(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
@@ -419,7 +392,6 @@ func TestEvo4ControlsShowMonitorBlend(t *testing.T) {
 	}
 }
 
-// evoModel prepares a demo-mode EVO model parked on a screen.
 func evoModel(t *testing.T, id string, window int) model {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -442,27 +414,24 @@ func evoModel(t *testing.T, id string, window int) model {
 	return m
 }
 
-// Crossing controls columns must keep the row index (IN 3 -> OUT 3|4), not
-// snap back to the first output.
 func TestEvoControlsGridNavigation(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	if m.evo.cursor != 0 {
 		t.Fatalf("start cursor = %d", m.evo.cursor)
 	}
 	m.evoKey("j")
-	m.evoKey("j") // IN 3 (index 2)
+	m.evoKey("j")
 	if got := m.evo.activeElements()[m.evo.cursor].label; got != "IN 3" {
 		t.Fatalf("expected IN 3, got %q", got)
 	}
-	m.evoKey("l") // into OUTPUTS, same row
+	m.evoKey("l")
 	if m.evo.sub != 1 {
 		t.Fatalf("expected outputs subsection, got %d", m.evo.sub)
 	}
 	if got := m.evo.activeElements()[m.evo.cursor].label; got != "OUT 3|4" {
 		t.Fatalf("row not preserved: got %q", got)
 	}
-	// Only two outputs: IN 4 (index 3) clamps to the last output.
-	m.evoKey("h") // back to INPUTS (h moves columns; q is the back key)
+	m.evoKey("h")
 	m.evoKey("j")
 	m.evoKey("l")
 	if got := m.evo.activeElements()[m.evo.cursor].label; got != "OUT 3|4" {
@@ -470,7 +439,6 @@ func TestEvoControlsGridNavigation(t *testing.T) {
 	}
 }
 
-// Artist Mix off mirrors a mixer edit to every bus.
 func TestEvoArtistMixMirrorsBothBuses(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = false
@@ -488,7 +456,6 @@ func TestEvoArtistMixMirrorsBothBuses(t *testing.T) {
 	}
 }
 
-// The built-in preset is always listed and can never be overwritten.
 func TestEvoProtectedDefaultConfig(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	files := m.evoScanFiles()
@@ -511,11 +478,9 @@ func TestEvoProtectedDefaultConfig(t *testing.T) {
 	}
 }
 
-// The MIX 1|2 and MIX 3|4 markers must start in the same column: outline and
-// filled triangles have different advances in some fonts.
 func TestEvoMixArrowsAligned(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
-	m.evo.artistMix = false // both buses are shown and must line up
+	m.evo.artistMix = false
 	var cols []int
 	for _, line := range strings.Split(stripANSI(m.View()), "\n") {
 		if !strings.Contains(line, "MIX 1|2") && !strings.Contains(line, "MIX 3|4") {
@@ -532,9 +497,6 @@ func TestEvoMixArrowsAligned(t *testing.T) {
 	}
 }
 
-// Selected and unselected MIX titles must start on the same column. The old
-// unselected branch omitted the arrow cell entirely, so its title drifted two
-// columns left.
 func TestEvoMixTitlesKeepSameColumn(t *testing.T) {
 	for _, artist := range []bool{true, false} {
 		for _, bus := range []int{0, 1} {
@@ -564,14 +526,10 @@ func TestEvoMixTitlesKeepSameColumn(t *testing.T) {
 	}
 }
 
-// The bus route keeps evotui's vertical drops: ╦/╧ mark the strip boundaries
-// that actually feed the selected bus, while inactive strips stay a plain ═.
 func TestEvoBusKeepsVerticalTicks(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = true
 	m.evo.mixBus = 1
-	// Open one input and one playback send on bus 1: the ticks mark actual
-	// sends, so a silent bus must not draw them.
 	m.status.Mixer[drivers.MixerKey("input2", 1)] = drivers.MixerCell{VolumeDb: -6}
 	m.status.Mixer[drivers.MixerKey("output1_2", 1)] = drivers.MixerCell{VolumeDb: -6, PanL: -100, PanR: 100}
 	out := stripANSI(m.View())
@@ -580,7 +538,6 @@ func TestEvoBusKeepsVerticalTicks(t *testing.T) {
 	}
 }
 
-// "Reset all" must ask before wiping every crosspoint on every bus.
 func TestEvoResetAllConfirms(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	if cmd := m.evoMxSetValTo("input1", "volume", -6); cmd != nil {
@@ -615,8 +572,6 @@ func TestEvoResetAllConfirms(t *testing.T) {
 	}
 }
 
-// q closes the preset picker like every other Mixbay surface, but stays a
-// literal letter while a preset name is being typed.
 func TestEvoPickerQClosesAndTypesLiterally(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evoKey("s")
@@ -642,7 +597,6 @@ func TestEvoPickerQClosesAndTypesLiterally(t *testing.T) {
 	}
 }
 
-// The save picker's trailing "new preset" row accepts a typed name.
 func TestEvoSavePickerNewPreset(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evoKey("s")
@@ -672,7 +626,6 @@ func TestEvoSavePickerNewPreset(t *testing.T) {
 	}
 }
 
-// Pressing r renames the selected preset on disk, Enter commits, Esc cancels.
 func TestEvoSavePickerRename(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	dir := m.evoConfigDir()
@@ -716,7 +669,6 @@ func TestEvoSavePickerRename(t *testing.T) {
 	}
 }
 
-// Renaming must work from the LOAD picker too, and keep the picker open.
 func TestEvoLoadPickerRename(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	dir := m.evoConfigDir()
@@ -761,7 +713,6 @@ func TestEvoLoadPickerRename(t *testing.T) {
 	}
 }
 
-// d on the LOAD picker deletes after confirmation and refreshes the list.
 func TestEvoLoadPickerDelete(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	dir := m.evoConfigDir()
@@ -860,16 +811,11 @@ func stripANSI(s string) string {
 	return out
 }
 
-// The whole frame must fit the window: the picker used to be sized to the
-// full height, so the frame ran 4 rows over and the vertical centering
-// cropped the head of the device list (only the last rows stayed visible).
 func TestFrameFitsTheWindow(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MOSQUITOMIXBAY_EVO_DEVDIR", t.TempDir())
 	for _, wh := range [][2]int{{100, 30}, {80, 24}, {120, 40}, {100, 12}} {
 		m := initialModel()
-		// Offline cards are hidden by the only-connected default; this test
-		// is about the frame, so ask for the full list.
 		m.ui.Listed = listedAll
 		m.w, m.h = wh[0], wh[1]
 		mm, _ := m.update(tea.WindowSizeMsg{Width: wh[0], Height: wh[1]})
@@ -906,8 +852,6 @@ func TestNumericDialAppliesGain(t *testing.T) {
 	}
 }
 
-// The devices page carries Settings then Aggregate devices before Close, and
-// the settings page keeps only interface preferences.
 func TestDevicesPageHasSettingsRow(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -925,8 +869,6 @@ func TestDevicesPageHasSettingsRow(t *testing.T) {
 	}
 }
 
-// The connected-only filter drops every demo interface but keeps the
-// navigation rows, and the choice persists across launches.
 func TestOnlineOnlyFilter(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -955,7 +897,7 @@ func TestOnlineOnlyFilter(t *testing.T) {
 func TestDeviceRowsUseBracketBadgesAndDimOnlyOffline(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
-	m.ui.Listed = listedAll // list every supported interface even with no card connected
+	m.ui.Listed = listedAll
 	found := false
 	for _, it := range m.deviceItems() {
 		if it.Value == "" || it.Value == "aggregate" || it.Value == "settings" || it.Value == "quit" {
@@ -988,12 +930,10 @@ func TestDeviceRowsUseBracketBadgesAndDimOnlyOffline(t *testing.T) {
 	}
 }
 
-// The nav rows always exist, so an empty interface list must explain itself
-// with a grey, non-selectable first row instead of looking broken.
 func TestDevicesPageSaysWhenNoInterfaceConnected(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
-	m.ui.Listed = listedUsed // empty connection log => no card rows
+	m.ui.Listed = listedUsed
 	items := m.deviceItems()
 	if len(items) == 0 {
 		t.Fatal("devices page is empty")
@@ -1006,8 +946,6 @@ func TestDevicesPageSaysWhenNoInterfaceConnected(t *testing.T) {
 	}
 }
 
-// The home page is a picker, not a device screen: the selected driver's demo
-// note must not leak into its footer.
 func TestHomeStatusHidesDemoNote(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -1017,8 +955,6 @@ func TestHomeStatusHidesDemoNote(t *testing.T) {
 	}
 }
 
-// Audio foundation rows pin the integration version to the card name with a
-// dash, in both the card list and the default picker.
 func TestFoundationCardsUseNameDashVersion(t *testing.T) {
 	m := initialModel()
 	m.foundation.Devices = []foundationCard{{ID: "evo8", Name: "Audient EVO 8", Version: "v1.0.0"}}
@@ -1044,10 +980,6 @@ defaults:
 	t.Fatal("evo8 row missing from default picker")
 }
 
-// Switching EVO 4 -> EVO 8 used to leave the renderer bound to the EVO 4 spec
-// while the header/layout used the EVO 8 status: the mixer then indexed a
-// 4-section list at index 4 and panicked. The fresh status must rebind the
-// spec, and a stale reply for a device already left must be ignored.
 func TestEvoDeviceSwitchRebindsSpec(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO4, 1)
 	st8, err := m.driversStatus(drivers.DevEVO8)
@@ -1064,9 +996,6 @@ func TestEvoDeviceSwitchRebindsSpec(t *testing.T) {
 	_ = m.View()
 }
 
-// Changing device must not keep the previous interface's status on screen.
-// Reported: EVO 8 -> Quantum ES 4 still showed the EVO OUT levels until the
-// whole Mixbay process was restarted.
 func TestDeviceSelectionClearsPreviousStatus(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.nav = []screen{scrDevices}
@@ -1100,8 +1029,6 @@ func TestEvoStaleStatusIgnored(t *testing.T) {
 	}
 }
 
-// Esc out of the mixer must land on CONTROLS with the renderer in controls
-// mode, not leave the mixer visible on the controls screen.
 func TestEvoEscFromMixerLandsOnControls(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evo.window = 1
@@ -1133,10 +1060,6 @@ func TestEvoBackspaceNavigatesButStillEditsPresetName(t *testing.T) {
 	}
 }
 
-// Pressing Enter on the device list clears evo.spec while status still holds
-// the previous interface. With a real terminal size, View() used to draw the
-// old spec's groups against an empty activeElements() list and panic with
-// "index out of range [0] with length 0" before the new status arrived.
 func TestEvoViewWhileSwitchingDeviceDoesNotPanic(t *testing.T) {
 	for _, id := range []string{drivers.DevEVO8, drivers.DevEVO4} {
 		m := evoModel(t, id, 0)
@@ -1150,8 +1073,6 @@ func TestEvoViewWhileSwitchingDeviceDoesNotPanic(t *testing.T) {
 	}
 }
 
-// Artist Mix shows only the selected bus. MIX 1|2 is one straight horizontal
-// run; MIX 3|4 ends ON the fork (╗), with the label below and no right stub.
 func TestEvoBusRouteArtistMixTrajectory(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = true
@@ -1212,7 +1133,6 @@ func TestEvoBusRouteArtistMixTrajectory(t *testing.T) {
 	}
 }
 
-// The help legend always states the current Artist Mix mode.
 func TestEvoArtistMixLegendState(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = true
@@ -1225,8 +1145,6 @@ func TestEvoArtistMixLegendState(t *testing.T) {
 	}
 }
 
-// The accent separator under the tabs must be immediately followed by the
-// cards: no blank row between them.
 func TestEvoCardsTouchTopSeparator(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	lines := strings.Split(stripANSI(m.View()), "\n")
@@ -1248,9 +1166,6 @@ func TestEvoCardsTouchTopSeparator(t *testing.T) {
 	t.Fatal("controls header not found")
 }
 
-// The top separator stays glued to the cards, but the bottom one keeps one
-// clear row: status notifications (Artist Mix, save errors, …) land there and
-// must not overwrite the card borders.
 func TestEvoBottomSpacerForNotifications(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	lines := strings.Split(stripANSI(m.View()), "\n")
@@ -1273,7 +1188,6 @@ func TestEvoBottomSpacerForNotifications(t *testing.T) {
 	t.Fatal("bottom separator not found")
 }
 
-// The modifier table is the single source of the value-editing rules.
 func TestEvoAdjustKeyTable(t *testing.T) {
 	cases := []struct {
 		key    string
@@ -1316,8 +1230,6 @@ func TestEvoAdjustKeyTable(t *testing.T) {
 	}
 }
 
-// Ctrl edits the selected value; Ctrl+Shift takes the fine step. Plain arrows
-// keep navigating and must not change a value.
 func TestEvoCtrlAdjustsSelectedValue(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	e := m.evo.activeElements()[m.evo.cursor]
@@ -1350,7 +1262,6 @@ func TestEvoCtrlAdjustsSelectedValue(t *testing.T) {
 	if st := apply("ctrl+left"); st.Inputs[0].GainDb != 1 {
 		t.Errorf("Ctrl+Left gain = %v, want 1", st.Inputs[0].GainDb)
 	}
-	// A plain arrow only moves the cursor.
 	before := m.status.Inputs[0].GainDb
 	m.evoKey("right")
 	if m.status.Inputs[0].GainDb != before {
@@ -1360,7 +1271,7 @@ func TestEvoCtrlAdjustsSelectedValue(t *testing.T) {
 
 func TestEvoPanUsesWiderSteps(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
-	m.evo.mxSection, m.evo.mxParam = 0, 0 // input1, pan
+	m.evo.mxSection, m.evo.mxParam = 0, 0
 	apply := func(k string) {
 		t.Helper()
 		cmd := m.evoKey(k)
@@ -1422,7 +1333,6 @@ func TestEvoPollDropsStaleStatus(t *testing.T) {
 	}
 }
 
-// establishLive pushes a real hardware status into the session.
 func establishLive(t *testing.T, m model) model {
 	t.Helper()
 	live := m.status
@@ -1432,9 +1342,6 @@ func establishLive(t *testing.T, m model) model {
 	return mm.(model)
 }
 
-// Losing the interface mid-session freezes the last known values instead of
-// replacing the panel with DEMO state. A later demo refresh must not demote
-// the live session either.
 func TestEvoOfflineFreezesValues(t *testing.T) {
 	m := establishLive(t, evoModel(t, drivers.DevEVO8, 0))
 	before := m.status.Inputs[0].GainDb
@@ -1477,8 +1384,6 @@ func TestEvoOfflineRefusesWrites(t *testing.T) {
 	}
 }
 
-// The footer must spell out both modifier steps, on both devices and for the
-// mixer's wider pan steps; a clipped line would hide the explanation.
 func TestEvoLegendExplainsModifierSteps(t *testing.T) {
 	for _, id := range []string{drivers.DevEVO8, drivers.DevEVO4} {
 		m := evoModel(t, id, 0)
@@ -1505,7 +1410,7 @@ func TestEvoLegendExplainsModifierSteps(t *testing.T) {
 		}
 	}
 	m := evoModel(t, drivers.DevEVO8, 1)
-	m.evo.mxSection, m.evo.mxParam = 0, 0 // pan
+	m.evo.mxSection, m.evo.mxParam = 0, 0
 	m.evo.artistMix = true
 	out := stripANSI(m.View())
 	for _, needle := range []string{"Ctrl+←→ ±25", "Ctrl+Shift+←→ ±5", "artist mix: on"} {
@@ -1515,8 +1420,6 @@ func TestEvoLegendExplainsModifierSteps(t *testing.T) {
 	}
 }
 
-// The TUI routes writes through the session: once hardware answered, the
-// write uses OpenLive and fails instead of updating DEMO after an unplug.
 func TestLiveApplyRefusesOffline(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.session.live = true
@@ -1531,8 +1434,6 @@ func TestLiveApplyRefusesOffline(t *testing.T) {
 	}
 }
 
-// The Levels tab is the explicit USB meter view. It must name both capture
-// streams and never pretend the analog OUT controls are being measured.
 func TestEvoLevelsTabRendersUSBStreams(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, evoWinLevels)
 	m.meterSnap = meters.Snapshot{
@@ -1672,8 +1573,6 @@ func TestEvoTabCyclesControlsMixerLevels(t *testing.T) {
 	}
 }
 
-// Quiet hardware polls ramp the displayed value; a local write (non-quiet
-// refresh) must not animate.
 func TestEvoHardwareValuesRamp(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	old := m.status
@@ -1725,7 +1624,6 @@ func TestEvoRenameCaretMovesAndEdits(t *testing.T) {
 	}
 }
 
-// allowNativeRow finds the volume-controls setting by its stable value.
 func allowNativeRow(t *testing.T, m model) tuikit.PickerItem {
 	t.Helper()
 	for _, it := range m.settingsItems() {
@@ -1797,8 +1695,6 @@ func TestAllowNativeVolumeNeedsLevelsGuard(t *testing.T) {
 	t.Fatal("allow_native row missing")
 }
 
-// A live session with Live Mode's output lock greys Mixbay's own row on the
-// exclusive value, whatever ui.json says.
 func TestLiveModeLocksVolumeRow(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1829,7 +1725,6 @@ func TestLiveModeLocksVolumeRow(t *testing.T) {
 	if row := allowNativeRow(t, m); row.Disabled || !strings.HasSuffix(row.Display, ": free") {
 		t.Fatalf("unlocked row = %+v", row)
 	}
-	// No session flag: the stored choice is irrelevant again.
 	write(".config/live-mode/settings", "LOCK_OUTPUT_VOLUME=\"yes\"\n")
 	if err := os.Remove(filepath.Join(home, ".local/state/live-mode/active")); err != nil {
 		t.Fatal(err)
@@ -1839,8 +1734,6 @@ func TestLiveModeLocksVolumeRow(t *testing.T) {
 	}
 }
 
-// Changing a setting rebuilds the picker; the cursor must stay on the row the
-// user was on instead of snapping back to the first line.
 func TestSyncPickerKeepsCursor(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -1855,8 +1748,6 @@ func TestSyncPickerKeepsCursor(t *testing.T) {
 	}
 }
 
-// A copy from the log screen is confirmed on the only row Info leaves free —
-// the shortcut hint. Without this the user presses `c` and sees nothing.
 func TestInfoCopyToastReplacesHint(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -1869,7 +1760,6 @@ func TestInfoCopyToastReplacesHint(t *testing.T) {
 	}
 }
 
-// External-window handling is on by default and persists when toggled off.
 func TestExternalWindowSettingDefaultsOnAndPersists(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if !loadUIPrefs().HandleExternalWindows {
@@ -1889,9 +1779,6 @@ func TestExternalWindowSettingDefaultsOnAndPersists(t *testing.T) {
 	}
 }
 
-// "Keep notifications on screen" is off by default (a notice closes itself
-// after six seconds) and persists when toggled on. The watcher row is named
-// like the rest of Mixbay: interfaces, not cards.
 func TestNotifyStickyDefaultsOffAndPersists(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if loadUIPrefs().NotifySticky {
@@ -1925,7 +1812,6 @@ func TestNotifyStickyDefaultsOffAndPersists(t *testing.T) {
 	}
 }
 
-// The supported-card watcher is on out of the box, in its "always" mode.
 func TestCardWatcherDefaultsOn(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	p := loadUIPrefs()
@@ -1937,8 +1823,6 @@ func TestCardWatcherDefaultsOn(t *testing.T) {
 	}
 }
 
-// Turning the watcher off greys its two rows and reads them as off, but the
-// stored choices are kept: turning it back on restores them.
 func TestWatcherOffGreysRowsAndRestoresChoices(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	p := uiPrefs{DetectCards: true, NotifyCards: true, NotifyDisconnected: true, WatcherMode: watcherOff}
@@ -1964,7 +1848,6 @@ func TestWatcherOffGreysRowsAndRestoresChoices(t *testing.T) {
 			t.Fatalf("%s reads %q, want off", key, rows[key].Display)
 		}
 	}
-	// Off → Always on brings the previous choices back.
 	m.ui.WatcherMode = nextWatcher(watcherOff)
 	if !m.ui.detects() || !m.ui.notifies() || !m.ui.notifiesDisconnected() {
 		t.Fatal("re-enabling the watcher must restore detect/notify")
@@ -1983,8 +1866,6 @@ func TestWatcherModeCycles(t *testing.T) {
 	}
 }
 
-// A notification click writes one request; the TUI consumes it exactly once,
-// so a later launch does not reinstall the same profile.
 func TestPendingInstallConsumedOnce(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(pendingInstallFile()), 0o755); err != nil {
@@ -2001,8 +1882,6 @@ func TestPendingInstallConsumedOnce(t *testing.T) {
 	}
 }
 
-// The installed-card click uses its own request file: nothing is imported,
-// the TUI only lands on the card's page.
 func TestPendingOpenConsumedOnce(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(pendingOpenFile()), 0o755); err != nil {
@@ -2019,8 +1898,6 @@ func TestPendingOpenConsumedOnce(t *testing.T) {
 	}
 }
 
-// An install request that lands while a dialog is open waits for it instead of
-// replacing what the user is reading.
 func TestInstallRequestWaitsForModal(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -2041,8 +1918,6 @@ func TestInstallRequestWaitsForModal(t *testing.T) {
 	}
 }
 
-// The open-card click waits for a dialog too, then replaces the navigation
-// stack with the card page instead of stacking on top of whatever was open.
 func TestCardOpenWaitsForModalAndRevealsCard(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -2060,7 +1935,6 @@ func TestCardOpenWaitsForModalAndRevealsCard(t *testing.T) {
 	}
 }
 
-// A fresh install starts on "Only connected"; the whole list is a click away.
 func TestFreshInstallListsOnlyConnected(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if got := initialModel().ui.Listed; got != listedConnected {
@@ -2068,8 +1942,6 @@ func TestFreshInstallListsOnlyConnected(t *testing.T) {
 	}
 }
 
-// A supported card plugged in while Mixbay is open must raise one prompt,
-// naming the card, and only when the profile is missing (not for updates).
 func TestHotplugPromptsForMissingProfile(t *testing.T) {
 	m := initialModel()
 	if m.top() != scrDevices {
@@ -2087,7 +1959,6 @@ func TestHotplugPromptsForMissingProfile(t *testing.T) {
 		t.Fatalf("prompt does not name the card: %q", m.confirm.Message)
 	}
 
-	// An update offer is not an install prompt.
 	m2 := initialModel()
 	nm, _ = m2.update(hotplugMsg{ok: true, key: "evo", offers: []profiles.Offer{{
 		ID: "evo8", Display: "Audient EVO 8", Version: "v1.0.0", Kind: "update",
@@ -2097,8 +1968,6 @@ func TestHotplugPromptsForMissingProfile(t *testing.T) {
 	}
 }
 
-// The Add-interface scan and the hotplug watcher share the pactl extraction:
-// only USB audio cards count.
 func TestUSBEntriesFromPactlSkipsNonUSB(t *testing.T) {
 	raw := []byte(`[
 		{"name":"alsa_card.usb-RME_Fireface-00","properties":{"device.description":"RME Fireface UCX II","alsa.card_name":"RME Fireface UCX II (1) at usb-1"}},
@@ -2120,8 +1989,6 @@ func TestUSBEntriesFromPactlSkipsNonUSB(t *testing.T) {
 	}
 }
 
-// R on Controls zeroes every control, puts the outputs back in stereo and
-// never touches the mixer.
 func TestEvoControlsResetLeavesMixer(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	if cmd := m.evoMxSetValTo("input1", "volume", -6); cmd != nil {
@@ -2161,7 +2028,6 @@ func TestEvoControlsResetLeavesMixer(t *testing.T) {
 	}
 }
 
-// The Controls footer must advertise both resets, like the Mixer footer does.
 func TestEvoControlsHelpShowsResets(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	plain := stripANSI(m.View())
@@ -2172,7 +2038,6 @@ func TestEvoControlsHelpShowsResets(t *testing.T) {
 	}
 }
 
-// r resets only the value under the cursor, leaving the other channel alone.
 func TestEvoControlsLowercaseResetsOneValue(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evo.sub = 1
@@ -2197,8 +2062,6 @@ func TestEvoControlsLowercaseResetsOneValue(t *testing.T) {
 	}
 }
 
-// R on Mixer resumes only the Artist Mix bus when it is on, and both linked
-// buses when it is off.
 func TestEvoMixerResetScopeFollowsArtistMix(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	if cmd := m.evoMxSetValTo("input1", "volume", -6); cmd != nil {
@@ -2235,15 +2098,13 @@ func TestEvoMixerResetScopeFollowsArtistMix(t *testing.T) {
 	}
 }
 
-// O links inputs 1|2 (only that pair) into one block and splits OUT 1|2 into
-// two independent channel blocks.
 func TestEvoToggleMonoStereo(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	if got := m.evo.activeElements()[0].label; got != "IN 1" {
 		t.Fatalf("start label = %q", got)
 	}
 	if cmd := m.evoControlsKey("O"); cmd != nil {
-		_ = cmd // status toast tick
+		_ = cmd
 	}
 	if !m.evo.inStereo[0] {
 		t.Fatal("IN 1|2 not linked")
@@ -2288,8 +2149,6 @@ func TestEvoToggleMonoStereo(t *testing.T) {
 	}
 }
 
-// Each layout keeps its own values: linking a pair must not destroy the mono
-// gains, and splitting must not destroy the stereo volume.
 func TestEvoMonoStereoSettingsAreIndependent(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	read := func() drivers.Status {
@@ -2307,38 +2166,37 @@ func TestEvoMonoStereoSettingsAreIndependent(t *testing.T) {
 		m.evo.sub, m.evo.cursor = sub, cursor
 		run(m.evoSetVal(val))
 	}
-	set(0, 0, 10)  // IN 1
-	set(0, 1, 20)  // IN 2
-	set(1, 0, -12) // OUT 1|2 stereo
+	set(0, 0, 10)
+	set(0, 1, 20)
+	set(1, 0, -12)
 
 	m.evo.sub, m.evo.cursor = 0, 0
-	run(m.evoControlsKey("O")) // link IN 1|2, shared gain = IN 1
+	run(m.evoControlsKey("O"))
 	run(m.evoSetVal(15))
 	if st := read(); st.Inputs[0].GainDb != 15 || st.Inputs[1].GainDb != 15 {
 		t.Fatalf("stereo inputs = %v/%v, want 15/15", st.Inputs[0].GainDb, st.Inputs[1].GainDb)
 	}
-	run(m.evoControlsKey("O")) // back to mono: restore per-channel gains
+	run(m.evoControlsKey("O"))
 	if st := read(); st.Inputs[0].GainDb != 10 || st.Inputs[1].GainDb != 20 {
 		t.Errorf("mono inputs restored = %v/%v, want 10/20", st.Inputs[0].GainDb, st.Inputs[1].GainDb)
 	}
 
 	m.evo.sub, m.evo.cursor = 1, 0
-	run(m.evoControlsKey("O")) // split OUT 1|2
+	run(m.evoControlsKey("O"))
 	run(m.evoSetVal(-6))
 	m.evo.cursor = 1
 	run(m.evoSetVal(-3))
-	run(m.evoControlsKey("O")) // back to stereo: restore the pair volume
+	run(m.evoControlsKey("O"))
 	if st := read(); st.Outputs[0].VolumeDb != -12 {
 		t.Errorf("stereo volume restored = %v, want -12", st.Outputs[0].VolumeDb)
 	}
-	run(m.evoControlsKey("O")) // split again: per-channel values are back
+	run(m.evoControlsKey("O"))
 	st := read()
 	if st.OutputChannels[0].VolumeDb != -6 || st.OutputChannels[1].VolumeDb != -3 {
 		t.Errorf("mono channels restored = %v/%v, want -6/-3", st.OutputChannels[0].VolumeDb, st.OutputChannels[1].VolumeDb)
 	}
 }
 
-// A linked input block draws both capture channels, like a stereo output pair.
 func TestEvoLinkedInputShowsTwoMeters(t *testing.T) {
 	src, chans := evoMeterChannels(drivers.EVO8Spec, "input1_2")
 	if src != meters.KeyInput || len(chans) != 2 || chans[0] != 0 || chans[1] != 1 {
@@ -2350,9 +2208,6 @@ func TestEvoLinkedInputShowsTwoMeters(t *testing.T) {
 	}
 }
 
-// The audio-foundation list shows the per-interface split state after the Hz,
-// and the split shortcut is offered only while a split-capable card is
-// highlighted. Both come from the same status payload.
 func TestFoundationSplitStateAndHint(t *testing.T) {
 	rate := 48000
 	m := initialModel()
@@ -2382,7 +2237,6 @@ func TestFoundationSplitStateAndHint(t *testing.T) {
 		t.Fatal("evo8 row missing")
 	}
 
-	// A card with no split concept must not advertise the shortcut.
 	m.foundation.Devices = []foundationCard{{ID: "ugm192", Name: "ESI UGM192", Version: "v0.0.1", Rate: &rate}}
 	m.foundation.Connections = m.foundation.Devices
 	m.syncPicker()
@@ -2392,8 +2246,6 @@ func TestFoundationSplitStateAndHint(t *testing.T) {
 	}
 }
 
-// A toast owns the reserved notification row above the shortcuts: it never
-// appends a third row after the legend and never moves the body.
 func TestToastSitsAboveLegend(t *testing.T) {
 	m := initialModel()
 	m.toast, _ = m.toast.SetOK("settings saved")
@@ -2410,8 +2262,6 @@ func TestToastSitsAboveLegend(t *testing.T) {
 	}
 }
 
-// The log screen is not a "press any key to dismiss" notice: `c` must reach
-// Info (copy), and the shortcut legend must be on screen.
 func TestInfoLogKeepsCopyAndShowsShortcuts(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -2433,7 +2283,6 @@ func TestInfoLogKeepsCopyAndShowsShortcuts(t *testing.T) {
 	}
 }
 
-// An action-only card has no adjust keys: the legend must not advertise them.
 func TestActionOnlyCardLegendHasNoControlKeys(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	m := initialModel()
@@ -2450,12 +2299,9 @@ func TestActionOnlyCardLegendHasNoControlKeys(t *testing.T) {
 	}
 }
 
-// m on a mixer input is a RETURN mute: the send is silenced while the
-// Controls page's input mute (the record path) stays untouched. It also mutes
-// both linked buses when Artist Mix is off.
 func TestEvoMixMuteInputIsReturnOnly(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
-	m.evo.artistMix = false // linked buses: the mute reaches both
+	m.evo.artistMix = false
 	if cmd := m.evoMxSetValTo("input1", "volume", -6); cmd != nil {
 		_ = cmd()
 	}
@@ -2482,11 +2328,9 @@ func TestEvoMixMuteInputIsReturnOnly(t *testing.T) {
 	}
 }
 
-// m on a PC row mutes the PC source's send, not the hardware output master:
-// muting the mixer must not silence live inputs or change what Controls shows.
 func TestEvoMixMutePCIsReturnOnly(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
-	m.evoSelectMx(m.evo.spec.NumInputs) // PC 1|2
+	m.evoSelectMx(m.evo.spec.NumInputs)
 	if cmd := m.evoKey("m"); cmd != nil {
 		_ = cmd()
 	}
@@ -2511,7 +2355,6 @@ func TestEvoMixMutePCIsReturnOnly(t *testing.T) {
 		t.Error("second m did not unmute PC 1|2")
 	}
 
-	// LOOP 5|6 behaves the same way.
 	m.evoSelectMx(m.evo.spec.NumInputs + m.evo.spec.NumOutPairs)
 	if cmd := m.evoKey("m"); cmd != nil {
 		_ = cmd()
@@ -2523,7 +2366,6 @@ func TestEvoMixMutePCIsReturnOnly(t *testing.T) {
 	}
 }
 
-// M owns the bus switch now; m must never move the mix bus.
 func TestEvoMixBusSwitchMovedToShiftM(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = true
@@ -2540,8 +2382,6 @@ func TestEvoMixBusSwitchMovedToShiftM(t *testing.T) {
 	}
 }
 
-// L is no longer a launch shortcut: pressing it in the load picker must not
-// write a per-card opt-in or load anything.
 func TestEvoLoadPickerHasNoLaunchKey(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 0)
 	m.evoKey("o")

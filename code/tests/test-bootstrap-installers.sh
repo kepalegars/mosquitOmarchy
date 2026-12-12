@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Bootstrap must discover all installer files first, then ask once: declining
-# (or having no terminal) leaves every file in Downloads; accepting moves them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,17 +21,14 @@ source "$TMP/fn.sh"
 collect_installers
 EOF
 
-# No terminal: nothing moves.
 out="$(bash "$TMP/run.sh" 2>&1)"
 [[ -f $ZIP ]] || { echo 'FAIL: no-TTY moved a file' >&2; exit 1; }
 grep -q 'leaving every file in' <<<"$out"
 
-# Interactive "no": still nothing moves.
 out="$(printf 'n\n' | script -q -c "bash '$TMP/run.sh'" /dev/null 2>&1)"
 [[ -f $ZIP ]] || { echo 'FAIL: decline moved a file' >&2; exit 1; }
 grep -q 'nothing copied, nothing moved' <<<"$out"
 
-# Interactive "yes": both files move to their module folders.
 out="$(printf 'y\n' | script -q -c "bash '$TMP/run.sh'" /dev/null 2>&1)"
 [[ ! -f $ZIP ]] || { echo 'FAIL: accept left a file in Downloads' >&2; exit 1; }
 [[ -f "$TMP/repo/code/modules/Apps/ableton/native/Push3-RecoveryImage-2.4.7.zip" ]]

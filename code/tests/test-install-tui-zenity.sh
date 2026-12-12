@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Bootstrap's TUI deployer installs the GTK askpass when package DBs are empty.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

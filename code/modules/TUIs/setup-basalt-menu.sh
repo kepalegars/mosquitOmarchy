@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# setup-basalt-menu.sh — Basalt integration: Omarchy menu entry + launcher.
-# =============================================================================
-# Basalt (https://github.com/erikjuhani/basalt, AUR package "basalt") is a TUI
-# for Obsidian vaults and notes. The package installs /usr/bin/basalt but no
-# user-facing launcher, so nothing picks it up in the Omarchy menu.
-#
-# This script (called by its setup-<name>.sh entry after the AUR install, standalone too):
-#   1. Installs/normalizes ~/.local/share/applications/basalt.desktop.
-#   2. Adds the "trigger.system.basalt" entry to
-#      ~/.config/omarchy/extensions/omarchy-menu.jsonc (independent marked
-#      block, JSONC comma repair + validity check — same technique as
-#      setup-caligula-menu.sh / setup-septabee-menu.sh).
-#
-# Usage:
-#   ./setup-basalt-menu.sh            # applies (idempotent)
-#   ./setup-basalt-menu.sh --remove   # removes the entry + launcher
-#
-# NOTE: if an Omarchy update overwrites omarchy-menu.jsonc, rerunning this
-# script (or the TUIs entry) is enough to re-apply the entry.
-# =============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,9 +22,6 @@ if [[ $REMOVE == true ]]; then
   ok "Launcher removed (the basalt package itself is untouched)."
 else
   mkdir -p "$(dirname "$DESKTOP_DST")"
-  # Use the real Basalt icon when the package/user installed one; the generic
-  # terminal icon is only a last resort. Icon name (not a path) so the icon
-  # theme can resolve a 256px or scalable variant normally.
   ICON_NAME=utilities-terminal
   for _icon in \
     "$HOME/.local/share/icons/hicolor/256x256/apps/basalt.png" \
@@ -69,9 +46,6 @@ fi
 command -v update-desktop-database >/dev/null 2>&1 \
   && update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
 
-# -----------------------------------------------------------------------------
-# JSONC utility: repairs the commas of omarchy-menu.jsonc (idempotent)
-# -----------------------------------------------------------------------------
 FIX_JSONC=$(cat << 'PYEOF'
 import re, json, sys
 

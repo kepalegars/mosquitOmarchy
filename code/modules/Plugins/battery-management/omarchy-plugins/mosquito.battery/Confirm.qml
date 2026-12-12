@@ -5,25 +5,6 @@ import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
-// Confirmation dialog owned by the module that ships it. Each consumer
-// installs its own copy under its own plugin id, so uninstalling one module
-// can never break another module's prompts.
-// Styled like Omarchy's "sudo"/update flow: a square card with the message and
-// two buttons (Yes / No), no auto "…" appended (unlike the dmenu input/select
-// header which always adds one). Invoked with:
-//   omarchy-shell shell summon <this-plugin-id> '{"message":"...","selectionFile":"...","doneFile":"..."}'
-// The answer (or empty on cancel) is written to selectionFile, then doneFile
-// is touched so the caller stops waiting.
-//
-// Info mode: when the payload carries "okOnly": true (and optional "okLabel"),
-// the card shows a single OK button; Enter, Escape or a click act as OK and
-// write "ok". Used for non-question notices (Readme, empty states, launch
-// reconciliation) where a Yes/No pair would be noise.
-//
-// The two-button mode's labels default to "No"/"Yes" but can be overridden
-// with optional "noLabel"/"yesLabel" payload fields — the written answer
-// ("no"/"yes") and button position (left/right) stay the same either way,
-// only the displayed text changes, so existing callers are unaffected.
 
 Item {
   id: root
@@ -206,14 +187,6 @@ Item {
 
               readonly property bool selected: root.selectedIndex === index
 
-              // Size the button to its own label instead of a fixed 92-unit
-              // width: a longer custom label (noLabel/yesLabel) used to be
-              // clipped/overflow the button. The width is measured with a
-              // TextMetrics (independent of any assigned width, so there is
-              // no button-width <-> label-width binding loop) and the 92-unit
-              // minimum keeps the default No/Yes buttons the original size;
-              // the two-button row still fits the card because cardWidth is
-              // ~460 units.
               readonly property int hGutter: Style.space(12)
               width: Math.max(Style.space(92), buttonMetrics.width + hGutter * 2)
               height: Style.space(34)
