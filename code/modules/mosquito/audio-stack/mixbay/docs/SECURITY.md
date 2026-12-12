@@ -69,6 +69,10 @@ mirror.
 `mixbay-update` instead of a local build; the first install on a machine
 without Go is the only remaining reason to have Go around.
 
+Key rotation: add the new id and public key to `release/trust.go`, ship a
+build that trusts both, sign new releases with the new key, then remove the
+old id in a later build. Never reuse an id for a different key.
+
 ### What is not covered
 
 - A binary compromised before it is built or signed.
