@@ -8,12 +8,13 @@ ok()    { echo -e "\033[1;32m ✓\033[0m $*"; }
 warn()  { echo -e "\033[1;33m !\033[0m $*"; }
 die()   { warn "$*"; exit 1; }
 
-YES=0 STATUS_ONLY=0 UNINSTALL=0 NO_FOUNDATION=0
+YES=0 STATUS_ONLY=0 UNINSTALL=0 NO_FOUNDATION=0 FROM_RELEASE=0
 for a in "$@"; do case "$a" in
   -y|--yes) YES=1 ;;                # accepted for the audio-stack orchestrator; nothing prompts here
   --status) STATUS_ONLY=1 ;;
   --no-foundation) NO_FOUNDATION=1 ;;
   --uninstall) UNINSTALL=1 ;;
+  --from-release) FROM_RELEASE=1 ;;  # install signed release binaries instead of building
   *) warn "unknown option ignored: $a" ;;
 esac; done
 
@@ -71,7 +72,7 @@ if ((UNINSTALL)); then
   rm -f "$HOME/.config/systemd/user/mixbay-autostart.service" "$HOME/.config/systemd/user/mixbay-aggregate.service" "$HOME/.config/systemd/user/mixbay-aggregate-guard.service" "$HOME/.config/systemd/user/mixbay-card-watcher.service"
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   rm -f "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid" "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay.pid"
-  rm -f "$BIN_DIR/mosquito-mixbay" "$BIN_DIR/mosquito-mixbay-actions" "$BIN_DIR/mosquito-mixbay-tui" "$BIN_DIR/mosquito-mixbay-compat" "$BIN_DIR/mixbay-audio-foundation" "$BIN_DIR/mixbay-audio-defaults" "$BIN_DIR/mixbay-setup-ssl12" "$BIN_DIR/mixbay-oscmix-gtk" "$BIN_DIR/mixbay-oscmix-qt" "$BIN_DIR/mixbay-startup" "$BIN_DIR/mixbay-reverse" "$BIN_DIR/mixbay-card-watcher" "$BIN_DIR/mixbay-aggregate-guard" "$BIN_DIR/move-audio"
+  rm -f "$BIN_DIR/mosquito-mixbay" "$BIN_DIR/mosquito-mixbay-actions" "$BIN_DIR/mosquito-mixbay-tui" "$BIN_DIR/mixbay-integration" "$BIN_DIR/mixbay-update" "$BIN_DIR/mosquito-mixbay-compat" "$BIN_DIR/mixbay-audio-foundation" "$BIN_DIR/mixbay-audio-defaults" "$BIN_DIR/mixbay-setup-ssl12" "$BIN_DIR/mixbay-oscmix-gtk" "$BIN_DIR/mixbay-oscmix-qt" "$BIN_DIR/mixbay-startup" "$BIN_DIR/mixbay-reverse" "$BIN_DIR/mixbay-card-watcher" "$BIN_DIR/mixbay-aggregate-guard" "$BIN_DIR/move-audio"
   ok "binaries removed from $BIN_DIR"
   if [[ -f "$HOME/.config/hypr/hyprland.lua" ]]; then
     if grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$HOME/.config/hypr/hyprland.lua" \
@@ -172,9 +173,23 @@ EOF
 fi
 
 
-if ! command -v go >/dev/null 2>&1; then
-  warn "go not found — mosquito-mixbay-tui won't be built. Install go (mise / pacman -S go) and re-run."
-else
+release_installed=0
+if (( FROM_RELEASE )); then
+  if [[ -x "$BIN_DIR/mixbay-update" ]]; then
+    info "installing the latest signed Mixbay release"
+    if "$BIN_DIR/mixbay-update"; then
+      release_installed=1
+    else
+      warn "release install failed — falling back to a local build"
+    fi
+  else
+    warn "mixbay-update is not installed yet — this first install builds from source"
+  fi
+fi
+
+if (( ! release_installed )) && ! command -v go >/dev/null 2>&1; then
+  warn "go not found — mosquito-mixbay-tui won't be built. Install go (mise / pacman -S go) and re-run, or re-run with --from-release once mixbay-update is installed."
+elif (( ! release_installed )); then
   TUI_TMP_OUT="$(mktemp "$BIN_DIR/.mosquito-mixbay-tui.XXXXXX")"
   TUI_VERSION="$(awk -F= '$1=="mixbay"{print $2; exit}' "$SCRIPT_DIR/../../../../../VERSIONS" 2>/dev/null || true)"
   [[ -n $TUI_VERSION ]] || TUI_VERSION="$(cat "$SCRIPT_DIR/../../../../../VERSION" 2>/dev/null || true)"
@@ -188,6 +203,17 @@ else
     rm -f "$TUI_TMP_OUT"
     warn "mosquito-mixbay-tui build failed — re-run after fixing the cause."
   fi
+  for cmd in mixbay-integration mixbay-update; do
+    out="$(mktemp "$BIN_DIR/.$cmd.XXXXXX")"
+    if (cd "$SCRIPT_DIR/tui-go" && go build -trimpath -buildvcs=false -o "$out" "./cmd/$cmd"); then
+      chmod +x "$out"
+      mv -f "$out" "$BIN_DIR/$cmd"
+      ok "$cmd built and deployed ($BIN_DIR/$cmd)"
+    else
+      rm -f "$out"
+      warn "$cmd build failed"
+    fi
+  done
 fi
 
 if [[ -f "$SCRIPT_DIR/watcher/mixbay-card-watcher" ]]; then

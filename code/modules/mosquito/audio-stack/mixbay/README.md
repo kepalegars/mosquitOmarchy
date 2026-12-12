@@ -281,7 +281,11 @@ borders.
 
 ```bash
 ./setup-mosquitomixbay.sh            # installs the TUI, the dispatchers and the watcher
+./setup-mosquitomixbay.sh --from-release  # same, from the latest signed release (needs mixbay-update)
 ./setup-mosquitomixbay.sh --status   # missing | partial:… | ok
+mixbay-update --check                # is a newer signed release available?
+mixbay-update                        # install it; the signature is verified first
+mixbay-integration list              # integrations declared by the signed index
 mosquito-mixbay                      # the TUI (single interface)
 mosquito-mixbay-actions devices-json
 mosquito-mixbay-actions status-json --device evo8

@@ -39,18 +39,43 @@ profile_id_for_name(){
 DATA_DIR="${XDG_DATA_HOME:-$HOME_DIR/.local/share}"
 integration_dir(){ printf '%s/mosquitomixbay/integrations/%s' "$DATA_DIR" "$1"; }
 ensure_integration(){
-  local name="$1" dir actions
+  local name="$1" dir helper
   dir="$(integration_dir "$name")"
   if [[ ! -f "$dir/.manifest.json" ]]; then
-    actions="$(command -v mosquito-mixbay-actions 2>/dev/null || true)"
-    [[ -n $actions ]] || actions="$BIN_DIR/mosquito-mixbay-actions"
-    [[ -x $actions ]] \
-      || { warn "mosquito-mixbay-actions not found — cannot fetch $name"; return 1; }
-    dir="$("$actions" profiles-integration "$name" 2>/dev/null)" \
-      || { warn "could not fetch the $name integration"; return 1; }
+    helper="$(command -v mixbay-integration 2>/dev/null || true)"
+    [[ -n $helper ]] || helper="$BIN_DIR/mixbay-integration"
+    if [[ -x $helper ]]; then
+      dir="$("$helper" fetch "$name" 2>/dev/null)" \
+        || { warn "could not fetch the $name integration"; return 1; }
+    else
+      helper="$(command -v mosquito-mixbay-actions 2>/dev/null || true)"
+      [[ -n $helper ]] || helper="$BIN_DIR/mosquito-mixbay-actions"
+      [[ -x $helper ]] \
+        || { warn "neither mixbay-integration nor mosquito-mixbay-actions found — cannot fetch $name"; return 1; }
+      dir="$("$helper" profiles-integration "$name" 2>/dev/null)" \
+        || { warn "could not fetch the $name integration"; return 1; }
+    fi
   fi
   [[ -d $dir ]] || { warn "missing integration folder $dir"; return 1; }
   printf '%s\n' "$dir"
+}
+
+# Resolve the setup/install script through the integration manifest. The helper
+# only picks files listed in the signed index; the fallback keeps installs made
+# before the helper existed working.
+integration_script(){
+  local name="$1" helper
+  helper="$(command -v mixbay-integration 2>/dev/null || true)"
+  [[ -n $helper ]] || helper="$BIN_DIR/mixbay-integration"
+  if [[ -x $helper ]]; then
+    "$helper" script "$name" && return 0
+  fi
+  ensure_integration "$name" >/dev/null || return 1
+  case $name in
+    oscmix) printf '%s\n' "$(integration_dir oscmix)/setup-oscmix.sh" ;;
+    evo-raw) printf '%s\n' "$(integration_dir evo-raw)/install-evo-raw.sh" ;;
+    *) return 1 ;;
+  esac
 }
 
 card_setup(){
@@ -66,11 +91,11 @@ card_setup(){
 run_card_setup(){
   case "$1" in
     oscmix)
-      local d; d="$(ensure_integration oscmix)" || return 1
-      bash "$d/setup-oscmix.sh" -y ;;
+      local s; s="$(integration_script oscmix)" || return 1
+      bash "$s" -y ;;
     evo-raw)
-      local d; d="$(ensure_integration evo-raw)" || return 1
-      bash "$d/install-evo-raw.sh" ;;
+      local s; s="$(integration_script evo-raw)" || return 1
+      bash "$s" ;;
     douze)
       local s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
       [[ -f $s ]] || { warn "douze module not found ($s)"; return 1; }

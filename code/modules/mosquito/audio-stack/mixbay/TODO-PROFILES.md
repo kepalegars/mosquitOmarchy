@@ -62,15 +62,23 @@ Integration files are re-hashed when reused, so a local edit is caught.
 Remaining, tracked as §7: a compromised **binary** is only detectable, not
 prevented from inside itself.
 
-## 7. Binary provenance (open)
+## 7. Binary provenance (done)
 
-Reproducible flags (`-trimpath -buildvcs=false`) and the deployed sha256 are in
-place, and `docs/SECURITY.md` documents the rebuild-and-compare check. Still
-missing:
+Releases are signed and verified in the update path:
 
-- sign release binaries and verify that signature in the update path before
-  replacing the deployed binary;
-- move the integration fetch + install path into a small standalone helper, so
-  `audio-foundation.sh` and `setup-mosquitomixbay.sh` never depend on the full
-  TUI to decide what runs under sudo.
+- `scripts/release.sh` builds the binaries (reproducible flags), writes
+  `SHA256SUMS` and signs it (`SHA256SUMS.sig`, Ed25519 `mbx-release-2026`).
+- `mixbay-update` verifies that signature with the public key baked into it,
+  checks the tarball against the signed list, then replaces the binaries
+  atomically. An unsigned release, a bad hash, or a downgrade is refused.
+- `setup-mosquitomixbay.sh --from-release` delegates to `mixbay-update`
+  instead of building; local builds remain the default and the first-install
+  path.
+- Integrations: `mixbay-integration` (small standalone binary, same `profiles`
+  package) serves `list`/`fetch`/`script`/`install`.
+  `audio-foundation.sh` uses it to fetch and to resolve the script it runs,
+  and keeps a fallback for installs made before it existed.
+
+Reproducible flags (`-trimpath -buildvcs=false`) and the deployed sha256
+remain the offline check. See `docs/SECURITY.md`.
 

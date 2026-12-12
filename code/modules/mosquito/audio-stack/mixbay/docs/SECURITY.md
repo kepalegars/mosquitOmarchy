@@ -45,8 +45,29 @@ sha256sum /tmp/mixbay-tui
 flags. Rebuild from the tagged source and compare: a different hash means the
 source, the toolchain or the build environment changed.
 
-The update path should verify a release signature before replacing the binary.
-Until that exists, rebuild and compare when in doubt.
+### Signed releases
+
+`mixbay-update` installs a release only when `SHA256SUMS` carries a valid
+detached Ed25519 signature (`SHA256SUMS.sig`, key `mbx-release-2026`) and the
+tarball matches the signed list. Both checks happen before anything is
+written, and the binaries are replaced atomically. The accepted version is
+recorded in `~/.local/share/mosquitomixbay/release.json`; an older release is
+refused as a replay unless `--allow-downgrade` is passed.
+
+Maintainers build and sign with:
+
+```bash
+code/modules/mosquito/audio-stack/mixbay/scripts/release.sh --publish
+```
+
+The private key stays at `~/.config/mosquitomixbay/keys/mbx-release-2026.key`
+(never in the repo, backed up by `archive-mosquitomarchy.sh`).
+`MIXBAY_RELEASE_PUBKEY` (base64) overrides the baked key for a fork or a test
+mirror.
+
+`setup-mosquitomixbay.sh --from-release` uses an already-installed
+`mixbay-update` instead of a local build; the first install on a machine
+without Go is the only remaining reason to have Go around.
 
 ### What is not covered
 
