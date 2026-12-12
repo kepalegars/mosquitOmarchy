@@ -345,7 +345,6 @@ stage_signing_keys(){
   local -a keys=()
   mapfile -d '' -t keys < <(signing_keys)
   (( ${#keys[@]} )) || return 1
-  ARCHIVE_EXTRA="$ROOT/.archive-keys"
   rm -rf -- "$ARCHIVE_EXTRA"
   mkdir -p "$ARCHIVE_EXTRA/.config/mosquitomixbay/keys"
   local k
@@ -531,6 +530,9 @@ build_complete(){
   ask_backups
   ask_integrations
   mapfile -d '' -t FILES < <(collect_complete)
+  # Staged inside the repo only while tar runs; the global lets create_archive
+  # remove it even if the build fails halfway.
+  ARCHIVE_EXTRA="$ROOT/.archive-keys"
   local -a key_files=()
   mapfile -d '' -t key_files < <(stage_signing_keys || true)
   FILES+=("${key_files[@]}")
