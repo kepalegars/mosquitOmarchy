@@ -251,7 +251,7 @@ func TestEvoDefaultPresetOutputsAtMin(t *testing.T) {
 			t.Logf("%s: hardware online, skipping demo assertion", id)
 			continue
 		}
-		r, ok := drv.(interface{ ResetToDefaults() error })
+		r, ok := drv.(ResetDriver)
 		if !ok {
 			t.Fatalf("%s: ResetToDefaults missing", id)
 		}

@@ -142,6 +142,14 @@ type ResetDriver interface {
 	ResetToDefaults() error
 }
 
+type MixerBusResetDriver interface {
+	ResetMixerBus(int) error
+}
+
+type ControlsResetDriver interface {
+	ResetControls() error
+}
+
 func Registry() []Spec {
 	return localSpecs()
 }

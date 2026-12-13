@@ -2287,7 +2287,7 @@ func (m *model) evoResetMixer() tea.Cmd {
 	}
 	return m.applyCmd(dev, func(d drivers.Driver) error {
 		for _, bus := range buses {
-			if r, ok := d.(interface{ ResetMixerBus(int) error }); ok {
+			if r, ok := d.(drivers.MixerBusResetDriver); ok {
 				if err := r.ResetMixerBus(bus); err != nil {
 					return err
 				}
@@ -2327,7 +2327,7 @@ func (m *model) evoResetControls() tea.Cmd {
 	m.evoClampCursor()
 	dev := m.deviceID
 	return m.applyCmd(dev, func(d drivers.Driver) error {
-		if r, ok := d.(interface{ ResetControls() error }); ok {
+		if r, ok := d.(drivers.ControlsResetDriver); ok {
 			return r.ResetControls()
 		}
 		return fmt.Errorf("controls reset unavailable for this device")

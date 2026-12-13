@@ -316,6 +316,12 @@ Assumed holes, all on the hardware/process side:
 Only one debt marker in the whole Go code (`profiles/fetch.go:438-439`), no
 `TODO`/`FIXME`: the known gaps are **undocumented**, not absent.
 
+Since the review, tests were added for the patchbay rollback, the Go
+uninstall, the `connected-interfaces.json` prune, EVO `LoadFrom` validation,
+the harness device resolution (an ALSA name cannot hide a VID/PID match) and
+the caps-bounded guided steps. The douze driver, `pactl`/`amixer`/`pw-record`
+and meters remain hardware-only.
+
 ---
 
 ## 10. Plan to restore order
@@ -360,10 +366,11 @@ architecture defects, and they are already tracked in `TODO.md` /
 
 ---
 
-## 12. Follow-up status (2026-12-12)
+## 12. Follow-up status (2026-12-13)
 
-Items 1, 2, 3, 5, 6, 9 and 10 were already closed. This pass closed 4, 7, 11,
-12 and the `propose` half of 8:
+**All twelve items of §10 are now closed.** Items 1, 2, 3, 5, 6, 9 and 10 were
+closed first; the next pass closed 4, 7, 11, 12 and the `propose` half of 8;
+this pass closed the rest of 8 and re-verified 9 and 10:
 
 - **4 — one status surface:** `st_mixbay` now calls
   `setup-mosquitomixbay.sh --status`; the duplicated body is gone from
@@ -380,10 +387,20 @@ Items 1, 2, 3, 5, 6, 9 and 10 were already closed. This pass closed 4, 7, 11,
 - **12 — one card scanner:** the hard-coded "native" list is deleted; the
   scanner reads `profiles.NativeCards()`/`LocalCards()` and matches by USB
   VID/PID, then by display/card-match.
-- **8 (propose):** `profiles.Propose` + `mosquito-mixbay-tui profiles-propose`
-  draft and validate a card from a capture directory, and
-  `mixbay-reverse propose` is a thin wrapper around it. The TUI now hands the
-  harness VID/PID and the card's caps, so guided steps cannot exceed `Spec`.
+- **8 — harness/schema alignment:** `profiles.Propose` +
+  `mosquito-mixbay-tui profiles-propose` draft and validate a card from a
+  capture directory, and `mixbay-reverse propose` is a thin wrapper around it.
+  The TUI hands the harness VID/PID and the card's caps, so guided steps cannot
+  exceed `Spec`. `--match` names the ALSA/PipeWire card and is no longer a USB
+  needle (it stays a best-effort fallback when it is the only identifier), so
+  an ALSA name can no longer hide a VID/PID match.
+- **9 — EVO presets:** `LoadFrom` parses and validates every mixer source
+  before it opens the device or writes a control, and every snapshot/shadow
+  write goes through the atomic helper. Covered by a test that asserts the
+  output volume does not move when validation fails.
+- **10 — named interfaces:** `PresetDriver`, `ResetDriver`,
+  `MixerBusResetDriver` and `ControlsResetDriver` now replace the anonymous
+  assertions in `evo_tui.go`, `cli.go` and the tests.
 
 ---
 

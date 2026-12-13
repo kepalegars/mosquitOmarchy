@@ -142,6 +142,39 @@ class DiscoveryTests(unittest.TestCase):
             mr.pactl_json = old
 
 
+class FindDeviceTests(unittest.TestCase):
+    def args(self, **kw):
+        base = {"vid": None, "pid": None, "bus": None, "dev": None,
+                "name": "", "match": "", "usb": ""}
+        base.update(kw)
+        return mr.argparse.Namespace(**base)
+
+    def test_alsa_name_never_hides_a_vid_pid_match(self):
+        dev = mr.UsbDevice(bus=1, dev=7, vid=0x194F, pid=0x010D,
+                           product="Quantum ES 4")
+        old = mr.list_usb_devices
+        mr.list_usb_devices = lambda: [dev]
+        try:
+            # The ALSA card name is not a substring of the USB product name.
+            got = mr.find_device(self.args(vid=0x194F, pid=0x010D,
+                                           match="USB Audio Device",
+                                           name="Quantum ES 4"), prompt=False)
+            self.assertIs(got, dev)
+        finally:
+            mr.list_usb_devices = old
+
+    def test_match_alone_still_selects_a_usb_device(self):
+        dev = mr.UsbDevice(bus=1, dev=7, vid=0x194F, pid=0x010D,
+                           product="Quantum ES 4")
+        old = mr.list_usb_devices
+        mr.list_usb_devices = lambda: [dev]
+        try:
+            got = mr.find_device(self.args(match="Quantum"), prompt=False)
+            self.assertIs(got, dev)
+        finally:
+            mr.list_usb_devices = old
+
+
 class ReplayWindowTests(unittest.TestCase):
     def test_keeps_the_get_between_candidates(self):
         rows = [

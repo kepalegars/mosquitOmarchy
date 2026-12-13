@@ -188,7 +188,13 @@ def find_device(args: argparse.Namespace, prompt: bool = True) -> UsbDevice:
         devs = [d for d in devs if d.bus == args.bus]
     if args.dev is not None:
         devs = [d for d in devs if d.dev == args.dev]
-    needles = [n for n in (args.name, args.match, getattr(args, "usb", "")) if n]
+    # --match names the ALSA/PipeWire card, not the USB device; using it here
+    # breaks cards whose ALSA name is not a substring of the USB fields. It is
+    # kept as a best-effort identifier when it is the only thing provided.
+    needles = [n for n in (args.name, getattr(args, "usb", "")) if n]
+    if not needles and args.vid is None and args.pid is None \
+            and args.bus is None and args.dev is None:
+        needles = [args.match] if args.match else []
     if needles:
         def hit(d: UsbDevice, all_needles: bool) -> bool:
             hay = " ".join((d.product, d.manufacturer, d.serial)).lower()
@@ -960,7 +966,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     cap = sub.add_parser("capture", help="capture baseline + one action")
     cap.add_argument("--name", default="", help="substring of product/manufacturer")
-    cap.add_argument("--match", default="", help="ALSA/card name substring")
+    cap.add_argument("--match", default="",
+                     help="ALSA/PipeWire card name substring (channel discovery)")
     cap.add_argument("--usb", default="", help="USB product/manufacturer substring")
     cap.add_argument("--inputs", type=int, default=0,
                      help="input controls declared by the card spec (0 = discover)")
