@@ -258,9 +258,12 @@ Last reviewed: 2026-11-03.
       LP3/4, PC1/2 + LP3/4), the USB node is discovered from the live graph,
       and EVO 4 is no longer kicked out of the screen. Needs a real EVO 4
       check (the UCM may expose split mono nodes instead of one 4-channel node).
-- [ ] MixBay EVO 8: handle inputs 3/4 (USB capture CH3/4 + loopback CH5/6).
-      The channels stay at zero on this firmware; the vendor init
-      (EU51/EU58) still has to be decoded from a USB capture of the Audient app.
+- [x] MixBay EVO 8: inputs 3/4 + loopback CH5/6. Cause: the `pro-audio` node
+      names its ports AUX0..AUX5 and the split asked for FL/FR/FC/LFE/RL/RR,
+      so every pair landed on AUX0/1. The split now names AUX0..5; a loopback
+      tone reaches `evo8_loopback_capture` at full level, and a 6-channel
+      capture with an AUX map shows CH1-4 live. The EU51 enable write stays
+      best-effort (effect unconfirmed).
 - [ ] APM: re-verify the normal single-file install success path after removing
       the abandoned batch work.
 - [ ] 1j2: re-verify `setup-audio-stack.sh` `step_vst_menu` against the current

@@ -164,9 +164,10 @@ entry; **Skip** leaves both in place. The rest of the profiles work
 
 Go port of [vanzaho/audient-evo-py](https://github.com/vanzaho/audient-evo-py)
 (public domain, main reference — interface to replicate):
-FU10 volume, FU11 gains, EU51 capture 6 channels (EVO 8), EU56 monitor (EVO 4),
-EU58 mutes/48V, EU59 mute (EVO 4), MU60 loopback **write-only** (software
-shadow shared with evoctl, compatible with `~/.config/audient-evo-py/<dev>/`).
+FU10 volume, FU11 gains, EU51 capture enable (EVO 8, best-effort), EU56
+monitor (EVO 4), EU58 mutes/48V, EU59 mute (EVO 4), MU60 loopback
+**write-only** (software shadow shared with evoctl, compatible with
+`~/.config/audient-evo-py/<dev>/`).
 Quirks respected: 4 full bytes
 on EU58/59, never a GET on MU60, EU56 only CS=0 CN=0, output
 pairs grouped on odd CNs, gains in 1-based CN.
@@ -322,8 +323,8 @@ refresh the panel.
 The EVO foundation (not the base installer) also installs
 `/etc/udev/rules.d/99-evo8-capture.rules` and
 `/usr/local/lib/mosquitomixbay/evo8-capture-enable.py`: on each connection,
-EU51 is requested (best-effort, Enable write-only) so that the DAW sees the 6
-capture channels. The Go driver retries it once per process.
+EU51 is requested (best-effort, Enable write-only); its exact effect is
+unconfirmed. The Go driver also sends it once per process.
 
 Writes (`set`, `mixer`, `save`, `load`) are **strict**: with the card
 absent, they fail instead of writing the DEMO shadow. `--demo` is
@@ -602,7 +603,8 @@ What it lays down:
 - **EVO 8**: split of the 6-channel USB node into stereo — `evo8_main_output`,
   `evo8_output_3_4`, `evo8_loopback_output`, `evo8_mic_1_2`,
   `evo8_mic_3_4`, `evo8_loopback_capture` — built from the real node name
-  (card serial), not a hard-coded name;
+  (card serial), not a hard-coded name; the streams target the pro-audio ports
+  by name (`AUX0..AUX5`), since FL/FR/FC/LFE/RL/RR would all land on AUX0/1;
 - **EVO 4**: left to ALSA UCM ≥ 1.2.16 (stereo output + split captures
   already correct). A 4-channel split exists as an opt-in
   (`--force-evo4-split`) for systems without UCM;

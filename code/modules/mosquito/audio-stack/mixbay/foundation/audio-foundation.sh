@@ -712,7 +712,10 @@ evo_split_run(){
   local -a pids=("" "" "" "" "" "")
   local -a names=(main_output output_3_4 loopback_output mic_1_2 mic_3_4 loopback_capture)
   local -a nicks=("EVO 8" "EVO 8 3+4" "EVO 8 Loopback" "EVO 8" "EVO 8 Mic 3+4" "EVO 8 Loopback In")
-  local -a positions=("FL FR" "FC LFE" "RL RR")
+  # The pro-audio node names its ports AUX0..AUX5, not FL/FR/FC/LFE/RL/RR.
+  # Asking for the latter silently lands every pair on AUX0/1, so 3+4 and the
+  # loopback read/write the first stereo pair only. Name the ports exactly.
+  local -a alsa_positions=("AUX0 AUX1" "AUX2 AUX3" "AUX4 AUX5")
 
   stop_children(){
     for p in "${pids[@]}"; do
@@ -756,11 +759,11 @@ evo_split_run(){
           last_node="$node"; last_in="$in_node"
         fi
         for i in 0 1 2; do
-          start_one "$i" sink "${names[$i]}" "${nicks[$i]}" "FL FR" "${positions[$i]}" "$node"
+          start_one "$i" sink "${names[$i]}" "${nicks[$i]}" "FL FR" "${alsa_positions[$i]}" "$node"
         done
         for i in 0 1 2; do
           start_one "$((i+3))" source "${names[$((i+3))]}" "${nicks[$((i+3))]}" \
-            "${positions[$i]}" "FL FR" "$in_node"
+            "FL FR" "${alsa_positions[$i]}" "$in_node"
         done
       fi
     else

@@ -727,11 +727,18 @@ Dante/Apollo, because it is cross-cutting and useful to every user.
 ### 7.1 EVO 4 / EVO 8
 
 - **Protocol:** port of `vanzaho/audient-evo-py` (public domain).
-- **Targets:** FU10 volume, FU11 gains, EU51 6-channel capture (EVO 8), EU56
-  monitor (EVO 4), EU58 mutes/48 V, EU59 mute (EVO 4), MU60 write-only
-  loopback.
+- **Targets:** FU10 volume, FU11 gains, EU56 monitor (EVO 4), EU58 mutes/48 V,
+  EU59 mute (EVO 4), MU60 write-only loopback.
 - **Quirks honoured:** 4 full bytes on EU58/59, never a GET on MU60, EU56 only
   with CS=0 CN=0, output pairs grouped on odd CNs, gains in 1-based CNs.
+- **EVO 8 6-channel capture:** native; no vendor init was what silenced 3+4 and
+  the loopback. The `pro-audio` profile names its ports `AUX0..AUX5`; a split
+  that asks for FL/FR/FC/LFE/RL/RR silently lands every pair on AUX0/1, so
+  inputs 3+4 and the loopback read and write the first pair only. The split
+  therefore names `AUX0..5` explicitly. Verified: a tone on the loopback pair
+  reaches `evo8_loopback_capture` at full level. The EU51 `selector 0 = 1`
+  write stays best-effort (udev helper + driver once per process); its exact
+  effect is unconfirmed.
 - **EVO 8 output mute emulated:** the firmware rejects the EU58 CS=2 selector;
   Mixbay lowers the output to `VolMin` through FU10 and remembers the previous
   level.
