@@ -1216,6 +1216,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncPicker()
 		return m, reverseHarnessCmd(harnessArgs{
 			Name: msg.name, Match: msg.match, USB: msg.usb,
+			VID: msg.vid, PID: msg.pid, Caps: "volume,mute",
 			Inputs: msg.inputs, Outputs: msg.outputs, Guided: true,
 		})
 
@@ -1878,7 +1879,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 				c := m.scanCards[i]
 				m.confirm = tuikit.NewConfirm("Add "+c.Name+" as a beta interface and start the guided capture? Mixbay will discover its channels, walk each control, ask for a final confirmation, then return here. Capture needs sudo (usbmon); nothing is written to the card.", "Cancel", "Add + capture")
-				m.confirmAct = func() tea.Cmd { return betaAddCmd(c.Name, c.Match, c.USB) }
+				m.confirmAct = func() tea.Cmd { return betaAddCmd(c.Name, c.Match, c.USB, c.VID, c.PID) }
 				m.push(scrConfirm)
 				return m, nil
 			}
@@ -2030,7 +2031,8 @@ func (m *model) activateControl(val string) tea.Cmd {
 		spec := m.status.Spec
 		m.confirmAct = func() tea.Cmd {
 			return reverseHarnessCmd(harnessArgs{
-				Name: name, Match: match,
+				Name: name, Match: match, VID: spec.USBVID, PID: spec.USBPID,
+				Caps:   specCaps(spec.Caps),
 				Inputs: spec.NumInputs, Outputs: spec.NumOutPairs * 2, Guided: true,
 			})
 		}

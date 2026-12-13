@@ -200,3 +200,80 @@ func TestRawStringsParsesStringifiedPosition(t *testing.T) {
 		t.Fatalf("array position = %#v", got)
 	}
 }
+
+func TestApplyRollsBackAddedLinks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	g := testGraph(t)
+	if err := SavePreset("studio", g); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := LoadPreset("studio")
+	empty := g
+	empty.Links = nil
+
+	var cmds [][]string
+	old := runCommand
+	runCommand = func(name string, args ...string) ([]byte, error) {
+		cmds = append(cmds, append([]string{name}, args...))
+		if len(cmds) == 2 {
+			return nil, errors.New("boom")
+		}
+		return nil, nil
+	}
+	defer func() { runCommand = old }()
+
+	res, err := Apply(p, empty, false)
+	if err == nil || !strings.Contains(err.Error(), "rolled back") {
+		t.Fatalf("want a rolled-back error, got %v", err)
+	}
+	if res.Added != 0 {
+		t.Fatalf("added = %d after a full rollback", res.Added)
+	}
+	if len(cmds) != 3 {
+		t.Fatalf("commands = %v", cmds)
+	}
+	first, undo := cmds[0], cmds[2]
+	if undo[1] != "-d" || undo[2] != first[1] || undo[3] != first[2] {
+		t.Fatalf("first added link was not deleted: add=%v undo=%v", first, undo)
+	}
+}
+
+func TestApplyRollsBackRemovedLinks(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	g := testGraph(t)
+	if err := SavePreset("studio", g); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := LoadPreset("studio")
+	withExtra := g
+	withExtra.Links = append(append([]Link(nil), g.Links...),
+		Link{OutNode: "ardour", OutPort: "out_1", InNode: "alsa_output.usb-Audient_EVO8-00.pro-output-0", InPort: "playback_AUX1"},
+		Link{OutNode: "alsa_input.usb-Audient_EVO8-00.pro-input-0", OutPort: "capture_AUX0", InNode: "alsa_output.usb-Audient_EVO8-00.pro-output-0", InPort: "playback_AUX1"},
+	)
+
+	var cmds [][]string
+	old := runCommand
+	runCommand = func(name string, args ...string) ([]byte, error) {
+		cmds = append(cmds, append([]string{name}, args...))
+		if len(cmds) == 2 {
+			return nil, errors.New("boom")
+		}
+		return nil, nil
+	}
+	defer func() { runCommand = old }()
+
+	res, err := Apply(p, withExtra, true)
+	if err == nil || !strings.Contains(err.Error(), "rolled back") {
+		t.Fatalf("want a rolled-back error, got %v", err)
+	}
+	if res.Removed != 0 {
+		t.Fatalf("removed = %d after a full rollback", res.Removed)
+	}
+	first, undo := cmds[0], cmds[len(cmds)-1]
+	if first[1] != "-d" {
+		t.Fatalf("first command is not a delete: %v", first)
+	}
+	if undo[1] == "-d" || undo[1] != first[2] || undo[2] != first[3] {
+		t.Fatalf("removed link was not re-added: remove=%v undo=%v", first, undo)
+	}
+}

@@ -297,13 +297,26 @@ def discover_channels(dev: UsbDevice, extra_names: Sequence[str] = ()) -> dict:
     }
 
 
-def guided_steps(channels: dict) -> list[str]:
+def guided_steps(channels: dict, caps: set[str] | None = None) -> list[str]:
+    """Steps never exceed the card's declared caps.
+
+    caps is None for a standalone capture (offer everything), an empty set for
+    a card that declares nothing, or the card's capability names.
+    """
     ins = max(1, min(16, channels.get("capture") or 2))
     outs = max(1, min(16, channels.get("playback") or 2))
-    steps = [f"gain:input{i}" for i in range(1, ins + 1)]
-    steps += [f"mute:input{i}" for i in range(1, ins + 1)]
-    steps += [f"volume:output{i}" for i in range(1, outs + 1)]
-    steps += [f"mute:output{i}" for i in range(1, outs + 1)]
+    allow = (lambda c: caps is None or c in caps)
+    steps: list[str] = []
+    if allow("gain"):
+        steps += [f"gain:input{i}" for i in range(1, ins + 1)]
+    if allow("mute"):
+        steps += [f"mute:input{i}" for i in range(1, ins + 1)]
+    if allow("volume"):
+        steps += [f"volume:output{i}" for i in range(1, outs + 1)]
+    if allow("mute"):
+        steps += [f"mute:output{i}" for i in range(1, outs + 1)]
+    if caps is not None and "phantom_48v" in caps:
+        steps += [f"phantom:input{i}" for i in range(1, ins + 1)]
     return steps
 
 
@@ -844,7 +857,12 @@ def cmd_capture(args: argparse.Namespace) -> int:
 
     steps = [s.strip() for s in (args.steps or "").split(",") if s.strip()]
     if not steps:
-        steps = guided_steps(channels)
+        caps = None
+        if args.caps == "none":
+            caps = set()
+        elif args.caps:
+            caps = {c.strip() for c in args.caps.split(",") if c.strip()}
+        steps = guided_steps(channels, caps)
     say(f"\nGuided capture: {len(steps)} step(s).")
     say("Each step captures a quiet baseline, then one action you perform.")
     saved: list[tuple[str, Path]] = []
@@ -907,6 +925,28 @@ def cmd_delete(args: argparse.Namespace) -> int:
 
 
 
+def cmd_propose(args: argparse.Namespace) -> int:
+    """Draft a card.json from one capture directory, through the Go validator."""
+    if args.dir:
+        target = Path(args.dir).expanduser()
+    else:
+        dirs = [p for p in sorted(state_root().glob("*")) if (p / "map.json").is_file()]
+        if not dirs:
+            die("no capture directory under " + str(state_root()))
+        if len(dirs) > 1:
+            die("several cards captured; pass --dir with one of: "
+                + ", ".join(str(p) for p in dirs))
+        target = dirs[0]
+    exe = shutil.which("mosquito-mixbay-tui")
+    if not exe:
+        die("mosquito-mixbay-tui not found (re-run setup-mosquitomixbay.sh)")
+    cmd = [exe, "profiles-propose"]
+    if args.out:
+        cmd += ["--out", args.out]
+    cmd.append(str(target))
+    return subprocess.call(cmd)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="mixbay-reverse",
@@ -936,6 +976,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="discover channels then walk control by control")
     cap.add_argument("--steps", default="",
                      help="comma-separated guided labels (default: discovered channels)")
+    cap.add_argument("--caps", default="",
+                     help="card capabilities that may produce a guided step "
+                          "(volume,mute,gain,phantom_48v; 'none' = none)")
     cap.add_argument("--label", default="")
     cap.add_argument("--min", default=None)
     cap.add_argument("--max", default=None)
@@ -965,6 +1008,11 @@ def build_parser() -> argparse.ArgumentParser:
     dele.add_argument("label")
     dele.add_argument("--yes", action="store_true")
     dele.set_defaults(func=cmd_delete)
+
+    prop = sub.add_parser("propose", help="draft a card.json from the captured labels")
+    prop.add_argument("--dir", default="", help="card capture directory (default: the only one)")
+    prop.add_argument("--out", default="", help="write the draft card.json here")
+    prop.set_defaults(func=cmd_propose)
     return p
 
 

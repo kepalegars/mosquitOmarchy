@@ -134,6 +134,10 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIn("gain:input4", steps)
             self.assertIn("volume:output2", steps)
             self.assertNotIn("volume:output3", steps)
+            declared = mr.guided_steps(ch, {"volume", "mute"})
+            self.assertNotIn("gain:input4", declared)
+            self.assertIn("volume:output2", declared)
+            self.assertEqual(mr.guided_steps(ch, set()), [])
         finally:
             mr.pactl_json = old
 

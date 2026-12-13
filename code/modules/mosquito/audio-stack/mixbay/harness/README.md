@@ -47,6 +47,21 @@ mixbay-reverse capture --guided --name "PreSonus Quantum ES 4" --match "Quantum 
 4. **Save** to `~/.config/mosquitomixbay/reverse/<card>/<timestamp>/`.
 5. **Final summary**, then back to Mixbay (replay, for its part, asks for `REPLAY`).
 
+The guided steps never exceed the card's caps: Mixbay passes `--caps`, and a
+standalone capture without `--caps` keeps the full gain/mute/volume walk.
+The `--vid`/`--pid` flags select the USB device exactly, even when the ALSA
+name is not part of the USB product name.
+
+After the captures, draft the card through the Go schema validator:
+
+```bash
+mixbay-reverse propose --dir ~/.config/mosquitomixbay/reverse/<card>
+mixbay-reverse propose --out /tmp/card.json
+```
+
+It fills the roles, caps, channel counts and USB IDs from the captures; the
+USB bindings and the promotion to native stay manual.
+
 The non-guided mode remains available to capture a single control:
 
 ```bash

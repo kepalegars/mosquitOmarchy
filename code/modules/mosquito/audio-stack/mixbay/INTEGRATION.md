@@ -16,20 +16,11 @@ there, but the integration no longer depends on it.
 # module_state(): add to the case
 mixbay) st_mixbay ;;
 
-# st_mixbay — binary + Hyprland rule. The kmod and the audio foundation are
-# per interface: a clean install (no card configured) is "ok".
-# This is the contract of setup-mosquitomixbay.sh --status, duplicated here because
-# the orchestrator does not know the checkout path.
+# st_mixbay — the installer's --status is the only health contract. Do not
+# duplicate its rules here: a copy is what made the orchestrator disagree with
+# the installer.
 st_mixbay(){
-  [[ -x "$BIN_DIR/mosquito-mixbay-tui" && -x "$BIN_DIR/mosquito-mixbay" ]] || { echo missing; return; }
-  grep -qF "mosquito-mixbay-tui-setup" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null \
-    || { echo "partial:missing hyprland float rule"; return; }
-  if jq -e '.devices | to_entries | any(.value.installed == true)' \
-       "$HOME/.config/mosquitomixbay/foundation.json" >/dev/null 2>&1; then
-    [[ -f "$HOME/.config/wireplumber/wireplumber.conf.d/50-mixbay-interfaces.conf" ]] \
-      || { echo "partial:missing the audio foundation files"; return; }
-  fi
-  echo ok
+  bash "$MIXBAY_DIR/setup-mosquitomixbay.sh" --status 2>/dev/null || echo missing
 }
 
 # run_*: delegate to code/modules/mosquito/audio-stack/mixbay/setup-mosquitomixbay.sh -y

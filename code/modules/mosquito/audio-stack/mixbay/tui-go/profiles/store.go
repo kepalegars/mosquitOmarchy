@@ -307,6 +307,7 @@ func Remove(id string) error {
 	if err := os.RemoveAll(cardDir(id)); err != nil {
 		return err
 	}
+	pruneConnectionEntry(id)
 	if id == "move" {
 		removeMoveHelper()
 	}
@@ -317,6 +318,39 @@ func Remove(id string) error {
 		return WriteFileAtomic(removedFile(id), []byte("removed\n"))
 	}
 	return nil
+}
+
+// pruneConnectionEntry keeps the detection log owned by profiles instead of
+// leaving uninstall to a jq shell script. Best effort: the log is a cache the
+// foundation rewrites on the next detection.
+func pruneConnectionEntry(id string) {
+	path := filepath.Join(ConfigDir(), "connected-interfaces.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var entries []json.RawMessage
+	if json.Unmarshal(data, &entries) != nil {
+		return
+	}
+	kept := entries[:0]
+	for _, raw := range entries {
+		var e struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.ID == id {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	if len(kept) == len(entries) {
+		return
+	}
+	out, err := json.MarshalIndent(kept, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = WriteFileAtomic(path, append(out, '\n'))
 }
 
 func InstallLocalCard(id, name, match string) (Card, error) {

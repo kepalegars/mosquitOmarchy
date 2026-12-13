@@ -64,6 +64,8 @@ func runCLI(args []string) int {
 		return cliProfilesLocal()
 	case "profiles-validate":
 		return cliProfilesValidate(args[1:])
+	case "profiles-propose":
+		return cliProfilesPropose(args[1:])
 	case "profiles-remove":
 		return cliProfilesRemove(args[1:])
 	case "profiles-integration":

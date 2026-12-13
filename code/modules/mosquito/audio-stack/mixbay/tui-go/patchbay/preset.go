@@ -142,6 +142,12 @@ type ApplyResult struct {
 	Missing []string
 }
 
+// applied records one successful mutation so a later failure can undo it.
+type applied struct {
+	link  Link
+	added bool
+}
+
 func Apply(p Preset, g Graph, replace bool) (ApplyResult, error) {
 	var res ApplyResult
 	if !p.Applies(g) {
@@ -155,15 +161,24 @@ func Apply(p Preset, g Graph, replace bool) (ApplyResult, error) {
 	for _, l := range g.Links {
 		have[l.key()] = true
 	}
+	var changes []applied
+	fail := func(err error) (ApplyResult, error) {
+		if left := rollback(changes); len(left) > 0 {
+			return res, fmt.Errorf("%w (rollback incomplete: %s)", err, strings.Join(left, ", "))
+		}
+		res.Added, res.Removed = 0, 0
+		return res, fmt.Errorf("%w (rolled back)", err)
+	}
 	if replace {
 		for _, l := range g.hardwareLinks() {
 			if want[l.key()] {
 				continue
 			}
 			if _, err := runCommand("pw-link", "-d", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort)); err != nil {
-				return res, fmt.Errorf("remove %s -> %s: %w", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort), err)
+				return fail(fmt.Errorf("remove %s -> %s: %w", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort), err))
 			}
 			res.Removed++
+			changes = append(changes, applied{link: l})
 			delete(have, l.key())
 		}
 	}
@@ -177,12 +192,33 @@ func Apply(p Preset, g Graph, replace bool) (ApplyResult, error) {
 			continue
 		}
 		if _, err := runCommand("pw-link", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort)); err != nil {
-			return res, fmt.Errorf("link %s -> %s: %w", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort), err)
+			return fail(fmt.Errorf("link %s -> %s: %w", endpoint(l.OutNode, l.OutPort), endpoint(l.InNode, l.InPort), err))
 		}
 		res.Added++
+		changes = append(changes, applied{link: l, added: true})
 		have[l.key()] = true
 	}
 	return res, nil
+}
+
+// rollback undoes the mutations in reverse order and returns the links it
+// could not restore.
+func rollback(changes []applied) []string {
+	var failed []string
+	for i := len(changes) - 1; i >= 0; i-- {
+		c := changes[i]
+		out, in := endpoint(c.link.OutNode, c.link.OutPort), endpoint(c.link.InNode, c.link.InPort)
+		var err error
+		if c.added {
+			_, err = runCommand("pw-link", "-d", out, in)
+		} else {
+			_, err = runCommand("pw-link", out, in)
+		}
+		if err != nil {
+			failed = append(failed, out+" -> "+in)
+		}
+	}
+	return failed
 }
 
 func describe(fp []string) string {

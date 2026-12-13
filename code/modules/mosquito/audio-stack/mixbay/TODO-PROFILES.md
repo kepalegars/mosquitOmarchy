@@ -27,9 +27,14 @@ ALSA level 1 already works for imported cards (`card_match`, volumes/mutes).
 Still missing:
 - declarative hardware bindings in the card (ALSA control names, HID report
   ids/ranges, HTTP endpoints) instead of transport-specific Go code;
-- USB/HID interpreter driven by those bindings;
-- `mixbay-reverse propose`: turn a distilled `candidates.jsonl` into a draft
-  `card.json` (roles + bindings + confidence), ready for a PR.
+- USB/HID interpreter driven by those bindings.
+
+`propose` shipped (2026-12-12): `mixbay-reverse propose [--dir DIR] [--out FILE]`
+turns one captured card directory into a draft `card.json` through
+`mosquito-mixbay-tui profiles-propose`, i.e. the Go schema validator. Roles and
+caps come from the captured labels, channel counts from the highest index,
+candidate counts are shown as confidence. USB bindings stay manual until the
+binding schema exists.
 
 ## 3. Declarative meter bindings
 

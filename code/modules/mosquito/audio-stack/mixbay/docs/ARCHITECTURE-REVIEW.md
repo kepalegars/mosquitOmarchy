@@ -360,6 +360,33 @@ architecture defects, and they are already tracked in `TODO.md` /
 
 ---
 
+## 12. Follow-up status (2026-12-12)
+
+Items 1, 2, 3, 5, 6, 9 and 10 were already closed. This pass closed 4, 7, 11,
+12 and the `propose` half of 8:
+
+- **4 — one status surface:** `st_mixbay` now calls
+  `setup-mosquitomixbay.sh --status`; the duplicated body is gone from
+  `mosquitomarchy-setup.sh` and `INTEGRATION.md`. The foundation's
+  `--status --json` stays the per-card runtime detail the TUI displays.
+- **7 — no shell uninstall:** the `rm -rf` + `jq` + `set +e` script is gone;
+  `profiles.Remove` owns the card directory and prunes
+  `connected-interfaces.json` itself. The TUI still calls the foundation only
+  for its own `--remove`.
+- **11 — patchbay rollback:** `patchbay.Apply` records every link it added or
+  removed and reverts them in reverse order on a failed command; an incomplete
+  rollback is reported with the links it could not restore. Covered by two
+  tests.
+- **12 — one card scanner:** the hard-coded "native" list is deleted; the
+  scanner reads `profiles.NativeCards()`/`LocalCards()` and matches by USB
+  VID/PID, then by display/card-match.
+- **8 (propose):** `profiles.Propose` + `mosquito-mixbay-tui profiles-propose`
+  draft and validate a card from a capture directory, and
+  `mixbay-reverse propose` is a thin wrapper around it. The TUI now hands the
+  harness VID/PID and the card's caps, so guided steps cannot exceed `Spec`.
+
+---
+
 ## 11. Not verified
 
 No installation, uninstallation or `--apply` was run; no hardware. The EVO 8

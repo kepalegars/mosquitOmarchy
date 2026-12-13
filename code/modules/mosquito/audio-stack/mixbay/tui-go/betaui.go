@@ -73,6 +73,8 @@ type betaAddMsg struct {
 	name    string
 	match   string
 	usb     string
+	vid     string
+	pid     string
 	inputs  int
 	outputs int
 	err     error
@@ -89,9 +91,10 @@ func scanCardsCmd() tea.Cmd {
 		if err != nil {
 			return scanMsg{err: err}
 		}
+		known := append(profiles.NativeCards(), profiles.LocalCards()...)
 		var cards []scanCard
 		for _, c := range all {
-			if isNativeCard(c.Name + " " + c.Match) {
+			if isKnownCard(known, c) {
 				continue
 			}
 			cards = append(cards, c)
@@ -100,25 +103,44 @@ func scanCardsCmd() tea.Cmd {
 	}
 }
 
-func isNativeCard(s string) bool {
-	l := strings.ToLower(s)
-	for _, native := range []string{
-		"evo8", "evo 8", "evo4", "evo 4",
-		"solid state logic", "ssl 12", "ssl12",
-		"fireface", "ucx ii", "ucx2", "ugm192", "ugm 192",
-	} {
-		if strings.Contains(l, native) {
-			return true
-		}
+func specCaps(c drivers.Caps) string {
+	var out []string
+	if c.Gain {
+		out = append(out, "gain")
 	}
-	return false
+	if c.Volume {
+		out = append(out, "volume")
+	}
+	if c.Mute {
+		out = append(out, "mute")
+	}
+	if c.Phantom {
+		out = append(out, "phantom_48v")
+	}
+	if c.Monitor {
+		out = append(out, "monitor_blend")
+	}
+	if len(out) == 0 {
+		return "none"
+	}
+	return strings.Join(out, ",")
 }
 
-func betaAddCmd(name, match, usb string) tea.Cmd {
+// isKnownCard reads the profile store (native cards + installed cards) instead
+// of a hard-coded model list: a card is data.
+func isKnownCard(known []profiles.Card, c scanCard) bool {
+	if len(profiles.USBCards(c.VID, c.PID)) > 0 {
+		return true
+	}
+	_, ok := profiles.PickUSBCard(known, c.Name+" "+c.Match)
+	return ok
+}
+
+func betaAddCmd(name, match, usb, vid, pid string) tea.Cmd {
 	return func() tea.Msg {
 		dev, err := drivers.AddBetaDevice(name, match)
 		return betaAddMsg{
-			name: name, match: match, usb: usb,
+			name: name, match: match, usb: usb, vid: vid, pid: pid,
 			inputs: dev.Inputs, outputs: dev.Outputs * 2, err: err,
 		}
 	}
@@ -236,6 +258,8 @@ type reverseHarnessMsg struct{ err error }
 
 type harnessArgs struct {
 	Name, Match, USB string
+	VID, PID         string
+	Caps             string
 	Inputs, Outputs  int
 	Guided           bool
 }
@@ -259,6 +283,12 @@ func reverseHarnessCmd(a harnessArgs) tea.Cmd {
 	}
 	if a.USB != "" {
 		args = append(args, "--usb", a.USB)
+	}
+	if a.VID != "" && a.PID != "" {
+		args = append(args, "--vid", "0x"+a.VID, "--pid", "0x"+a.PID)
+	}
+	if a.Caps != "" {
+		args = append(args, "--caps", a.Caps)
 	}
 	if a.Inputs > 0 {
 		args = append(args, "--inputs", strconv.Itoa(a.Inputs))

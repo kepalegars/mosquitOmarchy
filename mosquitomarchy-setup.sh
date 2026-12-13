@@ -813,15 +813,7 @@ st_levels_guard(){
   bash "$LEVELS_GUARD_DIR/setup-levels-guard.sh" --status 2>/dev/null || echo missing
 }
 st_mixbay(){
-  [[ -x "$BIN_DIR/mosquito-mixbay" && -x "$BIN_DIR/mosquito-mixbay-tui" ]] || { echo missing; return; }
-  grep -qF "mosquito-mixbay-tui-setup" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null \
-    || { echo "partial:missing hyprland float rule"; return; }
-  if jq -e '.devices | to_entries | any(.value.installed == true)' \
-       "$HOME/.config/mosquitomixbay/foundation.json" >/dev/null 2>&1; then
-    [[ -f "$HOME/.config/wireplumber/wireplumber.conf.d/50-mixbay-interfaces.conf" ]] \
-      || { echo "partial:missing the audio foundation files (rerun mixbay-audio-foundation --apply)"; return; }
-  fi
-  echo ok
+  bash "$MIXBAY_DIR/setup-mosquitomixbay.sh" --status 2>/dev/null || echo missing
 }
 st_mosquitomarchy(){
   [[ -x "$HOME/.local/bin/mosquitomarchy" ]] || { echo missing; return; }

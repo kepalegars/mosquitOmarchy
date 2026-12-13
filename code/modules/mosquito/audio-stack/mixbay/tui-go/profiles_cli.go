@@ -169,6 +169,46 @@ func cliProfilesValidate(args []string) int {
 	return code
 }
 
+func cliProfilesPropose(args []string) int {
+	fs := flag.NewFlagSet("profiles-propose", flag.ContinueOnError)
+	out := fs.String("out", "", "write the draft card.json to this path")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: profiles-propose [--out FILE] CAPTURE_DIR")
+		return 2
+	}
+	card, issues, err := profiles.Propose(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	data, err := json.MarshalIndent(card, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	data = append(data, '\n')
+	if *out != "" {
+		if err := os.WriteFile(*out, data, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "draft written to %s\n", *out)
+	} else {
+		fmt.Print(string(data))
+	}
+	code := 0
+	for _, i := range issues {
+		fmt.Fprintln(os.Stderr, i)
+	}
+	if len(profiles.Errors(issues)) > 0 {
+		code = 1
+	}
+	return code
+}
+
 func cliProfilesRemove(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "usage: profiles-remove ID...")

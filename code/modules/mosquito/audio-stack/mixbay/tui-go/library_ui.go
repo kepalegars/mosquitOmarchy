@@ -147,18 +147,11 @@ func libraryExportCmd(ids []string) tea.Cmd {
 
 func libraryUninstallCmd(ids []string) tea.Cmd {
 	var script strings.Builder
-	script.WriteString("set +e\n")
 	for _, id := range ids {
 		if !profiles.ValidID(id) {
 			continue
 		}
 		fmt.Fprintf(&script, "mixbay-audio-foundation --remove --device '%s' || true\n", id)
-		fmt.Fprintf(&script, "rm -rf \"${MIXBAY_CONFIG_DIR:-$HOME/.config/mosquitomixbay}/cards/%s\"\n", id)
-		fmt.Fprintf(&script, `log="${MIXBAY_CONFIG_DIR:-$HOME/.config/mosquitomixbay}/connected-interfaces.json"
-if [ -f "$log" ] && command -v jq >/dev/null 2>&1; then
-  tmp="$(mktemp "$log.XXXXXX")" && jq --arg id '%s' 'map(select(.id != $id))' "$log" > "$tmp" && mv "$tmp" "$log"
-fi
-`, id)
 	}
 	after := func() tea.Msg {
 		var leftovers []string
