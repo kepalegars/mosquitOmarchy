@@ -527,6 +527,35 @@ func TestRemoveMoveReleasesFirst(t *testing.T) {
 	}
 }
 
+func TestRemovePrunesConnectionLog(t *testing.T) {
+	testHome(t)
+	if _, err := InstallLocalCard("beta-x", "Beta X", "Beta X"); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(ConfigDir(), "connected-interfaces.json")
+	raw := `[{"id":"beta-x","name":"Beta X","version":"beta","native":false,"last_seen":"2026-12-12"},{"id":"evo8","name":"Audient EVO 8","native":true,"last_seen":"2026-12-12"}]`
+	if err := os.WriteFile(logPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("beta-x"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["id"] != "evo8" {
+		t.Fatalf("log after removal = %s", data)
+	}
+	if _, ok := got[0]["last_seen"]; !ok {
+		t.Fatalf("remaining entry lost its fields: %s", data)
+	}
+}
+
 func TestDuplicatesByUSBIdentity(t *testing.T) {
 	testHome(t)
 	mk := func(id, display, pid string) {
