@@ -7,10 +7,12 @@ Last reviewed: 2026-11-03.
 
 ## Now
 
-- [ ] Fix WhatsApp opening inside a special workspace / scratchpad. It should
-      open as a normal tiled window, never parked in `special:scratchpad` or a
-      special workspace. Find the launcher/window rule responsible (Hyprland
-      window rules, autostart line, or a scratchpad helper) and remove it.
+- [x] WhatsApp opening inside a special workspace (verified 2026-12-12): the
+      tray `show` moves the window off `special:whatsapp` to the monitor's
+      normal `activeWorkspace`, including while the scratchpad is displayed;
+      confirmed live. `special:whatsapp` is only the deliberate start-hidden
+      slot (tray start / close-to-tray), never `special:scratchpad`, and it is
+      left as soon as the window is shown.
 
 ## Backup / restore
 
@@ -369,10 +371,15 @@ and the activation-prompt cases.
 
 - [ ] Run regression tests 3.1–3.7 and 3.10 against the current repo state
       (commands and checks in `TESTING.md`).
-- [ ] 3.7 Zen config follow-up: live KeePassXC browser integration; optionally
-      refresh `seed/extension-settings.json` from the live profile.
-- [ ] 3.10 TUI colors auto-adapt to the active Omarchy theme (e.g. lime
-      achraf67) instead of hardcoded `tui-kit` constants.
+- [x] 3.7 Zen config follow-up (verified 2026-12-12): the seed ships
+      `keepassxc-browser@keepassxc.org.xpi`, and the KeePassXC module enables
+      `[Browser] Enabled=true` and installs the Firefox/Zen native-messaging
+      manifest (`~/.mozilla/native-messaging-hosts/`). No KeePassXC preferences
+      live in `extension-settings.json`, so no seed refresh was needed.
+- [x] 3.10 TUI colors auto-adapt (shipped): `tui-kit/theme.go` reads
+      `~/.local/state/omarchy/current/theme/colors.toml`, builds the accents
+      and styles from it, and `ThemeWatchCmd` re-applies on theme changes; used
+      by the main TUI and by the Mixbay TUI.
 - [ ] End-of-session review: list commit candidates, ask before any `git push`,
       tidy the README, confirm remaining `sudo` steps (udev rule + Chromium
       policy for the Move module).
