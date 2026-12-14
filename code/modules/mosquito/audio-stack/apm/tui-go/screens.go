@@ -1701,13 +1701,28 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.picker, cmd = m.picker.Update(msg)
 		return m, cmd
 
+	case scrResetAllConfirm:
+		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
+			m.pop()
+			if res.Canceled || !res.Yes {
+				return m, m.enterCmd()
+			}
+			return m.resetAllSettings()
+		}
+		var cmd tea.Cmd
+		m.confirm, cmd = m.confirm.Update(msg)
+		return m, cmd
+
 	case scrSettings:
 		if km, ok := msg.(tea.KeyMsg); ok {
 			switch km.String() {
 			case "r":
 				return m.resetSetting(m.picker.SelectedValue())
 			case "R":
-				return m.resetAllSettings()
+				m.confirm = tuikit.NewConfirm(
+					"Reset every value on this page to its default?", "Cancel", "Reset all")
+				m.push(scrResetAllConfirm)
+				return m, nil
 			}
 		}
 		if dm, ok := msg.(settingsDwellMsg); ok {
@@ -1790,7 +1805,10 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "r":
 				return m.resetSetting(m.picker.SelectedValue())
 			case "R":
-				return m.resetAllSettings()
+				m.confirm = tuikit.NewConfirm(
+					"Reset every value on this page to its default?", "Cancel", "Reset all")
+				m.push(scrResetAllConfirm)
+				return m, nil
 			}
 		}
 		if dm, ok := msg.(settingsDwellMsg); ok {

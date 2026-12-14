@@ -106,16 +106,41 @@ extracted tree back.
 
 ## The snapshot log
 
-Every archive carries `snapshot.log`: the manifest summary (what was included,
-excluded and why, sizes, compression level, duration) plus, for a snapshot taken
-around an install/uninstall, the captured installer output. It is read without
-extracting the archive:
+`prefix-backup-log <archive>` reads the embedded `manifest.json` (older snapshots
+fall back to their `snapshot.log`) and renders one grouped list, the same shape
+as the VST inventory list a mosquitOmarchy restore writes: header bullets, then
+one section per kind of entry, biggest first, every size in the same units as
+the pre-backup confirmation.
 
 ```
-tar --zstd -xOf <archive> snapshot.log
+# Wine prefix snapshot — wine-vst
+
+- Created: 2026-12-14 22:48
+- Scope: the plugins and their state
+- Payload: 4.2 GB · prefix 9.3 GB in total
+- Left out: 5.1 GB (Wine files, unrelated apps)
+- Entries: 28
+
+## Plugin folders — 3.0 GB
+- Common Files/VST3 — 1.4 GB
+- Steinberg/VSTPlugins — 739.0 MB
+...
+
+## Plugin data and licences — 1.1 GB
+- Arturia — 869.1 MB
+...
+
+## Presets and user data — 28.9 MB
+- kapeq_mosquito/AppData/Roaming — 12.8 MB
+...
+
+## Registry — 5.4 MB
+- system.reg — 5.1 MB
 ```
 
-The TUI shows it in the existing log viewer (`scrInfo`).
+`snapshot.log` stays in every archive for tools, but the screen no longer shows
+raw byte counts or raw `drive_c/...` paths. The TUI shows the list in the
+existing log viewer (`scrInfo`).
 
 ## Where it lives
 
@@ -125,7 +150,7 @@ The TUI shows it in the existing log viewer (`scrInfo`).
   so the list screen never opens an archive.
 - Actions: `prefix-backup-list`, `prefix-backup-create <prefix> <label> [scope]`,
   `prefix-backup-restore <archive>`, `prefix-backup-delete <archive>`,
-  `prefix-backup-log <archive>` (prints `snapshot.log`).
+  `prefix-backup-log <archive>` (grouped list rendered from the manifest).
 
 ## Menu placement
 
@@ -137,7 +162,8 @@ Wine prefix backups
 ```
 
 No ellipsis on the second row: it opens the list, it does not ask a question.
-Not shown anywhere else. No row when the prefix has no `drive_c` (nothing to
+Not shown anywhere else. Snapshots are manual: nothing in APM takes one on its
+own, before an install or otherwise (that is item 6 under Remaining work). No row when the prefix has no `drive_c` (nothing to
 back up), and the list row is dimmed when the folder is empty instead of opening
 an empty screen.
 
@@ -178,8 +204,9 @@ arrow does not spawn one write per keystroke.
 `r` puts the highlighted row back to its default (`File picker: Default`,
 `Wine runtime: ableton`, `Keep the last: 3 snapshots`, `Compression: smallest`,
 `What to back up: the plugins and their state`, …). `R` resets every value row
-on the page. The help bar only lists `r` while the cursor is on a resettable
-row; `R` is always listed on these two pages.
+on the page, after a confirmation, and both show a toast naming what was reset.
+The help bar only lists `r` while the cursor is on a resettable row; `R` is
+always listed on these two pages.
 
 Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
 reported by `status-json` (`backup_keep`, `backup_compression`, `backup_scope`),

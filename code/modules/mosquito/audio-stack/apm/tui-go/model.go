@@ -90,6 +90,7 @@ const (
 	scrMain screen = iota
 	scrSettings
 	scrVstMenu
+	scrResetAllConfirm
 	scrPluginList
 	scrPluginListSaveConfirm
 	scrInfo
@@ -902,7 +903,23 @@ func (m *model) resetSetting(row string) (tea.Model, tea.Cmd) {
 	if !ok {
 		return *m, nil
 	}
-	return *m, m.stageSetting(row, target)
+	cmd := m.stageSetting(row, target)
+	m.toast, _ = m.toast.SetOK("reset to default: " + m.rowLabel(row))
+	return *m, cmd
+}
+
+// rowLabel is the picker label without its current value ("Compression: …").
+func (m model) rowLabel(row string) string {
+	for _, it := range m.picker.Items() {
+		if it.Value != row {
+			continue
+		}
+		if i := strings.Index(it.Display, ":"); i > 0 {
+			return it.Display[:i]
+		}
+		return it.Display
+	}
+	return row
 }
 
 func (m *model) resetAllSettings() (tea.Model, tea.Cmd) {
@@ -923,6 +940,7 @@ func (m *model) resetAllSettings() (tea.Model, tea.Cmd) {
 		m.settingsPending[row] = target
 	}
 	m.rebuildSettingsOrVst()
+	m.toast, _ = m.toast.SetOK(fmt.Sprintf("reset all: %d values back to defaults", len(rows)))
 	m.settingsDwellSeq++
 	seq := m.settingsDwellSeq
 	return *m, tea.Tick(settingsDwell, func(time.Time) tea.Msg {

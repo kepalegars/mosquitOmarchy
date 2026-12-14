@@ -99,6 +99,9 @@ func TestResetCurrentRow(t *testing.T) {
 	if mm.status.BackupKeep != 10 {
 		t.Fatalf("r wrote the setting immediately: %d", mm.status.BackupKeep)
 	}
+	if mm.toast.Gen() == 0 {
+		t.Fatal("r gave no confirmation toast")
+	}
 }
 
 func TestResetAllRows(t *testing.T) {
@@ -107,10 +110,21 @@ func TestResetAllRows(t *testing.T) {
 		BackupScope: "full", AutoFixOn: false, HideVst2: true,
 	})
 
-	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
 	mm := next.(model)
+	if got := mm.top(); got != scrResetAllConfirm {
+		t.Fatalf("R did not ask for confirmation, top = %v", got)
+	}
+
+	next, _ = mm.Update(tuikit.ConfirmResultMsg{Yes: false})
+	if got := next.(model); got.top() != scrSettings || len(got.settingsPending) != 0 {
+		t.Fatalf("cancelling R changed something: top=%v pending=%v", got.top(), got.settingsPending)
+	}
+
+	next, cmd := mm.Update(tuikit.ConfirmResultMsg{Yes: true})
+	mm = next.(model)
 	if cmd == nil {
-		t.Fatal("R did not schedule the write")
+		t.Fatal("confirmed R did not schedule the write")
 	}
 	for row, want := range map[string]string{
 		"switch_file_picker": "default",
@@ -125,6 +139,9 @@ func TestResetAllRows(t *testing.T) {
 	}
 	if got := rowDisplay(mm, "backup_scope"); got != "What to back up: the plugins and their state" {
 		t.Fatalf("scope row after reset = %q", got)
+	}
+	if mm.toast.Gen() == 0 {
+		t.Fatal("reset all gave no confirmation toast")
 	}
 
 	next2, apply := mm.Update(settingsDwellMsg{row: "", seq: mm.settingsDwellSeq})

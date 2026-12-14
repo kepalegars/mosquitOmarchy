@@ -246,7 +246,7 @@ func (m model) View() string {
 		scrWizardRoot, scrInstallFixesConfirm, scrInstallFixesHow, scrFixApplyConfirm,
 		scrCleanupConfirm, scrDriveAliasConfirm, scrPrefixTempsConfirm,
 		scrQuarantineClearConfirm, scrQuarantineClearDone,
-		scrPrefixBackupConfirm, scrPrefixBackupActionConfirm:
+		scrPrefixBackupConfirm, scrPrefixBackupActionConfirm, scrResetAllConfirm:
 		body = m.confirm.View()
 		bar = barLine(m.confirm.ShortcutsHint())
 	case scrInstallPrefixName, scrPrefixMoveTargetName:

@@ -1131,26 +1131,63 @@ prefix_backup_manifest() {
      excluded_bytes: (($prefix_bytes - $selected) | if . < 0 then 0 else . end)}'
 }
 
-prefix_backup_human() { # bytes -> "1.2 GiB"
-  awk -v b="${1:-0}" 'BEGIN { split("B KiB MiB GiB TiB", u, " "); i=1
+prefix_backup_human() { # bytes -> "1.2 GB", same units as the TUI recap
+  awk -v b="${1:-0}" 'BEGIN { split("B KB MB GB TB", u, " "); i=1
     while (b >= 1024 && i < 5) { b /= 1024; i++ }
     printf (i == 1 ? "%d %s\n" : "%.1f %s\n"), b, u[i] }'
 }
 
+prefix_backup_scope_label() {
+  case "${1:-plugins}" in
+    full) printf 'the whole prefix' ;;
+    *) printf 'the plugins and their state' ;;
+  esac
+}
+
 prefix_backup_log_text() { # <manifest json> [note]
-  local manifest="$1" note="${2:-}"
-  jq -r '
-    "Wine prefix snapshot",
-    "created:      \(.created)",
-    "prefix:       \(.prefix)",
-    "scope:        \(.scope)",
-    "entries:      \(.entries | length)",
-    "payload:      \(.selected_bytes) bytes",
-    "prefix total: \(.prefix_bytes) bytes",
-    "left out:     \(.excluded_bytes) bytes (Wine files, unrelated apps)",
-    "",
-    (.entries[] | "  \(.bytes)\t\(.path)")' <<<"$manifest"
-  [[ -n $note ]] && printf '\n%s\n' "$note"
+  local manifest="$1" note="${2:-}" created name scope selected prefix_bytes excluded when rows key label disp b total
+  IFS=$'\t' read -r created name scope selected prefix_bytes excluded < <(
+    jq -r '[.created, (.prefix | split("/") | last | ltrimstr(".")), .scope,
+            .selected_bytes, .prefix_bytes, .excluded_bytes] | @tsv' <<<"$manifest")
+  when="$(date -d "$created" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' "$created")"
+  printf '# Wine prefix snapshot — %s\n\n' "$name"
+  printf -- '- Created: %s\n' "$when"
+  printf -- '- Scope: %s\n' "$(prefix_backup_scope_label "$scope")"
+  printf -- '- Payload: %s · prefix %s in total\n' \
+    "$(prefix_backup_human "$selected")" "$(prefix_backup_human "$prefix_bytes")"
+  printf -- '- Left out: %s (Wine files, unrelated apps)\n' "$(prefix_backup_human "$excluded")"
+  printf -- '- Entries: %s\n' "$(jq -r '.entries | length' <<<"$manifest")"
+
+  # Same shape as the VST inventory list: one section per kind, biggest first.
+  rows="$(jq -r '
+    def group:
+      if . == "." then ["0", "The whole prefix"]
+      elif startswith("drive_c/Program Files/") or startswith("drive_c/Program Files (x86)/")
+        then ["1", "Plugin folders"]
+      elif startswith("drive_c/ProgramData/") then ["2", "Plugin data and licences"]
+      elif startswith("drive_c/users/") then ["3", "Presets and user data"]
+      elif test("\\.reg$") then ["4", "Registry"]
+      else ["5", "Other files in the prefix"] end;
+    def short:
+      if . == "." then "everything"
+      elif startswith("drive_c/Program Files (x86)/") then sub("^drive_c/"; "")
+      else sub("^drive_c/Program Files/"; "")
+        | sub("^drive_c/ProgramData/"; "")
+        | sub("^drive_c/users/"; "")
+      end;
+    .entries[] | (.path | group) as $g
+      | [$g[0], $g[1], (.path | short), .bytes] | @tsv' <<<"$manifest")"
+  while IFS= read -r key; do
+    [[ -n $key ]] || continue
+    label="$(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k { print $2; exit }')"
+    total="$(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k { s += $4 } END { print s + 0 }')"
+    printf '\n## %s — %s\n' "$label" "$(prefix_backup_human "$total")"
+    while IFS=$'\t' read -r _ _ disp b; do
+      [[ -n $disp ]] || continue
+      printf -- '- %s — %s\n' "$disp" "$(prefix_backup_human "$b")"
+    done < <(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k' | sort -t$'\t' -k4,4nr)
+  done < <(printf '%s\n' "$rows" | awk -F'\t' 'NF && !seen[$1]++ { print $1 }' | sort)
+  [[ -n $note ]] && printf '\n_%s_\n' "$note"
 }
 
 prefix_backup_prune() { # <archive just written>
@@ -1381,10 +1418,15 @@ prefix_backup_delete() { # <archive>
 }
 
 prefix_backup_log() { # <archive>
-  local archive dir
+  local archive dir manifest
   dir="$(prefix_backup_dir)"
   archive="$(realpath -m "$1")"
   [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
+  # Render from the embedded manifest so older snapshots get the current list.
+  if manifest="$(tar --zstd -xOf "$archive" manifest.json 2>/dev/null)" && [[ -n $manifest ]]; then
+    prefix_backup_log_text "$manifest"
+    return 0
+  fi
   tar --zstd -xOf "$archive" snapshot.log 2>/dev/null && return 0
   echo "This snapshot has no log (taken before snapshots embedded one)."
   printf 'Archive: %s\nSize: %s\n' "$archive" "$(prefix_backup_human "$(stat -c %s "$archive" 2>/dev/null || echo 0)")"
