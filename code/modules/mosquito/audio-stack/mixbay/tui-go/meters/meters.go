@@ -207,6 +207,15 @@ func recordCommand(ctx context.Context, src Source) *exec.Cmd {
 		"--raw",
 		"--latency", "50ms",
 	}
+	// The pro-audio profile names its ports AUX0..N; without the matching map
+	// pw-record asks for FL/FR/... and only AUX0/1 are wired.
+	if strings.Contains(src.Node, ".pro-") {
+		positions := make([]string, src.Channels)
+		for i := range positions {
+			positions[i] = "AUX" + strconv.Itoa(i)
+		}
+		args = append(args, "--channel-map", strings.Join(positions, ","))
+	}
 	if src.Monitor {
 		args = append(args, "-P", "stream.capture.sink=true")
 	}

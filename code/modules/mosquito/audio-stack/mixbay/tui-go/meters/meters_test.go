@@ -92,3 +92,17 @@ func TestRecordCommandUsesRawF32AndMonitorProperty(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordCommandMapsProAudioPorts(t *testing.T) {
+	cmd := recordCommand(t.Context(), Source{
+		Node: "alsa_input.usb-Audient_EVO8-00.pro-input-0", Channels: 6,
+	})
+	args := strings.Join(cmd.Args, " ")
+	if !strings.Contains(args, "--channel-map AUX0,AUX1,AUX2,AUX3,AUX4,AUX5") {
+		t.Fatalf("pro-audio args %q missing the AUX channel map", args)
+	}
+	cmd = recordCommand(t.Context(), Source{Node: "alsa_input.usb-Other-00", Channels: 2})
+	if strings.Contains(strings.Join(cmd.Args, " "), "--channel-map") {
+		t.Fatalf("non pro-audio node should keep the default map")
+	}
+}
