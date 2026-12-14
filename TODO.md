@@ -40,24 +40,28 @@ Last reviewed: 2026-11-03.
 - [ ] Test the new backup/restore in a temp HOME: plugin binaries + presets +
       settings + licenses, changed plugin root, `yabridgectl sync`, large-library
       opt-in, encrypted archive.
-- [ ] **APM — snapshot/restore the whole wine prefix** (idea from OmaVST, not
-      started). Today the only undo is the plugin quarantine
-      (`~/.cache/vst-quarantine/`), which does not cover what a Windows
-      installer or uninstaller changes *inside* the prefix: registry,
-      `ProgramData`, `Common Files`, vendor DLLs. Add:
-      - a **Back up the wine prefix now** row on the
-        `Windows VST Plugins (Wine)` menu (next to *Manage prefixes*), plus a
-        **Manage wine prefix backups** screen to list, restore and delete;
-      - `tar --zstd` archive + JSON sidecar (prefix, date, label, source size),
-        in `~/.local/state/audio-plugin-manager/prefix-backups/` (or a
-        Settings folder), archive 0600 and folder 0700;
-      - refuse while a DAW or a `yabridge-host` is running; stop the prefix's
-        background services (`wineserver -k` / `wineserver -w`) only when the
-        user confirms, as `backend/wine_tools.py` does in OmaVST;
-      - check free space before writing, restore by renaming the current prefix
-        to `<prefix>.before-restore-<time>` (never delete it), and validate that
-        every tar member stays under the prefix folder;
-      - one operation at a time, progress in the existing TUI runner.
+- [ ] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-BACKUPS.md`,
+      backend mechanics landed in `6e305e7`). Today the only undo is the plugin
+      quarantine (`~/.cache/vst-quarantine/`), which does not cover what a
+      Windows installer or uninstaller changes *inside* the prefix: registry,
+      `ProgramData`, `Common Files`, vendor DLLs, presets. Scope is **filtered,
+      not the whole prefix**: default `plugins` = the plugin paths APM recorded
+      (bundles, standalones), the format roots, user `AppData`/`Documents`, the
+      registry files and vendor `ProgramData`; Wine's `windows/` and unrelated
+      apps stay out, `full` is the escape hatch. Each archive embeds a manifest
+      and `snapshot.log`, so a snapshot can be read, restored and later
+      redeployed by APM. Remaining:
+      - build the archive from the manifest instead of the prefix (today's
+        `prefix_backup_create` is still whole-prefix);
+      - `zstd --long=27` with a fast/balanced/max preference (default balanced),
+        a size warning before writing, and retention: keep the newest N
+        (default 3) plus a 20 GB folder cap, pruned oldest first;
+      - manifest-aware restore (move each replaced entry to
+        `.before-restore-<time>`); keep the whole-prefix path for `full`;
+      - `prefix-backup-log` action reading `snapshot.log` without extracting;
+      - TUI: **Back up the wine prefix now** + **Wine prefix backups…** rows
+        under `Windows VST Plugins (Wine)`, a list/log screen, and the two
+        preference rows (keep N, compression) in that menu, not Settings.
       Reference: OmaVST `backend/wine_tools.py` (297 lines).
 - [ ] **APM — auto prefix snapshot toggle, off by default** (depends on the
       item above). Settings row **Back up the wine prefix before
@@ -117,11 +121,12 @@ Last reviewed: 2026-11-03.
       **default/priority card** (first card set up wins). Remaining:
       - validate the EVO 8 split and the EVO 4 Levels page on real hardware;
       - extend the per-card split/profile logic to RME, ESI, SSL 12 and beta
-        cards (the generic anti-suspend/no-upmix rule already covers them);
-      - decide whether `--force-evo4-split` should become the default on
-        systems whose UCM is older than 1.2.16. Only after the EVO 4 split
-        names `AUX0..3` (the EVO 8 fix) and hardware confirms it; until then it
-        stays opt-in.
+        cards (the generic anti-suspend/no-upmix rule already covers them).
+      Decided: `--force-evo4-split` stays opt-in (2026-12-14). Its file still
+      asks for `FL/FR/RL/RR`, the very mapping that broke the EVO 8 on a
+      `pro-audio` node; making it the default would ship a known-fragile split.
+      Revisit only after an EVO 4 test: rename the ports to `AUX0..3`, confirm,
+      then decide for UCM < 1.2.16.
 - [ ] **Audio foundation — full test plan** (do after the next hardware
       session):
       1. Fresh HOME, no card: `--status --json` valid; `--apply --device

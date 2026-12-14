@@ -1008,7 +1008,7 @@ prefix_backup_create() { # <prefix> [label] -> prints the archive path
   slug="$(prefix_backup_label_slug "$label")"
   archive="$dir/$(basename "$prefix")-$(date +%Y%m%d-%H%M%S)${slug:+-$slug}.tar.zst"
   tmp="$archive.part"
-  msg "Backing up $(basename "$prefix") ($(( ${size_kb:-0} / 1024 )) MiB)…"
+  msg "Backing up $(basename "$prefix") ($(( ${size_kb:-0} / 1024 )) MiB)…" >&2
   if ! tar --zstd -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")"; then
     rm -f "$tmp"
     warn "backup failed for $prefix"
@@ -1022,7 +1022,7 @@ prefix_backup_create() { # <prefix> [label] -> prints the archive path
     '{archive:$archive,prefix:$prefix,label:$label,date:$date,bytes:$bytes,source_bytes:$source}' \
     > "$(prefix_backup_sidecar "$archive")"
   chmod 600 "$(prefix_backup_sidecar "$archive")"
-  ok "prefix backed up: $archive"
+  ok "prefix backed up: $archive" >&2
   printf '%s\n' "$archive"
 }
 

@@ -434,7 +434,8 @@ case "$cmd" in
     ;;
 
   prefix-backup-create)
-    prefix_backup_create "${1:-$(default_prefix)}" "${2:-}"
+    archive="$(prefix_backup_create "${1:-$(default_prefix)}" "${2:-}")" || exit 1
+    jq -nc --arg archive "$archive" '{archive:$archive}'
     ;;
 
   prefix-backup-restore)
