@@ -27,14 +27,6 @@ if [[ $# -eq 0 ]]; then
   fi
   printf '%s\n' "$$" > "$MGR_PIDFILE"
 
-  if [[ -t 0 && -t 1 ]] && command -v mosquito-mixbay-compat >/dev/null 2>&1; then
-    for _dev in evo8 evo4 fireface-ucx2; do
-      if mosquito-mixbay-compat --needs "$_dev" >/dev/null 2>&1; then
-        mosquito-mixbay-compat --prompt "$_dev" || true
-      fi
-    done
-  fi
-
   if [[ ! -x "$MGR_TUI_BIN" ]]; then
     echo "mosquito-mixbay: TUI binary missing ($MGR_TUI_BIN) — re-run setup-mosquitomixbay.sh." >&2
     exit 1

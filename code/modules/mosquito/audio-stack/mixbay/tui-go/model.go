@@ -84,6 +84,7 @@ type model struct {
 	pendingInstallID string
 	pendingCardID    string
 	offeredProfiles  map[string]bool
+	compatAsked      map[string]bool
 
 	libraryIndex      profiles.Index
 	libraryUpstream   map[string]profiles.Card
@@ -124,6 +125,7 @@ func initialModel() model {
 	m.libraryChecked = map[string]bool{}
 	m.dupPrompted = map[string]bool{}
 	m.offeredProfiles = map[string]bool{}
+	m.compatAsked = map[string]bool{}
 	m.clip = meters.NewClipTracker()
 	m.bindPreset()
 	return m
@@ -174,7 +176,7 @@ func (m model) openCard(id string) (tea.Model, tea.Cmd) {
 	m.evo.setWindow(evoWinControls)
 	m.nav = []screen{scrDevices, scrControls}
 	m.syncPicker()
-	return m, fetchStatus(id)
+	return m, tea.Batch(fetchStatus(id), m.compatPrompt(id))
 }
 func (m model) top() screen { return m.nav[len(m.nav)-1] }
 
@@ -1237,6 +1239,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case compatNeedsMsg:
+		return m.compatNeeds(msg)
+
 	case setupDoneMsg:
 		return m.setupResult(msg)
 
@@ -1536,7 +1541,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.evo.setWindow(evoWinControls)
 			m.push(scrControls)
 			m.syncPicker()
-			return m, fetchStatus(m.deviceID)
+			return m, tea.Batch(fetchStatus(m.deviceID), m.compatPrompt(m.deviceID))
 		case "q", "esc", "backspace", "h":
 			m.confirm = tuikit.NewConfirm("Quit mosquito-mixbay?", "No", "Yes")
 			m.confirmAct = func() tea.Cmd {
