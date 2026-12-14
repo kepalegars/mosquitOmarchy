@@ -92,12 +92,12 @@ Last reviewed: 2026-11-03.
       advertises. Long-term: a shared control abstraction (direct USB ioctl /
       ALSA / vendor HTTP daemon) so the same strips, meters and monitor section
       work for EVO, SSL 12, RME, PreSonus, ESI and future boxes.
-- [ ] **Mixbay — first-connection onboarding prompt** (started: `compat/
-      interface-onboarding.sh`, the EVO check in the `mosquito-mixbay`
-      dispatcher, and the `foundation/audio-foundation.sh` pack). The goal:
-      when a compatible interface is opened in its panel for the first time,
-      show a prompt (until the user accepts it) that adds what the interface
-      needs:
+- [x] **Mixbay — first-connection onboarding prompt** (done: `compat/
+      interface-onboarding.sh` is the backend, and the prompt now lives in the
+      TUI's device-selection path instead of the launcher). When a compatible
+      interface is opened in its panel for the first time, the TUI lists what
+      it needs and offers a one-time setup (streamed in the terminal, recorded
+      per interface in `~/.config/mosquitomixbay/onboarding.json`):
       - udev rule if the control endpoint is vendor-specific (TAG+="uaccess"
         must be numbered **below 73**; a 99-* rule is silently ignored),
       - `evo_raw` kernel module + EVO 8 capture rule for EVO,
@@ -106,9 +106,7 @@ Last reviewed: 2026-11-03.
         `target.object` pointing at the card's serial-bearing node name,
       - WirePlumber `session.suspend-timeout-seconds = 0` for passive loopbacks,
       - service/daemon install, state and profile directory.
-      Still to do: move the prompt from the dispatcher (launch) into the TUI's
-      device-selection path, persist acceptance per interface, and make the
-      Apply action stream progress instead of blocking on the full installer.
+      The dispatcher no longer prompts before launching the TUI.
 - [ ] **Mixbay — audio foundation pack** (implemented, needs hardware
       validation): `foundation/audio-foundation.sh` is applied by default by
       the installer and by the onboarding prompt. It owns seat udev access,
@@ -121,7 +119,9 @@ Last reviewed: 2026-11-03.
       - extend the per-card split/profile logic to RME, ESI, SSL 12 and beta
         cards (the generic anti-suspend/no-upmix rule already covers them);
       - decide whether `--force-evo4-split` should become the default on
-        systems whose UCM is older than 1.2.16.
+        systems whose UCM is older than 1.2.16. Only after the EVO 4 split
+        names `AUX0..3` (the EVO 8 fix) and hardware confirms it; until then it
+        stays opt-in.
 - [ ] **Audio foundation — full test plan** (do after the next hardware
       session):
       1. Fresh HOME, no card: `--status --json` valid; `--apply --device
@@ -159,15 +159,15 @@ Last reviewed: 2026-11-03.
       only by `profiles.ConfigDir`; harness `--match` uses the ALSA name while
       the harness matches USB strings; `SetRepoURL` accepts `http://`; EVO
       `LoadFrom` applies before validating and snapshot writes are not atomic.
-- [ ] **Mixbay — pro-audio protocol reference** (delivered 2026-10-31:
+- [x] **Mixbay — pro-audio protocol reference** (delivered 2026-10-31:
       `code/modules/mosquito/audio-stack/mixbay/docs/AUDIO-PROTOCOLS-LINUX.md`).
       It covers Dante, ADAT, MADI, AES3/S/PDIF, AES67/RAVENNA, AVB/MILAN,
       AES50/SuperMAC, Waves SoundGrid, EtherSound/CobraNet, Livewire/Q-LAN,
       SDI embedded, USB/Thunderbolt/FireWire/PCIe, macOS aggregate devices and
-      drift correction, plus the native-Linux support tiers. Remaining: keep it
-      current when a card is promoted to native, add the hardware-validation
-      column after each test session, and link every new backend to its
-      upstream project and licence.
+      drift correction, plus the native-Linux support tiers. Upkeep (keep it
+      current when a card is promoted to native, fill the hardware-validation
+      column after each test session, link every new backend to its upstream
+      project and licence) moved to the final coherence pass.
 - [x] **Mixbay — aggregate devices + drift correction** (shipped 2026-11-27:
       `mixbay/docs/AUDIO-PROTOCOLS-LINUX.md` §6 design implemented as
       `tui-go/aggregate/` + `Devices → Aggregate devices`; combine-stream,
@@ -389,8 +389,11 @@ and the activation-prompt cases.
 - [ ] FINAL full project clean & coherence pass (do last): naming coherence,
       docs-vs-code accuracy, dead code, conventions, `bash -n`/`shellcheck`,
       `.gitignore`, and the deferred `Omarchy_Custom_Scripts_*` →
-      `mosquitOmarchy_*` marker rename with a live migration. Produce a short
-      report and get sign-off before pushing.
+      `mosquitOmarchy_*` marker rename with a live migration. Also keep
+      `mixbay/docs/AUDIO-PROTOCOLS-LINUX.md` current: hardware-validation
+      column after each test session, upstream project + licence link for every
+      new backend, a card's row updated when it is promoted to native. Produce
+      a short report and get sign-off before pushing.
 
 ## Dropped / not planned
 
