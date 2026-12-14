@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -3082,6 +3083,14 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		return m, m.enterCmd()
 	case "toggle_plugin_handler":
 		return m, m.requestPluginHandlerChange(togglePluginHandlerTarget(m.status.PluginWinHandler))
+	case "backup_keep":
+		keep := m.status.BackupKeep
+		if keep < 1 || keep > 10 {
+			keep = 3
+		}
+		return m, setBackupPrefAndRefetch("set-backup-keep", strconv.Itoa(nextBackupKeep(keep)))
+	case "backup_compression":
+		return m, setBackupPrefAndRefetch("set-backup-compression", nextBackupCompression(m.status.BackupCompression))
 	case "cleanup":
 		m.confirm = tuikit.NewConfirm(
 			"Clean up all plugin log/file inconsistencies?\n\nNon-destructive: missing plugins are kept in the log, untracked files on disk are registered into the log, and dangling menu entries are removed. Nothing is deleted — no real file or log entry is ever removed here.",

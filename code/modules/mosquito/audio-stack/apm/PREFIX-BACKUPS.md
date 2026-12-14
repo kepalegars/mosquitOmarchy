@@ -122,9 +122,10 @@ Windows VST Plugins (Wine), after "Open prefix folder":
 
 ```
 Back up the wine prefix now
-Wine prefix backups…                      (n)
+Wine prefix backups
 ```
 
+No ellipsis on the second row: it opens the list, it does not ask a question.
 Not shown anywhere else. No row when the prefix has no `drive_c` (nothing to
 back up), and the list row is dimmed when the folder is empty instead of opening
 an empty screen.
@@ -141,13 +142,19 @@ an empty screen.
 - Per-plugin detail popup: no snapshot row in this slice. Snapshotting a single
   plugin is what quarantine already does.
 
-Preferences (same `prefs` file as the other toggles), both in this menu, not in
-Settings — they only concern Wine plugins:
+Preferences live in Settings, under their own section (the Settings screen is now
+grouped: General, Plugin windows, Install fixes, Plugin library, Prefix backups,
+Maintenance):
 
 ```
-Prefix backups: keep last 3
-Prefix backups: compression balanced
+Prefix backups
+  Keep the last 3 snapshot(s)        (Enter cycles 1, 2, 3, 5, 10)
+  Compression: balanced              (Enter cycles fast, balanced, max)
 ```
+
+Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
+reported by `status-json` (`backup_keep`, `backup_compression`), set by
+`set-backup-keep <n>` / `set-backup-compression <level>`.
 
 ## Remaining work
 
@@ -157,7 +164,7 @@ Prefix backups: compression balanced
 3. Manifest-aware restore; keep the `full` path.
 4. `prefix-backup-log` action.
 5. TUI: the two menu rows, the list screen (`scrPrefixBackups`), the label
-   prompt, the two preference rows.
+   prompt. Done: the two preference rows in the new Settings section.
 6. Auto snapshot before install/uninstall (separate TODO item) reuses
    `prefix_backup_manifest` and the same retention.
 

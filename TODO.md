@@ -59,9 +59,9 @@ Last reviewed: 2026-11-03.
       - manifest-aware restore (move each replaced entry to
         `.before-restore-<time>`); keep the whole-prefix path for `full`;
       - `prefix-backup-log` action reading `snapshot.log` without extracting;
-      - TUI: **Back up the wine prefix now** + **Wine prefix backups…** rows
-        under `Windows VST Plugins (Wine)`, a list/log screen, and the two
-        preference rows (keep N, compression) in that menu, not Settings.
+      - TUI: **Back up the wine prefix now** (**Wine prefix backups**, no
+        ellipsis) rows under `Windows VST Plugins (Wine)`, a list/log screen;
+        the keep/compression rows already live in the new Settings section.
       Reference: OmaVST `backend/wine_tools.py` (297 lines).
 - [ ] **APM — auto prefix snapshot toggle, off by default** (depends on the
       item above). Settings row **Back up the wine prefix before

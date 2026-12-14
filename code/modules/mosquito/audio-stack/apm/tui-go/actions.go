@@ -168,6 +168,8 @@ type Status struct {
 	DriveAliases           int    `json:"drive_aliases"`
 	DriveAliasBlocked      int    `json:"drive_alias_blocked"`
 	DriveAliasBlockedNames string `json:"drive_alias_blocked_names"`
+	BackupKeep             int    `json:"backup_keep"`
+	BackupCompression      string `json:"backup_compression"`
 }
 
 type statusMsg struct {
@@ -667,6 +669,13 @@ func setFilePickerAndRefetch(mode string) tea.Cmd {
 func setDownloadsDirAndRefetch(dir string) tea.Cmd {
 	return func() tea.Msg {
 		_, _ = runQuick("set-downloads-dir", dir)
+		return fetchStatusMsg()
+	}
+}
+
+func setBackupPrefAndRefetch(action, value string) tea.Cmd {
+	return func() tea.Msg {
+		_, _ = runQuick(action, value)
 		return fetchStatusMsg()
 	}
 }

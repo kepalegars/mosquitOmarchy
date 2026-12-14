@@ -3631,10 +3631,15 @@ load_prefs() {
   PLUGIN_WIN_HANDLER="hyprland"  # hyprland | classic
   DOWNLOADS_DIR="$HOME/Downloads"   # default plugin installation file directory
   DEFAULT_PREFIX=""
+  BACKUP_KEEP=3   # snapshots kept before the oldest is pruned
+  BACKUP_COMPRESSION="balanced"   # fast | balanced | max
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
   [[ ${WIZARD_DONE:-0} == 1 ]] && WIZARD_DONE=1 || WIZARD_DONE=0
   case "${PLUGIN_WIN_HANDLER:-}" in hyprland|classic) ;; *) PLUGIN_WIN_HANDLER="hyprland" ;; esac
+  case "${BACKUP_KEEP:-}" in ''|*[!0-9]*) BACKUP_KEEP=3 ;; esac
+  (( BACKUP_KEEP >= 1 && BACKUP_KEEP <= 10 )) || BACKUP_KEEP=3
+  case "${BACKUP_COMPRESSION:-}" in fast|balanced|max) ;; *) BACKUP_COMPRESSION="balanced" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""
     save_prefs
@@ -3656,6 +3661,8 @@ PLUGIN_SORT_MODE="$PLUGIN_SORT_MODE"
 DOWNLOADS_DIR="$DOWNLOADS_DIR"
 PLUGIN_WIN_HANDLER="$PLUGIN_WIN_HANDLER"
 DEFAULT_PREFIX="$DEFAULT_PREFIX"
+BACKUP_KEEP="$BACKUP_KEEP"
+BACKUP_COMPRESSION="$BACKUP_COMPRESSION"
 WIZARD_DONE="$WIZARD_DONE"
 EOF
   write_dir_readme

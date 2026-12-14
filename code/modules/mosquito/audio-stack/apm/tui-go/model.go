@@ -357,21 +357,60 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	} else if s.DefaultPrefix != "" {
 		prefixLabel = baseName(s.DefaultPrefix) + " (automatic)"
 	}
+	keep := s.BackupKeep
+	if keep < 1 || keep > 10 {
+		keep = 3
+	}
+	compression := s.BackupCompression
+	switch compression {
+	case "fast", "balanced", "max":
+	default:
+		compression = "balanced"
+	}
 	return []tuikit.PickerItem{
+		{Display: "General", Heading: true, Section: true},
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
 		{Display: "Default plugin installation file directory: " + shortPath(s.DownloadsDir), Value: "pick_downloads_dir"},
 		{Display: "Default wine prefix: " + prefixLabel, Value: "pick_default_prefix"},
-		{Display: "Plugin window handler: " + handler, Value: "toggle_plugin_handler"},
 		{Display: "Wine runtime: " + wineRuntimeLabel(), Value: "toggle_wine_runtime"},
+		{Display: "Plugin windows", Heading: true, Section: true},
+		{Display: "Plugin window handler: " + handler, Value: "toggle_plugin_handler"},
 		{Display: "Apply the wine editor input fix automatically: " + autoGUI, Value: "toggle_auto_gui_input"},
+		{Display: "Install fixes", Heading: true, Section: true},
 		{Display: "Rewrite applied fixes when installing: " + autoFix, Value: "toggle_auto_fix"},
 		{Display: "Ask \"apply fixes now?\" after an install: " + fixPrompt, Value: "toggle_fix_prompt"},
+		{Display: "Plugin library", Heading: true, Section: true},
 		{Display: "Track the plugins already installed", Value: "adopt_plugins"},
 		{Display: "Rescan for untracked plugins", Value: "rescan"},
 		{Display: "Cleanup inconsistencies", Value: "cleanup"},
+		{Display: "Prefix backups", Heading: true, Section: true},
+		{Display: fmt.Sprintf("Keep the last %d snapshot(s)", keep), Value: "backup_keep"},
+		{Display: "Compression: " + compression, Value: "backup_compression"},
+		{Display: "Maintenance", Heading: true, Section: true},
 		quarantineItem,
 		{Display: "Back", Value: "back"},
 	}
+}
+
+var backupKeepChoices = []int{1, 2, 3, 5, 10}
+
+func nextBackupKeep(cur int) int {
+	for i, v := range backupKeepChoices {
+		if v == cur {
+			return backupKeepChoices[(i+1)%len(backupKeepChoices)]
+		}
+	}
+	return 3
+}
+
+func nextBackupCompression(cur string) string {
+	switch cur {
+	case "fast":
+		return "balanced"
+	case "balanced":
+		return "max"
+	}
+	return "fast"
 }
 
 func vstMenuItems(s Status) []tuikit.PickerItem {
@@ -463,7 +502,7 @@ func toggleTarget(on bool) string {
 }
 
 func settingsHelpNote() string {
-	return "Manual quarantine access:\n~/.cache/vst-quarantine\n~/.cache/audio-plugin-manager-quarantine"
+	return "Manual quarantine access:\n~/.cache/vst-quarantine\n~/.cache/audio-plugin-manager-quarantine\n\nWine prefix snapshots:\n~/.local/state/audio-plugin-manager/prefix-backups"
 }
 
 func defaultPrefixFor(s Status) string {

@@ -69,10 +69,12 @@ case "$cmd" in
       --argjson fix_prompt_on "$([[ $(apm_fix_pref_get FIX_PROMPT) == yes ]] && echo true || echo false)" \
       --arg default_prefix "$(default_prefix)" \
       --arg default_prefix_set "${DEFAULT_PREFIX:-}" \
+      --argjson backup_keep "${BACKUP_KEEP:-3}" \
+      --arg backup_compression "${BACKUP_COMPRESSION:-balanced}" \
       --argjson drive_aliases "$(apm_drive_aliases_total)" \
       --argjson drive_alias_blocked "$(apm_drive_aliases_blocked_total)" \
       --arg drive_alias_blocked_names "$(apm_drive_aliases_blocked_names)" \
-      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names}'
+      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression}'
     ;;
 
   wizard-finish)
@@ -99,6 +101,21 @@ case "$cmd" in
 
   set-downloads-dir)
     DOWNLOADS_DIR="${1:?folder required}"
+    save_prefs
+    ;;
+
+  set-backup-keep)
+    n="${1:?1-10 required}"
+    case "$n" in ''|*[!0-9]*) warn "keep must be 1-10"; exit 1 ;; esac
+    (( n >= 1 && n <= 10 )) || { warn "keep must be 1-10"; exit 1; }
+    BACKUP_KEEP="$n"
+    save_prefs
+    ;;
+
+  set-backup-compression)
+    level="${1:?fast, balanced or max required}"
+    case "$level" in fast|balanced|max) ;; *) warn "compression must be fast, balanced or max"; exit 1 ;; esac
+    BACKUP_COMPRESSION="$level"
     save_prefs
     ;;
 
