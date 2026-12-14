@@ -1700,6 +1700,9 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrSettings:
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "left" || km.String() == "right") {
+			return m.cycleSettingRow(km.String() == "right")
+		}
 		if dm, ok := msg.(settingsDwellMsg); ok {
 			if m.top() != scrSettings || dm.seq != m.settingsDwellSeq {
 				return m, nil
@@ -1769,6 +1772,9 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrVstMenu:
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "left" || km.String() == "right") {
+			return m.cycleSettingRow(km.String() == "right")
+		}
 		if dm, ok := msg.(settingsDwellMsg); ok {
 			if m.top() != scrVstMenu || dm.seq != m.settingsDwellSeq {
 				return m, nil

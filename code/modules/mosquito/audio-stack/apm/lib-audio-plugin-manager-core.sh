@@ -444,6 +444,29 @@ while IFS= read -r p; do
   [[ -n $p ]] && WINE_PREFIXES+=("$p")
 done < <(scan_prefixes | sort -u)
 
+# Prefixes APM actually tracks: those named in the state log (the "current log"
+# the menu talks about). Falls back to the default prefix when nothing is
+# tracked yet, so a fresh install still has somewhere to go. Prefixes found on
+# disk that no plugin references (e.g. a ~/.wine-foo for an unrelated app or a
+# wires environment) are deliberately left out of the wine menu.
+apm_state_prefixes() {
+  local k p
+  local -A seen=()
+  while IFS= read -r k; do
+    [[ -n $k ]] || continue
+    p="$(state_plugin_prefix "$k")"
+    p="${p%/}"
+    [[ -n $p && -d $p/drive_c && -z ${seen[$p]:-} ]] || continue
+    seen[$p]=1
+    printf '%s\n' "$p"
+  done <<< "$(state_list_keys)"
+  if ((${#seen[@]} == 0)); then
+    p="$(default_prefix)"
+    p="${p%/}"
+    [[ -n $p && -d $p/drive_c ]] && printf '%s\n' "$p"
+  fi
+}
+
 default_prefix() {
   if [[ -n ${DEFAULT_PREFIX:-} && -d ${DEFAULT_PREFIX:-} ]]; then
     printf '%s\n' "$DEFAULT_PREFIX"; return 0
@@ -1403,40 +1426,40 @@ apm_prune_drive_aliases() {
 
 apm_drive_aliases_total() {
   local pf n total=0
-  for pf in "${WINE_PREFIXES[@]:-}"; do
+  while IFS= read -r pf; do
     [[ -d "$pf/dosdevices" ]] || continue
     n="$(apm_drive_alias_rows "$pf" | wc -l)"
     total=$((total + n))
-  done
+  done < <(apm_state_prefixes)
   printf '%s\n' "$total"
 }
 
 apm_drive_aliases_blocked_total() {
   local pf n total=0
-  for pf in "${WINE_PREFIXES[@]:-}"; do
+  while IFS= read -r pf; do
     [[ -d "$pf/dosdevices" ]] || continue
     apm_prefix_blocked "$pf" || continue
     n="$(apm_drive_alias_rows "$pf" | wc -l)"
     total=$((total + n))
-  done
+  done < <(apm_state_prefixes)
   printf '%s\n' "$total"
 }
 
 apm_drive_aliases_blocked_names() {
   local pf n out=""
-  for pf in "${WINE_PREFIXES[@]:-}"; do
+  while IFS= read -r pf; do
     [[ -d "$pf/dosdevices" ]] || continue
     apm_prefix_blocked "$pf" || continue
     n="$(apm_drive_alias_rows "$pf" | wc -l)"
     (( n > 0 )) || continue
     out="${out}${out:+, }$(basename "$pf")"
-  done
+  done < <(apm_state_prefixes)
   printf '%s\n' "$out"
 }
 
 apm_cleanup_drive_aliases_json() {
   local pf p reason n=0 pending removed="" skipped="" fragment target
-  for pf in "${WINE_PREFIXES[@]:-}"; do
+  while IFS= read -r pf; do
     [[ -d "$pf/dosdevices" ]] || continue
     if apm_prefix_busy "$pf" && ! apm_prefix_release_idle "$pf"; then
       pending="$(apm_drive_alias_rows "$pf" | wc -l)"
@@ -1466,14 +1489,14 @@ apm_cleanup_drive_aliases_json() {
         "$(basename "$pf")" "${p##*/}" "$target" \
         >> "$(apm_drive_alias_log)" 2>/dev/null || true
     done < <(apm_drive_alias_rows "$pf")
-  done
+  done < <(apm_state_prefixes)
   printf '{"removed":[%s],"count":%d,"skipped":[%s]}\n' "$removed" "$n" "$skipped"
 }
 
 apm_temp_cleanup_log() { printf '%s/prefix-temp-cleanup.log' "$APM_CONFIG_DIR"; }
 apm_cleanup_prefix_temps_json() {
   local pf d u p count total=0 removed="" skipped="" fragment
-  for pf in "${WINE_PREFIXES[@]:-}"; do
+  while IFS= read -r pf; do
     [[ -d $pf/drive_c ]] || continue
     if apm_prefix_busy "$pf" && ! apm_prefix_release_idle "$pf"; then
       fragment="$(printf '{"prefix":"%s","reason":"in use"}' "$(basename "$pf")")"
@@ -1499,7 +1522,7 @@ apm_cleanup_prefix_temps_json() {
     mkdir -p "$(dirname "$(apm_temp_cleanup_log)")" 2>/dev/null || true
     printf '%s\t%s\t%d entries removed\n' "$(date '+%Y-%m-%d %H:%M')" "$(basename "$pf")" "$count" \
       >> "$(apm_temp_cleanup_log)" 2>/dev/null || true
-  done
+  done < <(apm_state_prefixes)
   printf '{"removed":[%s],"count":%d,"skipped":[%s]}\n' "$removed" "$total" "$skipped"
 }
 
@@ -3120,10 +3143,10 @@ manage_prefixes() {
 
     local -a targets=()
     local tp t
-    for tp in "${WINE_PREFIXES[@]}"; do
+    while IFS= read -r tp; do
       [[ $tp != "$cur_prefix" ]] || continue
       targets+=("$(basename "$tp")"$'\t'"$tp")
-    done
+    done < <(apm_state_prefixes)
     targets+=("New prefix"$'\t'"new")
     target=$(ui_select --plain "Move '$(plugin_prefix_label "$pick")' to which prefix? (currently $(basename "$cur_prefix"))" "${targets[@]}") || continue
     if [[ $target == new ]]; then

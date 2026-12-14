@@ -61,6 +61,20 @@ snapshot is self-describing:
 | `balanced` (default) | `zstd -10 --long=27` | most of the ratio, reasonable CPU |
 | `max` | `zstd -19 --long=27` | archive you intend to keep |
 
+Measured on this machine (16 threads, `-T0`; plugins = 4.47 GB payload,
+full = 9.96 GB prefix):
+
+| Scope | Level | Archive | Wall | CPU |
+|---|---|---|---|---|
+| plugins | fast | 2.39 GB | 13 s | 44 s |
+| plugins | balanced | 2.08 GB | 41 s | 225 s |
+| plugins | max | 1.95 GB | 6m44 | 48 min |
+| full | fast | 5.29 GB | 20 s | 112 s |
+| full | balanced | 4.65 GB | 1m28 | 8m39 |
+| full | max | 4.38 GB | 21m20 | 2h27 |
+
+`max` buys ~6% over `balanced` for ~12x the CPU — archival only.
+
 Guards, all logged:
 
 - if the chosen payload exceeds `BACKUP_WARN_GB` (default 8 GB), the create step
@@ -130,10 +144,16 @@ Not shown anywhere else. No row when the prefix has no `drive_c` (nothing to
 back up), and the list row is dimmed when the folder is empty instead of opening
 an empty screen.
 
-- **Back up the wine prefix now**: prefix picker if several prefixes are known
-  (default first), then a label prompt (`before-<plugin>`, free text, empty =
-  date only), then a confirmation that states scope, entry count, estimated
-  size and compression, then the streamed run and its log.
+The same state-log filter applies to the rest of this menu: "redundant wine
+drive letters", "empty wine prefix temp folders", "manage prefixes" move targets
+and the prefix pickers only look at prefixes the state log names.
+
+- **Back up the wine prefix now**: only the prefixes named in the state log are
+  offered (usually just `~/.wine-vst`; prefixes found on disk for unrelated
+  apps — `~/.wine-guitarpro8`, a wires `environment` — are not), prefix picker
+  if there is more than one, then a label prompt (`before-<plugin>`, free text,
+  empty = date only), then a confirmation that states scope, entry count,
+  estimated size and compression, then the streamed run and its log.
 - **Wine prefix backups…**: list, newest first, one row per snapshot:
   `2026-12-14 11:42 · before-install · plugins · 4.1 GB · 12 entries`.
   Keys: `Enter` log, `R` restore (confirm, then stream, then log), `D` delete
@@ -148,10 +168,13 @@ Fixes, Plugin library, Prefix backups):
 
 ```
 Prefix backups
-  Keep the last 3 snapshot(s):                    (Enter cycles 1, 2, 3, 5, 10)
-  Compression: balanced                          (Enter cycles fast, balanced, max)
-  What to back up: the plugins and their state   (Enter toggles plugins / full)
+  Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
+  Compression: balanced                         (←/→ or Enter: fast, balanced, max)
+  What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
 ```
+
+Every Settings/Wine-menu row whose value can change responds to `←`/`→` as
+well as `Enter` (the row label carries the value, never a trailing ellipsis).
 
 Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
 reported by `status-json` (`backup_keep`, `backup_compression`, `backup_scope`),

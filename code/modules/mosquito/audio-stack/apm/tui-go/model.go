@@ -403,11 +403,22 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: "Rescan for untracked plugins", Value: "rescan"},
 		{Display: "Cleanup inconsistencies", Value: "cleanup"},
 		{Display: "Prefix backups", Heading: true, Section: true},
-		{Display: fmt.Sprintf("Keep the last %d snapshot(s):", keep), Value: "backup_keep"},
+		{Display: backupKeepLabel(keep), Value: "backup_keep"},
 		{Display: "Compression: " + compression, Value: "backup_compression"},
 		{Display: "What to back up: " + backupScopeLabel(scope), Value: "backup_scope"},
 		{Display: "Back", Value: "back"},
 	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func backupKeepLabel(keep int) string {
+	return fmt.Sprintf("Keep the last: %d %s", keep, plural(keep, "snapshot", "snapshots"))
 }
 
 var backupKeepChoices = []int{1, 2, 3, 5, 10}
@@ -433,6 +444,58 @@ func backupScopeLabel(scope string) string {
 		return "the whole prefix"
 	}
 	return "the plugins and their state"
+}
+
+func stepBackupKeep(cur int, forward bool) int {
+	idx := 2 // fallback 3
+	for i, v := range backupKeepChoices {
+		if v == cur {
+			idx = i
+			break
+		}
+	}
+	if forward {
+		return backupKeepChoices[(idx+1)%len(backupKeepChoices)]
+	}
+	return backupKeepChoices[(idx-1+len(backupKeepChoices))%len(backupKeepChoices)]
+}
+
+var backupCompressionChoices = []string{"fast", "balanced", "max"}
+
+func stepBackupCompression(cur string, forward bool) string {
+	idx := 1 // fallback balanced
+	for i, v := range backupCompressionChoices {
+		if v == cur {
+			idx = i
+			break
+		}
+	}
+	if forward {
+		return backupCompressionChoices[(idx+1)%len(backupCompressionChoices)]
+	}
+	return backupCompressionChoices[(idx-1+len(backupCompressionChoices))%len(backupCompressionChoices)]
+}
+
+// cycleSettingRow changes the highlighted Settings/Wine-menu row in the given
+// direction. Two-value rows ignore the direction and reuse the Enter path.
+func (m *model) cycleSettingRow(forward bool) (tea.Model, tea.Cmd) {
+	row := m.picker.SelectedValue()
+	switch row {
+	case "backup_keep":
+		return *m, setBackupPrefAndRefetch("set-backup-keep",
+			strconv.Itoa(stepBackupKeep(m.status.BackupKeep, forward)))
+	case "backup_compression":
+		return *m, setBackupPrefAndRefetch("set-backup-compression",
+			stepBackupCompression(m.status.BackupCompression, forward))
+	case "backup_scope", "switch_file_picker", "toggle_plugin_handler",
+		"toggle_wine_runtime", "toggle_auto_fix", "toggle_auto_gui_input",
+		"toggle_fix_prompt", "toggle_hide_vst2", "toggle_hide_32bit":
+		if m.top() == scrVstMenu {
+			return m.handleVstMenuChoice(row)
+		}
+		return m.handleAudioSettingsChoice(row)
+	}
+	return *m, nil
 }
 
 func nextBackupCompression(cur string) string {

@@ -436,11 +436,12 @@ case "$cmd" in
     dp="$(default_prefix)"
     ordered=()
     [[ -n $rec ]] && ordered+=("$rec")
-    for p in "${WINE_PREFIXES[@]}"; do
+    while IFS= read -r p; do
+      [[ -n $p ]] || continue
       [[ $p == "$rec" ]] && continue
       [[ $p == "$dp" ]] && continue
       ordered+=("$p")
-    done
+    done < <(apm_state_prefixes)
     seen_dp=0
     for p in "${ordered[@]}"; do [[ $p == "$dp" ]] && seen_dp=1; done
     [[ $seen_dp == 0 ]] && ordered+=("$dp")

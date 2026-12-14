@@ -38,7 +38,7 @@ func TestSettingsBackupRows(t *testing.T) {
 			seen[it.Value] = it.Display
 		}
 	}
-	if got := seen["backup_keep"]; got != "Keep the last 5 snapshot(s):" {
+	if got := seen["backup_keep"]; got != "Keep the last: 5 snapshots" {
 		t.Fatalf("keep row = %q", got)
 	}
 	if got := seen["backup_compression"]; got != "Compression: max" {
@@ -52,11 +52,46 @@ func TestSettingsBackupDefaultsWhenStatusEmpty(t *testing.T) {
 	for _, it := range items {
 		seen[it.Value] = it.Display
 	}
-	if got := seen["backup_keep"]; got != "Keep the last 3 snapshot(s):" {
+	if got := seen["backup_keep"]; got != "Keep the last: 3 snapshots" {
 		t.Fatalf("default keep row = %q", got)
 	}
 	if got := seen["backup_compression"]; got != "Compression: balanced" {
 		t.Fatalf("default compression row = %q", got)
+	}
+}
+
+func TestBackupKeepLabelSingularPlural(t *testing.T) {
+	if got := backupKeepLabel(1); got != "Keep the last: 1 snapshot" {
+		t.Fatalf("label(1) = %q", got)
+	}
+	if got := backupKeepLabel(10); got != "Keep the last: 10 snapshots" {
+		t.Fatalf("label(10) = %q", got)
+	}
+}
+
+func TestBackupStepsGoBothWays(t *testing.T) {
+	cases := []struct{ cur, fwd, back int }{
+		{1, 2, 10},
+		{3, 5, 2},
+		{10, 1, 5},
+		{7, 5, 2}, // unknown value restarts from 3
+	}
+	for _, c := range cases {
+		if got := stepBackupKeep(c.cur, true); got != c.fwd {
+			t.Fatalf("stepBackupKeep(%d, right) = %d, want %d", c.cur, got, c.fwd)
+		}
+		if got := stepBackupKeep(c.cur, false); got != c.back {
+			t.Fatalf("stepBackupKeep(%d, left) = %d, want %d", c.cur, got, c.back)
+		}
+	}
+	if got := stepBackupCompression("balanced", true); got != "max" {
+		t.Fatalf("compression right = %q", got)
+	}
+	if got := stepBackupCompression("fast", false); got != "max" {
+		t.Fatalf("compression left from fast = %q", got)
+	}
+	if got := stepBackupCompression("bogus", false); got != "fast" {
+		t.Fatalf("compression left from bogus = %q", got)
 	}
 }
 

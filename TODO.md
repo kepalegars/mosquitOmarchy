@@ -52,7 +52,10 @@ Last reviewed: 2026-11-03.
       (two rows under `Windows VST Plugins (Wine)`, picker, label prompt,
       estimate confirmation, list with `enter` log / `r` restore / `d` delete).
       Preferences (keep N, compression, scope) live in the Settings section
-      **Prefix backups**. Reference: OmaVST `backend/wine_tools.py` (297 lines).
+      **Prefix backups**. The Wine menu only offers prefixes named in the state
+      log (backup picker, drive-letter cleanup, temp cleanup, move targets), so
+      unrelated `~/.wine-*` prefixes and wires `environment` prefixes stay out.
+      Reference: OmaVST `backend/wine_tools.py` (297 lines).
 - [ ] **APM — auto prefix snapshot toggle, off by default** (depends on the
       item above). Settings row **Back up the wine prefix before
       install/uninstall: Off**. When on, take a snapshot before
