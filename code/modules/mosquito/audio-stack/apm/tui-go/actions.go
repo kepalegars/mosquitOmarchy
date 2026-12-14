@@ -155,6 +155,7 @@ type Status struct {
 	FixPromptOn            bool   `json:"fix_prompt_on"`
 	FilePicker             string `json:"file_picker"`
 	PluginWinHandler       string `json:"plugin_win_handler"`
+	WineRuntime            string `json:"wine_runtime"`
 	SuperfileInstalled     bool   `json:"superfile_installed"`
 	HideVst2               bool   `json:"hide_vst2"`
 	Hide32Bit              bool   `json:"hide_32bit"`
@@ -746,6 +747,20 @@ func setFilePickerAndRefetch(mode string) tea.Cmd {
 func setDownloadsDirAndRefetch(dir string) tea.Cmd {
 	return func() tea.Msg {
 		_, _ = runQuick("set-downloads-dir", dir)
+		return fetchStatusMsg()
+	}
+}
+
+func setDefaultPrefixAndRefetch(prefix string) tea.Cmd {
+	return func() tea.Msg {
+		_, _ = runQuick("set-default-prefix", prefix)
+		return fetchStatusMsg()
+	}
+}
+
+func setWineRuntimeAndRefetch(runtime string) tea.Cmd {
+	return func() tea.Msg {
+		_, _ = runQuick("set-wine-runtime", runtime)
 		return fetchStatusMsg()
 	}
 }

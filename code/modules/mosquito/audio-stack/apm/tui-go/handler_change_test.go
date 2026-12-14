@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	tuikit "mosquitomarchy.local/tui-kit"
@@ -20,7 +21,17 @@ func handlerTestModel(t *testing.T) model {
 	return m
 }
 
-func TestPluginHandlerArrowConfirm(t *testing.T) {
+func handlerDwell(t *testing.T, m model) model {
+	t.Helper()
+	next, _ := m.Update(settingsDwellMsg{row: "toggle_plugin_handler", seq: m.settingsDwellSeq})
+	mm, ok := next.(model)
+	if !ok {
+		t.Fatalf("dwell Update returned %T, want model", next)
+	}
+	return mm
+}
+
+func TestPluginHandlerArrowShowsThenConfirms(t *testing.T) {
 	m := handlerTestModel(t)
 
 	next, _ := m.Update(tuikit.PickerSortMsg{Dir: 1})
@@ -28,46 +39,58 @@ func TestPluginHandlerArrowConfirm(t *testing.T) {
 	if !ok {
 		t.Fatalf("handler arrow Update returned %T, want model", next)
 	}
-	if got, want := mm.top(), scrPluginHandlerConfirm; got != want {
-		t.Fatalf("top after handler arrow = %v, want scrPluginHandlerConfirm", got)
+	if got, want := mm.top(), scrSettings; got != want {
+		t.Fatalf("top after handler arrow = %v, want to stay on settings until the dwell", got)
 	}
-	if got, want := mm.pendingHandlerMode, "classic"; got != want {
-		t.Fatalf("pendingHandlerMode = %q, want %q", got, want)
+	if got, want := mm.settingsPending["toggle_plugin_handler"], "classic"; got != want {
+		t.Fatalf("pending handler = %q, want %q", got, want)
 	}
-	_ = mm.View()
-}
+	if got := mm.settingsItemsWithPending(); len(got) == 0 {
+		t.Fatal("settings rows missing")
+	}
+	for _, it := range mm.settingsItemsWithPending() {
+		if it.Value == "toggle_plugin_handler" && !strings.Contains(it.Display, "Classic") {
+			t.Fatalf("the row did not show the pending change: %q", it.Display)
+		}
+	}
 
-func TestPluginHandlerDwellConfirm(t *testing.T) {
-	m := handlerTestModel(t)
-	next, _ := m.Update(tuikit.PickerSortMsg{Dir: 1})
-	mm := next.(model)
-	seq := mm.settingsDwellSeq
-
-	next2, _ := mm.Update(settingsDwellMsg{row: "toggle_plugin_handler", seq: seq})
-	m2, ok := next2.(model)
-	if !ok {
-		t.Fatalf("handler dwell Update returned %T, want model", next2)
-	}
+	m2 := handlerDwell(t, mm)
 	if got, want := m2.top(), scrPluginHandlerConfirm; got != want {
-		t.Fatalf("top after handler dwell = %v, want scrPluginHandlerConfirm", got)
+		t.Fatalf("top after dwell = %v, want scrPluginHandlerConfirm", got)
+	}
+	if got, want := m2.pendingHandlerMode, "classic"; got != want {
+		t.Fatalf("pendingHandlerMode = %q, want %q", got, want)
 	}
 	_ = m2.View()
 }
 
+func TestPluginHandlerEnterShowsThenConfirms(t *testing.T) {
+	m := handlerTestModel(t)
+	next, _ := m.Update(tuikit.PickerResultMsg{Value: "toggle_plugin_handler"})
+	mm, ok := next.(model)
+	if !ok {
+		t.Fatalf("enter Update returned %T, want model", next)
+	}
+	if got, want := mm.top(), scrSettings; got != want {
+		t.Fatalf("top after enter = %v, want settings until the dwell", got)
+	}
+	m2 := handlerDwell(t, mm)
+	if got, want := m2.top(), scrPluginHandlerConfirm; got != want {
+		t.Fatalf("top after dwell = %v, want scrPluginHandlerConfirm", got)
+	}
+}
+
+func handlerConfirmModel(t *testing.T) model {
+	t.Helper()
+	next, _ := handlerTestModel(t).Update(tuikit.PickerResultMsg{Value: "toggle_plugin_handler"})
+	return handlerDwell(t, next.(model))
+}
+
 func TestPluginHandlerConfirmResult(t *testing.T) {
 	t.Run("yes applies", func(t *testing.T) {
-		m := handlerTestModel(t)
-		next, _ := m.Update(tuikit.PickerResultMsg{Value: "toggle_plugin_handler"})
-		mm, ok := next.(model)
-		if !ok {
-			t.Fatalf("enter Update returned %T, want model", next)
-		}
-		if got, want := mm.top(), scrPluginHandlerConfirm; got != want {
-			t.Fatalf("top after enter = %v, want scrPluginHandlerConfirm", got)
-		}
-		_ = mm.View()
+		m := handlerConfirmModel(t)
 
-		next2, cmd := mm.Update(tuikit.ConfirmResultMsg{Yes: true})
+		next2, cmd := m.Update(tuikit.ConfirmResultMsg{Yes: true})
 		m2, ok := next2.(model)
 		if !ok {
 			t.Fatalf("confirm Update returned %T, want model", next2)
@@ -83,10 +106,8 @@ func TestPluginHandlerConfirmResult(t *testing.T) {
 	})
 
 	t.Run("no keeps current", func(t *testing.T) {
-		m := handlerTestModel(t)
-		next, _ := m.Update(tuikit.PickerResultMsg{Value: "toggle_plugin_handler"})
-		mm := next.(model)
-		next2, cmd := mm.Update(tuikit.ConfirmResultMsg{Yes: false})
+		m := handlerConfirmModel(t)
+		next2, cmd := m.Update(tuikit.ConfirmResultMsg{Yes: false})
 		m2, ok := next2.(model)
 		if !ok {
 			t.Fatalf("confirm Update returned %T, want model", next2)
@@ -101,10 +122,8 @@ func TestPluginHandlerConfirmResult(t *testing.T) {
 	})
 
 	t.Run("esc cancels", func(t *testing.T) {
-		m := handlerTestModel(t)
-		next, _ := m.Update(tuikit.PickerResultMsg{Value: "toggle_plugin_handler"})
-		mm := next.(model)
-		next2, _ := mm.Update(tuikit.ConfirmResultMsg{Canceled: true})
+		m := handlerConfirmModel(t)
+		next2, _ := m.Update(tuikit.ConfirmResultMsg{Canceled: true})
 		m2, ok := next2.(model)
 		if !ok {
 			t.Fatalf("confirm Update returned %T, want model", next2)

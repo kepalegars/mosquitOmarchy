@@ -62,6 +62,7 @@ case "$cmd" in
       --arg sort_mode "$PLUGIN_SORT_MODE" \
       --arg downloads_dir "$DOWNLOADS_DIR" \
       --arg plugin_win_handler "${PLUGIN_WIN_HANDLER:-hyprland}" \
+      --arg wine_runtime "$(apm_wine_runtime)" \
       --argjson wizard_done "$([[ ${WIZARD_DONE:-0} == 1 ]] || $prefs_existed && echo true || echo false)" \
       --argjson quarantine_entries "$quarantine_entries" \
       --argjson auto_fix_on "$([[ $(apm_fix_pref_get AUTO_FIX) == yes ]] && echo true || echo false)" \
@@ -70,14 +71,14 @@ case "$cmd" in
       --arg default_prefix "$(default_prefix)" \
       --arg default_prefix_set "${DEFAULT_PREFIX:-}" \
       --argjson backup_keep "${BACKUP_KEEP:-3}" \
-      --arg backup_compression "${BACKUP_COMPRESSION:-balanced}" \
+      --arg backup_compression "${BACKUP_COMPRESSION:-smallest}" \
       --arg backup_scope "${BACKUP_SCOPE:-plugins}" \
       --argjson prefix_backup_count "$(prefix_backup_count)" \
       --argjson prefix_has_drive_c "$([[ -d $(default_prefix)/drive_c ]] && echo true || echo false)" \
       --argjson drive_aliases "$(apm_drive_aliases_total)" \
       --argjson drive_alias_blocked "$(apm_drive_aliases_blocked_total)" \
       --arg drive_alias_blocked_names "$(apm_drive_aliases_blocked_names)" \
-      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression,backup_scope:$backup_scope,prefix_backup_count:$prefix_backup_count,prefix_has_drive_c:$prefix_has_drive_c}'
+      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wine_runtime:$wine_runtime,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression,backup_scope:$backup_scope,prefix_backup_count:$prefix_backup_count,prefix_has_drive_c:$prefix_has_drive_c}'
     ;;
 
   wizard-finish)
@@ -116,8 +117,12 @@ case "$cmd" in
     ;;
 
   set-backup-compression)
-    level="${1:?fast, balanced or max required}"
-    case "$level" in fast|balanced|max) ;; *) warn "compression must be fast, balanced or max"; exit 1 ;; esac
+    level="${1:?fastest or smallest required}"
+    case "$level" in
+      fast|fastest) level="fastest" ;;
+      balanced|smallest) level="smallest" ;;
+      *) warn "compression must be fastest or smallest"; exit 1 ;;
+    esac
     BACKUP_COMPRESSION="$level"
     save_prefs
     ;;

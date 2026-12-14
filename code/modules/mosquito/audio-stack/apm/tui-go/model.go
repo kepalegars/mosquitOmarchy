@@ -280,6 +280,16 @@ func (m *model) pop() {
 func (m model) Init() tea.Cmd { return tea.Batch(fetchStatus(), tuikit.ThemeWatchCmd()) }
 
 func (m model) top() screen { return m.nav[len(m.nav)-1] }
+
+// usesTextInput lists the screens where backspace edits a field instead of
+// meaning "go back". Keep it in sync with every m.input usage.
+func usesTextInput(s screen) bool {
+	switch s {
+	case scrInstallPrefixName, scrPrefixMoveTargetName, scrPrefixBackupLabel:
+		return true
+	}
+	return false
+}
 func (m *model) replace(s screen) {
 	m.nav[len(m.nav)-1] = s
 	m.syncPickerToTop()
@@ -377,9 +387,9 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	}
 	compression := s.BackupCompression
 	switch compression {
-	case "fast", "balanced", "max":
+	case "fastest", "smallest":
 	default:
-		compression = "balanced"
+		compression = "smallest"
 	}
 	scope := s.BackupScope
 	if scope != "full" {
@@ -390,7 +400,7 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
 		{Display: "Default plugin installation file directory: " + shortPath(s.DownloadsDir), Value: "pick_downloads_dir"},
 		{Display: "Default wine prefix: " + prefixLabel, Value: "pick_default_prefix"},
-		{Display: "Wine runtime: " + wineRuntimeLabel(), Value: "toggle_wine_runtime"},
+		{Display: "Wine runtime: " + wineRuntimeLabel(s.WineRuntime), Value: "toggle_wine_runtime"},
 		quarantineItem,
 		{Display: "Plugin windows", Heading: true, Section: true},
 		{Display: "Plugin window handler: " + handler, Value: "toggle_plugin_handler"},
@@ -460,10 +470,10 @@ func stepBackupKeep(cur int, forward bool) int {
 	return backupKeepChoices[(idx-1+len(backupKeepChoices))%len(backupKeepChoices)]
 }
 
-var backupCompressionChoices = []string{"fast", "balanced", "max"}
+var backupCompressionChoices = []string{"fastest", "smallest"}
 
 func stepBackupCompression(cur string, forward bool) string {
-	idx := 1 // fallback balanced
+	idx := 1 // fallback smallest
 	for i, v := range backupCompressionChoices {
 		if v == cur {
 			idx = i
@@ -474,38 +484,6 @@ func stepBackupCompression(cur string, forward bool) string {
 		return backupCompressionChoices[(idx+1)%len(backupCompressionChoices)]
 	}
 	return backupCompressionChoices[(idx-1+len(backupCompressionChoices))%len(backupCompressionChoices)]
-}
-
-// cycleSettingRow changes the highlighted Settings/Wine-menu row in the given
-// direction. Two-value rows ignore the direction and reuse the Enter path.
-func (m *model) cycleSettingRow(forward bool) (tea.Model, tea.Cmd) {
-	row := m.picker.SelectedValue()
-	switch row {
-	case "backup_keep":
-		return *m, setBackupPrefAndRefetch("set-backup-keep",
-			strconv.Itoa(stepBackupKeep(m.status.BackupKeep, forward)))
-	case "backup_compression":
-		return *m, setBackupPrefAndRefetch("set-backup-compression",
-			stepBackupCompression(m.status.BackupCompression, forward))
-	case "backup_scope", "switch_file_picker", "toggle_plugin_handler",
-		"toggle_wine_runtime", "toggle_auto_fix", "toggle_auto_gui_input",
-		"toggle_fix_prompt", "toggle_hide_vst2", "toggle_hide_32bit":
-		if m.top() == scrVstMenu {
-			return m.handleVstMenuChoice(row)
-		}
-		return m.handleAudioSettingsChoice(row)
-	}
-	return *m, nil
-}
-
-func nextBackupCompression(cur string) string {
-	switch cur {
-	case "fast":
-		return "balanced"
-	case "balanced":
-		return "max"
-	}
-	return "fast"
 }
 
 func vstMenuItems(s Status) []tuikit.PickerItem {
@@ -620,64 +598,175 @@ func defaultPrefixFor(s Status) string {
 	return currentDefaultPrefix()
 }
 
-func (m model) settingsItemsWithPending() []tuikit.PickerItem {
-	items := settingsItems(m.status)
-	for i := range items {
-		switch items[i].Value {
+// effectiveStatus applies the pending (not yet written) choices, so every
+// menu shows what the user just picked before the setting is really changed.
+func (m model) effectiveStatus() Status {
+	s := m.status
+	for row, p := range m.settingsPending {
+		switch row {
 		case "switch_file_picker":
-			if p, ok := m.settingsPending["switch_file_picker"]; ok {
-				fp := "Default"
-				if p == "superfile" {
-					fp = "Superfile"
-				}
-				items[i].Display = "File picker: " + fp
-			}
+			s.FilePicker = p
+		case "pick_downloads_dir":
+			s.DownloadsDir = p
+		case "pick_default_prefix":
+			s.DefaultPrefixSet = p
+		case "toggle_wine_runtime":
+			s.WineRuntime = p
 		case "toggle_plugin_handler":
-			if p, ok := m.settingsPending["toggle_plugin_handler"]; ok {
-				h := "Hyprland-managed"
-				if p == "classic" {
-					h = "Classic (float + decorations)"
-				}
-				items[i].Display = "Plugin window handler: " + h
+			s.PluginWinHandler = p
+		case "toggle_auto_gui_input":
+			s.AutoGuiInput = p == "on"
+		case "toggle_auto_fix":
+			s.AutoFixOn = p == "on"
+		case "toggle_fix_prompt":
+			s.FixPromptOn = p == "on"
+		case "toggle_hide_vst2":
+			s.HideVst2 = p == "on"
+		case "toggle_hide_32bit":
+			s.Hide32Bit = p == "on"
+		case "backup_keep":
+			if n, err := strconv.Atoi(p); err == nil {
+				s.BackupKeep = n
 			}
+		case "backup_compression":
+			s.BackupCompression = p
+		case "backup_scope":
+			s.BackupScope = p
 		}
 	}
-	return items
+	return s
+}
+
+func (m model) settingsItemsWithPending() []tuikit.PickerItem {
+	return settingsItems(m.effectiveStatus())
 }
 
 func (m model) vstMenuItemsWithPending() []tuikit.PickerItem {
-	items := vstMenuItems(m.status)
-	for i := range items {
-		label := func(p string) string {
-			if p == "on" {
-				return "On"
-			}
-			return "Off"
-		}
-		switch items[i].Value {
-		case "toggle_hide_vst2":
-			if p, ok := m.settingsPending["toggle_hide_vst2"]; ok {
-				items[i].Display = "Hide VST2: " + label(p)
-			}
-		case "toggle_hide_32bit":
-			if p, ok := m.settingsPending["toggle_hide_32bit"]; ok {
-				items[i].Display = "Hide 32-bit: " + label(p)
-			}
-		}
+	return vstMenuItems(m.effectiveStatus())
+}
+
+func (m model) pendingValue(row, cur string) string {
+	if p, ok := m.settingsPending[row]; ok {
+		return p
 	}
-	return items
+	return cur
+}
+
+func (m model) pendingOn(row string, cur bool) bool {
+	if p, ok := m.settingsPending[row]; ok {
+		return p == "on"
+	}
+	return cur
+}
+
+// nextSettingValue is the value a row moves to with ←/→ or Enter. Only rows
+// that hold a choice are listed; action rows return ok=false.
+func nextSettingValue(m model, row string, forward bool) (string, bool) {
+	switch row {
+	case "switch_file_picker":
+		if m.pendingValue(row, m.status.FilePicker) == "superfile" {
+			return "default", true
+		}
+		return "superfile", true
+	case "toggle_wine_runtime":
+		if m.pendingValue(row, m.status.WineRuntime) == "ableton" {
+			return "system", true
+		}
+		return "ableton", true
+	case "toggle_plugin_handler":
+		if m.pendingValue(row, m.status.PluginWinHandler) == "classic" {
+			return "hyprland", true
+		}
+		return "classic", true
+	case "toggle_auto_gui_input":
+		return toggleTarget(!m.pendingOn(row, m.status.AutoGuiInput)), true
+	case "toggle_auto_fix":
+		return toggleTarget(!m.pendingOn(row, m.status.AutoFixOn)), true
+	case "toggle_fix_prompt":
+		return toggleTarget(!m.pendingOn(row, m.status.FixPromptOn)), true
+	case "toggle_hide_vst2":
+		return toggleTarget(!m.pendingOn(row, m.status.HideVst2)), true
+	case "toggle_hide_32bit":
+		return toggleTarget(!m.pendingOn(row, m.status.Hide32Bit)), true
+	case "backup_keep":
+		keep := m.status.BackupKeep
+		if p, ok := m.settingsPending[row]; ok {
+			if n, err := strconv.Atoi(p); err == nil {
+				keep = n
+			}
+		}
+		return strconv.Itoa(stepBackupKeep(keep, forward)), true
+	case "backup_compression":
+		return stepBackupCompression(m.pendingValue(row, m.status.BackupCompression), forward), true
+	case "backup_scope":
+		if m.pendingValue(row, m.status.BackupScope) == "full" {
+			return "plugins", true
+		}
+		return "full", true
+	}
+	return "", false
+}
+
+func defaultDownloadsDir() string {
+	home, _ := os.UserHomeDir()
+	return home + "/Downloads"
+}
+
+// defaultSettingValue is what "r" (and "R" for every row) puts back.
+func defaultSettingValue(row string) (string, bool) {
+	switch row {
+	case "switch_file_picker":
+		return "default", true
+	case "pick_downloads_dir":
+		return defaultDownloadsDir(), true
+	case "pick_default_prefix":
+		return "", true // automatic
+	case "toggle_wine_runtime":
+		return "ableton", true
+	case "toggle_plugin_handler":
+		return "hyprland", true
+	case "toggle_auto_gui_input", "toggle_auto_fix", "toggle_fix_prompt":
+		return "on", true
+	case "toggle_hide_vst2", "toggle_hide_32bit":
+		return "off", true
+	case "backup_keep":
+		return "3", true
+	case "backup_compression":
+		return "smallest", true
+	case "backup_scope":
+		return "plugins", true
+	}
+	return "", false
 }
 
 func (m model) settingTargetMatchesStatus(row, target string) bool {
 	switch row {
 	case "switch_file_picker":
 		return target == m.status.FilePicker
+	case "pick_downloads_dir":
+		return target == m.status.DownloadsDir
+	case "pick_default_prefix":
+		return target == m.status.DefaultPrefixSet
+	case "toggle_wine_runtime":
+		return target == m.status.WineRuntime
 	case "toggle_plugin_handler":
 		return target == m.status.PluginWinHandler
+	case "toggle_auto_gui_input":
+		return (target == "on") == m.status.AutoGuiInput
+	case "toggle_auto_fix":
+		return (target == "on") == m.status.AutoFixOn
+	case "toggle_fix_prompt":
+		return (target == "on") == m.status.FixPromptOn
 	case "toggle_hide_vst2":
 		return (target == "on") == m.status.HideVst2
 	case "toggle_hide_32bit":
 		return (target == "on") == m.status.Hide32Bit
+	case "backup_keep":
+		return target == strconv.Itoa(m.status.BackupKeep)
+	case "backup_compression":
+		return target == m.status.BackupCompression
+	case "backup_scope":
+		return target == m.status.BackupScope
 	}
 	return false
 }
@@ -695,36 +784,42 @@ func (m *model) applySettingPending(row string) tea.Cmd {
 	if !ok {
 		return nil
 	}
+	if m.settingTargetMatchesStatus(row, target) {
+		delete(m.settingsPending, row)
+		return nil
+	}
 	switch row {
 	case "switch_file_picker":
-		if target == m.status.FilePicker {
-			delete(m.settingsPending, row)
-			return nil
-		}
 		if target == "superfile" && !m.status.SuperfileInstalled {
 			delete(m.settingsPending, row)
 			m.push(scrSuperfileInstallConfirm)
 			return m.enterCmd()
 		}
 		return setFilePickerAndRefetch(target)
+	case "pick_downloads_dir":
+		return setDownloadsDirAndRefetch(target)
+	case "pick_default_prefix":
+		return setDefaultPrefixAndRefetch(target)
+	case "toggle_wine_runtime":
+		return setWineRuntimeAndRefetch(target)
 	case "toggle_plugin_handler":
-		if target == m.status.PluginWinHandler {
-			delete(m.settingsPending, row)
-			return nil
-		}
 		return m.requestPluginHandlerChange(target)
+	case "toggle_auto_gui_input":
+		return setFixPrefCmd("AUTO_GUI_INPUT", target == "on")
+	case "toggle_auto_fix":
+		return setFixPrefCmd("AUTO_FIX", target == "on")
+	case "toggle_fix_prompt":
+		return setFixPrefCmd("FIX_PROMPT", target == "on")
 	case "toggle_hide_vst2":
-		if (target == "on") == m.status.HideVst2 {
-			delete(m.settingsPending, row)
-			return nil
-		}
 		return toggleHideVst2AndRefetch()
 	case "toggle_hide_32bit":
-		if (target == "on") == m.status.Hide32Bit {
-			delete(m.settingsPending, row)
-			return nil
-		}
 		return toggleHide32BitAndRefetch()
+	case "backup_keep":
+		return setBackupPrefAndRefetch("set-backup-keep", target)
+	case "backup_compression":
+		return setBackupPrefAndRefetch("set-backup-compression", target)
+	case "backup_scope":
+		return setBackupPrefAndRefetch("set-backup-scope", target)
 	}
 	return nil
 }
@@ -750,76 +845,88 @@ func (m *model) applyAllPendingExcept(except string) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *model) rebuildSettingsPicker() {
-	sidx := m.picker.Index()
-	m.picker = tuikit.NewPicker("Settings", m.settingsItemsWithPending()).
-		SetSize(m.contentSize()).
-		SetHelpNote(settingsHelpNote()).
-		SetHelpKeys(settingsHelpKeys()...)
-	m.picker = m.picker.SelectIndex(sidx)
+func (m *model) refreshSettingsHelp() {
+	m.picker = m.picker.SetHelpKeys(settingsHelpKeys(m.picker.SelectedValue())...)
 }
 
-func (m *model) rebuildVstPicker() {
-	sidx := m.picker.Index()
-	m.picker = tuikit.NewPicker("Windows VST Plugins (Wine)", m.vstMenuItemsWithPending()).
-		SetSize(m.contentSize()).
-		SetHelpKeys(settingsHelpKeys()...)
-	m.picker = m.picker.SelectIndex(sidx)
-}
-
-func (m *model) cycleLoadedSetting() (tea.Model, tea.Cmd) {
-	row := m.picker.SelectedValue()
-	if m.settingsPending == nil {
-		m.settingsPending = map[string]string{}
-	}
-	switch row {
-	case "switch_file_picker":
-		cur := m.status.FilePicker
-		if p, ok := m.settingsPending[row]; ok {
-			cur = p
-		}
-		if cur == "superfile" {
-			m.settingsPending[row] = "default"
-		} else {
-			m.settingsPending[row] = "superfile"
-		}
-	case "toggle_plugin_handler":
-		cur := m.status.PluginWinHandler
-		if p, ok := m.settingsPending[row]; ok {
-			cur = p
-		}
-		target := "classic"
-		if cur == "classic" {
-			target = "hyprland"
-		}
-		delete(m.settingsPending, row)
-		cmd := m.requestPluginHandlerChange(target)
-		return *m, cmd
-	case "toggle_hide_vst2":
-		cur := m.status.HideVst2
-		if p, ok := m.settingsPending[row]; ok {
-			cur = p == "on"
-		}
-		m.settingsPending[row] = toggleTarget(!cur)
-	case "toggle_hide_32bit":
-		cur := m.status.Hide32Bit
-		if p, ok := m.settingsPending[row]; ok {
-			cur = p == "on"
-		}
-		m.settingsPending[row] = toggleTarget(!cur)
-	default:
-		return *m, nil
-	}
+func (m *model) rebuildSettingsOrVst() {
 	if m.top() == scrVstMenu {
 		m.rebuildVstPicker()
 	} else {
 		m.rebuildSettingsPicker()
 	}
+}
+
+func (m *model) rebuildSettingsPicker() {
+	sidx := m.picker.Index()
+	m.picker = tuikit.NewPicker("Settings", m.settingsItemsWithPending()).
+		SetSize(m.contentSize()).
+		SetHelpNote(settingsHelpNote())
+	m.picker = m.picker.SelectIndex(sidx)
+	m.refreshSettingsHelp()
+}
+
+func (m *model) rebuildVstPicker() {
+	sidx := m.picker.Index()
+	m.picker = tuikit.NewPicker("Windows VST Plugins (Wine)", m.vstMenuItemsWithPending()).
+		SetSize(m.contentSize())
+	m.picker = m.picker.SelectIndex(sidx)
+	m.refreshSettingsHelp()
+}
+
+// stageSetting shows the new value at once and writes it after the dwell, so
+// the menu reacts to the key press, not to the end of the action.
+func (m *model) stageSetting(row, target string) tea.Cmd {
+	if m.settingsPending == nil {
+		m.settingsPending = map[string]string{}
+	}
+	m.settingsPending[row] = target
+	m.rebuildSettingsOrVst()
 	m.settingsDwellSeq++
 	seq := m.settingsDwellSeq
-	rowID := row
+	return tea.Tick(settingsDwell, func(time.Time) tea.Msg {
+		return settingsDwellMsg{row: row, seq: seq}
+	})
+}
+
+func (m *model) cycleLoadedSetting(dir int) (tea.Model, tea.Cmd) {
+	target, ok := nextSettingValue(*m, m.picker.SelectedValue(), dir >= 0)
+	if !ok {
+		return *m, nil
+	}
+	return *m, m.stageSetting(m.picker.SelectedValue(), target)
+}
+
+func (m *model) resetSetting(row string) (tea.Model, tea.Cmd) {
+	target, ok := defaultSettingValue(row)
+	if !ok {
+		return *m, nil
+	}
+	return *m, m.stageSetting(row, target)
+}
+
+func (m *model) resetAllSettings() (tea.Model, tea.Cmd) {
+	rows := []string{}
+	for _, it := range m.picker.Items() {
+		if _, ok := defaultSettingValue(it.Value); ok {
+			rows = append(rows, it.Value)
+		}
+	}
+	if len(rows) == 0 {
+		return *m, nil
+	}
+	if m.settingsPending == nil {
+		m.settingsPending = map[string]string{}
+	}
+	for _, row := range rows {
+		target, _ := defaultSettingValue(row)
+		m.settingsPending[row] = target
+	}
+	m.rebuildSettingsOrVst()
+	m.settingsDwellSeq++
+	seq := m.settingsDwellSeq
 	return *m, tea.Tick(settingsDwell, func(time.Time) tea.Msg {
-		return settingsDwellMsg{row: rowID, seq: seq}
+		return settingsDwellMsg{row: "", seq: seq}
 	})
 }
 
@@ -839,8 +946,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if km, ok := msg.(tea.KeyMsg); ok && km.String() == "backspace" &&
-		!m.filterOpen &&
-		m.top() != scrInstallPrefixName && m.top() != scrPrefixMoveTargetName {
+		!m.filterOpen && !usesTextInput(m.top()) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	}
 	switch msg := msg.(type) {
@@ -901,14 +1007,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.picker = tuikit.NewPicker("Settings", items).
 				SetSize(cw, h).
-				SetHelpNote(settingsHelpNote()).
-				SetHelpKeys(settingsHelpKeys()...)
+				SetHelpNote(settingsHelpNote())
 		case scrVstMenu:
 			m.picker = tuikit.NewPicker("Windows VST Plugins", m.vstMenuItemsWithPending()).
-				SetSize(m.contentSize()).
-				SetHelpKeys(settingsHelpKeys()...)
+				SetSize(m.contentSize())
 		}
 		m.picker = m.picker.SelectIndex(idx)
+		if m.top() == scrSettings || m.top() == scrVstMenu {
+			m.refreshSettingsHelp()
+		}
 		if !m.status.WizardDone && !m.wizardStarted && m.top() == scrMain {
 			m.wizardStarted = true
 			m.confirm = tuikit.NewConfirm(

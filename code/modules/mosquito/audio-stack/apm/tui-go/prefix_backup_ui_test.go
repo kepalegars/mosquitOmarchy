@@ -56,7 +56,7 @@ func TestBackupScopeSettingsRow(t *testing.T) {
 		"full":    "What to back up: the whole prefix",
 		"bogus":   "What to back up: the plugins and their state",
 	} {
-		items := settingsItems(Status{BackupScope: scope, BackupKeep: 3, BackupCompression: "balanced"})
+		items := settingsItems(Status{BackupScope: scope, BackupKeep: 3, BackupCompression: "smallest"})
 		var got string
 		for _, it := range items {
 			if it.Value == "backup_scope" {
@@ -100,7 +100,7 @@ func TestBackupListLabelsShowWhatWasCaptured(t *testing.T) {
 
 func TestBackupConfirmStatesScopeAndSize(t *testing.T) {
 	m := model{
-		status:       Status{BackupCompression: "max"},
+		status:       Status{BackupCompression: "smallest"},
 		backupPrefix: "/home/u/.wine-vst",
 		backupLabel:  "before-install",
 		backupEstimate: backupEstimateMsg{
@@ -110,7 +110,7 @@ func TestBackupConfirmStatesScopeAndSize(t *testing.T) {
 	}
 	text := backupConfirmText(m)
 	for _, want := range []string{".wine-vst", "the plugins and their state", "before-install",
-		"12", "4.0 MB", "Compression: max"} {
+		"12", "4.0 MB", "Compression: smallest"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("confirmation missing %q:\n%s", want, text)
 		}

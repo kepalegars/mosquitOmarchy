@@ -1017,10 +1017,9 @@ prefix_backup_label_slug() {
 }
 
 prefix_backup_zstd() {
-  case "${BACKUP_COMPRESSION:-balanced}" in
-    fast)     printf '%s' "zstd -3 -T0" ;;
-    max)      printf '%s' "zstd -19 --long=27 -T0" ;;
-    *)        printf '%s' "zstd -10 --long=27 -T0" ;;
+  case "${BACKUP_COMPRESSION:-smallest}" in
+    fast|fastest) printf '%s' "zstd -3 -T0" ;;
+    *)            printf '%s' "zstd -10 --long=27 -T0" ;;
   esac
 }
 
@@ -1229,9 +1228,9 @@ prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
   list="$stage/paths"
   printf '%s\n' "$manifest" > "$stage/manifest.json"
   jq -r '.entries[].path' <<<"$manifest" > "$list" 2>/dev/null || true
-  prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-balanced}" > "$stage/snapshot.log"
+  prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-smallest}" > "$stage/snapshot.log"
 
-  msg "Backing up $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-balanced}…" >&2
+  msg "Backing up $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-smallest}…" >&2
   local ok_tar=1
   if [[ $scope == full ]]; then
     tar -I "$(prefix_backup_zstd)" -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")" || ok_tar=0
@@ -3925,7 +3924,7 @@ load_prefs() {
   DOWNLOADS_DIR="$HOME/Downloads"   # default plugin installation file directory
   DEFAULT_PREFIX=""
   BACKUP_KEEP=3   # snapshots kept before the oldest is pruned
-  BACKUP_COMPRESSION="balanced"   # fast | balanced | max
+  BACKUP_COMPRESSION="smallest"   # fastest | smallest
   BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
@@ -3933,7 +3932,11 @@ load_prefs() {
   case "${PLUGIN_WIN_HANDLER:-}" in hyprland|classic) ;; *) PLUGIN_WIN_HANDLER="hyprland" ;; esac
   case "${BACKUP_KEEP:-}" in ''|*[!0-9]*) BACKUP_KEEP=3 ;; esac
   (( BACKUP_KEEP >= 1 && BACKUP_KEEP <= 10 )) || BACKUP_KEEP=3
-  case "${BACKUP_COMPRESSION:-}" in fast|balanced|max) ;; *) BACKUP_COMPRESSION="balanced" ;; esac
+  case "${BACKUP_COMPRESSION:-}" in
+    fast|fastest) BACKUP_COMPRESSION="fastest" ;;
+    balanced|smallest) BACKUP_COMPRESSION="smallest" ;;
+    *) BACKUP_COMPRESSION="smallest" ;;
+  esac
   case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""

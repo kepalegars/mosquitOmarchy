@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestSettingsHaveSections(t *testing.T) {
-	items := settingsItems(Status{BackupKeep: 3, BackupCompression: "balanced"})
+	items := settingsItems(Status{BackupKeep: 3, BackupCompression: "smallest"})
 	var sections []string
 	for _, it := range items {
 		if it.Section {
@@ -31,7 +31,7 @@ func TestSettingsHaveSections(t *testing.T) {
 }
 
 func TestSettingsBackupRows(t *testing.T) {
-	items := settingsItems(Status{BackupKeep: 5, BackupCompression: "max"})
+	items := settingsItems(Status{BackupKeep: 5, BackupCompression: "fastest"})
 	seen := map[string]string{}
 	for _, it := range items {
 		if it.Value == "backup_keep" || it.Value == "backup_compression" {
@@ -41,7 +41,7 @@ func TestSettingsBackupRows(t *testing.T) {
 	if got := seen["backup_keep"]; got != "Keep the last: 5 snapshots" {
 		t.Fatalf("keep row = %q", got)
 	}
-	if got := seen["backup_compression"]; got != "Compression: max" {
+	if got := seen["backup_compression"]; got != "Compression: fastest" {
 		t.Fatalf("compression row = %q", got)
 	}
 }
@@ -55,7 +55,7 @@ func TestSettingsBackupDefaultsWhenStatusEmpty(t *testing.T) {
 	if got := seen["backup_keep"]; got != "Keep the last: 3 snapshots" {
 		t.Fatalf("default keep row = %q", got)
 	}
-	if got := seen["backup_compression"]; got != "Compression: balanced" {
+	if got := seen["backup_compression"]; got != "Compression: smallest" {
 		t.Fatalf("default compression row = %q", got)
 	}
 }
@@ -84,31 +84,26 @@ func TestBackupStepsGoBothWays(t *testing.T) {
 			t.Fatalf("stepBackupKeep(%d, left) = %d, want %d", c.cur, got, c.back)
 		}
 	}
-	if got := stepBackupCompression("balanced", true); got != "max" {
+	if got := stepBackupCompression("smallest", true); got != "fastest" {
 		t.Fatalf("compression right = %q", got)
 	}
-	if got := stepBackupCompression("fast", false); got != "max" {
-		t.Fatalf("compression left from fast = %q", got)
+	if got := stepBackupCompression("fastest", false); got != "smallest" {
+		t.Fatalf("compression left from fastest = %q", got)
 	}
-	if got := stepBackupCompression("bogus", false); got != "fast" {
+	if got := stepBackupCompression("bogus", false); got != "fastest" {
 		t.Fatalf("compression left from bogus = %q", got)
 	}
 }
 
-func TestBackupCycles(t *testing.T) {
-	if got := nextBackupKeep(3); got != 5 {
-		t.Fatalf("nextBackupKeep(3) = %d, want 5", got)
-	}
-	if got := nextBackupKeep(10); got != 1 {
-		t.Fatalf("nextBackupKeep(10) = %d, want 1", got)
-	}
-	if got := nextBackupKeep(7); got != 3 {
-		t.Fatalf("nextBackupKeep(7) = %d, want 3 (fallback)", got)
-	}
-	if got := nextBackupCompression("balanced"); got != "max" {
-		t.Fatalf("nextBackupCompression(balanced) = %q", got)
-	}
-	if got := nextBackupCompression("max"); got != "fast" {
-		t.Fatalf("nextBackupCompression(max) = %q", got)
+func TestBackupDefaultsAreTheOnesShipped(t *testing.T) {
+	for row, want := range map[string]string{
+		"backup_keep":        "3",
+		"backup_compression": "smallest",
+		"backup_scope":       "plugins",
+	} {
+		got, ok := defaultSettingValue(row)
+		if !ok || got != want {
+			t.Fatalf("default %s = %q (ok=%v), want %q", row, got, ok, want)
+		}
 	}
 }

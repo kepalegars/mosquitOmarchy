@@ -46,7 +46,7 @@ Last reviewed: 2026-11-03.
       *inside* the prefix: registry, `ProgramData`, `Common Files`, vendor DLLs,
       presets. Scope is filtered (`plugins`, the default) with `full` as the
       escape hatch; each archive embeds a manifest and `snapshot.log`. Landed:
-      manifest-driven archive (`zstd --long=27`, fast/balanced/max), size
+      manifest-driven archive (`zstd --long=27`, fastest/smallest), size
       warning, keep-N (default 3) + 20 GB cap, manifest-aware restore with
       `.before-restore-<time>`, `prefix-backup-log` / `-estimate`, and the TUI
       (two rows under `Windows VST Plugins (Wine)`, picker, label prompt,

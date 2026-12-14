@@ -57,23 +57,20 @@ snapshot is self-describing:
 
 | Setting | Command | Use |
 |---|---|---|
-| `fast` | `zstd -3` | quick, ~3x |
-| `balanced` (default) | `zstd -10 --long=27` | most of the ratio, reasonable CPU |
-| `max` | `zstd -19 --long=27` | archive you intend to keep |
+| `fastest` | `zstd -3` | quick, ~3x |
+| `smallest` (default) | `zstd -10 --long=27` | most of the ratio, reasonable CPU |
 
 Measured on this machine (16 threads, `-T0`; plugins = 4.47 GB payload,
 full = 9.96 GB prefix):
 
 | Scope | Level | Archive | Wall | CPU |
 |---|---|---|---|---|
-| plugins | fast | 2.39 GB | 13 s | 44 s |
-| plugins | balanced | 2.08 GB | 41 s | 225 s |
-| plugins | max | 1.95 GB | 6m44 | 48 min |
-| full | fast | 5.29 GB | 20 s | 112 s |
-| full | balanced | 4.65 GB | 1m28 | 8m39 |
-| full | max | 4.38 GB | 21m20 | 2h27 |
+| plugins | fastest | 2.39 GB | 13 s | 44 s |
+| plugins | smallest | 2.08 GB | 41 s | 225 s |
+| full | fastest | 5.29 GB | 20 s | 112 s |
+| full | smallest | 4.65 GB | 1m28 | 8m39 |
 
-`max` buys ~6% over `balanced` for ~12x the CPU — archival only.
+`zstd -19` was dropped: it bought ~6% over `smallest` for ~12x the CPU.
 
 Guards, all logged:
 
@@ -169,12 +166,20 @@ Fixes, Plugin library, Prefix backups):
 ```
 Prefix backups
   Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
-  Compression: balanced                         (←/→ or Enter: fast, balanced, max)
+  Compression: smallest                         (←/→ or Enter: fastest, smallest)
   What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
 ```
 
 Every Settings/Wine-menu row whose value can change responds to `←`/`→` as
 well as `Enter` (the row label carries the value, never a trailing ellipsis).
+The new value shows at once; it is written after a short dwell, so holding an
+arrow does not spawn one write per keystroke.
+
+`r` puts the highlighted row back to its default (`File picker: Default`,
+`Wine runtime: ableton`, `Keep the last: 3 snapshots`, `Compression: smallest`,
+`What to back up: the plugins and their state`, …). `R` resets every value row
+on the page. The help bar only lists `r` while the cursor is on a resettable
+row; `R` is always listed on these two pages.
 
 Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
 reported by `status-json` (`backup_keep`, `backup_compression`, `backup_scope`),
