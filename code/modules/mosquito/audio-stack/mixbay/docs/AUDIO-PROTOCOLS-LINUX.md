@@ -736,7 +736,8 @@ Dante/Apollo, because it is cross-cutting and useful to every user.
   that asks for FL/FR/FC/LFE/RL/RR silently lands every pair on AUX0/1, so
   inputs 3+4 and the loopback read and write the first pair only. The split
   therefore names `AUX0..5` explicitly. Verified: a tone on the loopback pair
-  reaches `evo8_loopback_capture` at full level. The EU51 `selector 0 = 1`
+  reaches `evo8_loopback_capture` at full level, and a condenser mic on input 3
+  or 4 records on the matching `evo8_mic_3_4` channel. The EU51 `selector 0 = 1`
   write stays best-effort (udev helper + driver once per process); its exact
   effect is unconfirmed.
 - **EVO 8 output mute emulated:** the firmware rejects the EU58 CS=2 selector;
