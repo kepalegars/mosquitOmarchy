@@ -170,6 +170,9 @@ type Status struct {
 	DriveAliasBlockedNames string `json:"drive_alias_blocked_names"`
 	BackupKeep             int    `json:"backup_keep"`
 	BackupCompression      string `json:"backup_compression"`
+	BackupScope            string `json:"backup_scope"`
+	PrefixBackupCount      int    `json:"prefix_backup_count"`
+	PrefixHasDriveC        bool   `json:"prefix_has_drive_c"`
 }
 
 type statusMsg struct {
@@ -185,6 +188,32 @@ type itemsMsg struct {
 type prefixesMsg struct {
 	items []PrefixItem
 	err   error
+}
+type BackupEntry struct {
+	Archive string `json:"archive"`
+	Prefix  string `json:"prefix"`
+	Label   string `json:"label"`
+	Date    string `json:"date"`
+	Scope   string `json:"scope"`
+	Bytes   int64  `json:"bytes"`
+	Entries int    `json:"entries"`
+}
+type backupListMsg struct {
+	items []BackupEntry
+	err   error
+}
+type backupEstimateMsg struct {
+	entries  int
+	selected int64
+	prefix   int64
+	excluded int64
+	scope    string
+	err      error
+}
+type backupLogMsg struct {
+	archive string
+	text    string
+	err     error
 }
 type prefixedPluginsMsg struct {
 	items []PrefixedPlugin
@@ -270,6 +299,54 @@ func fetchItems(kind string, args ...string) tea.Cmd {
 
 func fetchPrefixes() tea.Cmd {
 	return prefixListCmd("")
+}
+
+func fetchBackupList() tea.Cmd {
+	return func() tea.Msg {
+		out, err := runQuick("prefix-backup-list")
+		if err != nil {
+			return backupListMsg{err: err}
+		}
+		items, err := decodeJSONLines[BackupEntry](out)
+		return backupListMsg{items: items, err: err}
+	}
+}
+
+func fetchBackupEstimate(prefix, scope string) tea.Cmd {
+	return func() tea.Msg {
+		out, err := runQuick("prefix-backup-estimate", prefix, scope)
+		if err != nil {
+			return backupEstimateMsg{err: err}
+		}
+		var e struct {
+			Entries       int    `json:"entries"`
+			SelectedBytes int64  `json:"selected_bytes"`
+			PrefixBytes   int64  `json:"prefix_bytes"`
+			ExcludedBytes int64  `json:"excluded_bytes"`
+			Scope         string `json:"scope"`
+		}
+		if err := json.Unmarshal(out, &e); err != nil {
+			return backupEstimateMsg{err: err}
+		}
+		return backupEstimateMsg{entries: e.Entries, selected: e.SelectedBytes,
+			prefix: e.PrefixBytes, excluded: e.ExcludedBytes, scope: e.Scope}
+	}
+}
+
+func fetchBackupLog(archive string) tea.Cmd {
+	return func() tea.Msg {
+		out, err := runQuick("prefix-backup-log", archive)
+		return backupLogMsg{archive: archive, text: string(out), err: err}
+	}
+}
+
+func deleteBackupAndRefetch(archive string) tea.Cmd {
+	return func() tea.Msg {
+		if _, err := runQuick("prefix-backup-delete", archive); err != nil {
+			return backupListMsg{err: err}
+		}
+		return fetchBackupList()()
+	}
 }
 
 func prefixListCmd(installer string) tea.Cmd {

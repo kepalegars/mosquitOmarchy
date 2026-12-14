@@ -40,29 +40,19 @@ Last reviewed: 2026-11-03.
 - [ ] Test the new backup/restore in a temp HOME: plugin binaries + presets +
       settings + licenses, changed plugin root, `yabridgectl sync`, large-library
       opt-in, encrypted archive.
-- [ ] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-BACKUPS.md`,
-      backend mechanics landed in `6e305e7`). Today the only undo is the plugin
-      quarantine (`~/.cache/vst-quarantine/`), which does not cover what a
-      Windows installer or uninstaller changes *inside* the prefix: registry,
-      `ProgramData`, `Common Files`, vendor DLLs, presets. Scope is **filtered,
-      not the whole prefix**: default `plugins` = the plugin paths APM recorded
-      (bundles, standalones), the format roots, user `AppData`/`Documents`, the
-      registry files and vendor `ProgramData`; Wine's `windows/` and unrelated
-      apps stay out, `full` is the escape hatch. Each archive embeds a manifest
-      and `snapshot.log`, so a snapshot can be read, restored and later
-      redeployed by APM. Remaining:
-      - build the archive from the manifest instead of the prefix (today's
-        `prefix_backup_create` is still whole-prefix);
-      - `zstd --long=27` with a fast/balanced/max preference (default balanced),
-        a size warning before writing, and retention: keep the newest N
-        (default 3) plus a 20 GB folder cap, pruned oldest first;
-      - manifest-aware restore (move each replaced entry to
-        `.before-restore-<time>`); keep the whole-prefix path for `full`;
-      - `prefix-backup-log` action reading `snapshot.log` without extracting;
-      - TUI: **Back up the wine prefix now** (**Wine prefix backups**, no
-        ellipsis) rows under `Windows VST Plugins (Wine)`, a list/log screen;
-        the keep/compression rows already live in the new Settings section.
-      Reference: OmaVST `backend/wine_tools.py` (297 lines).
+- [x] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-BACKUPS.md`).
+      The only other undo is the plugin quarantine (`~/.cache/vst-quarantine/`),
+      which does not cover what a Windows installer or uninstaller changes
+      *inside* the prefix: registry, `ProgramData`, `Common Files`, vendor DLLs,
+      presets. Scope is filtered (`plugins`, the default) with `full` as the
+      escape hatch; each archive embeds a manifest and `snapshot.log`. Landed:
+      manifest-driven archive (`zstd --long=27`, fast/balanced/max), size
+      warning, keep-N (default 3) + 20 GB cap, manifest-aware restore with
+      `.before-restore-<time>`, `prefix-backup-log` / `-estimate`, and the TUI
+      (two rows under `Windows VST Plugins (Wine)`, picker, label prompt,
+      estimate confirmation, list with `enter` log / `r` restore / `d` delete).
+      Preferences (keep N, compression, scope) live in the Settings section
+      **Prefix backups**. Reference: OmaVST `backend/wine_tools.py` (297 lines).
 - [ ] **APM — auto prefix snapshot toggle, off by default** (depends on the
       item above). Settings row **Back up the wine prefix before
       install/uninstall: Off**. When on, take a snapshot before

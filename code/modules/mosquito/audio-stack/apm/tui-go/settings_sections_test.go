@@ -13,7 +13,7 @@ func TestSettingsHaveSections(t *testing.T) {
 			sections = append(sections, it.Display)
 		}
 	}
-	want := []string{"General", "Plugin windows", "Install fixes", "Plugin library", "Prefix backups", "Maintenance"}
+	want := []string{"General", "Plugin windows", "Fixes", "Plugin library", "Prefix backups"}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %v, want %v", sections, want)
 	}
@@ -38,7 +38,7 @@ func TestSettingsBackupRows(t *testing.T) {
 			seen[it.Value] = it.Display
 		}
 	}
-	if got := seen["backup_keep"]; got != "Keep the last 5 snapshot(s)" {
+	if got := seen["backup_keep"]; got != "Keep the last 5 snapshot(s):" {
 		t.Fatalf("keep row = %q", got)
 	}
 	if got := seen["backup_compression"]; got != "Compression: max" {
@@ -52,7 +52,7 @@ func TestSettingsBackupDefaultsWhenStatusEmpty(t *testing.T) {
 	for _, it := range items {
 		seen[it.Value] = it.Display
 	}
-	if got := seen["backup_keep"]; got != "Keep the last 3 snapshot(s)" {
+	if got := seen["backup_keep"]; got != "Keep the last 3 snapshot(s):" {
 		t.Fatalf("default keep row = %q", got)
 	}
 	if got := seen["backup_compression"]; got != "Compression: balanced" {

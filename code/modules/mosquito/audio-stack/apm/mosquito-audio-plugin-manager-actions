@@ -71,10 +71,13 @@ case "$cmd" in
       --arg default_prefix_set "${DEFAULT_PREFIX:-}" \
       --argjson backup_keep "${BACKUP_KEEP:-3}" \
       --arg backup_compression "${BACKUP_COMPRESSION:-balanced}" \
+      --arg backup_scope "${BACKUP_SCOPE:-plugins}" \
+      --argjson prefix_backup_count "$(prefix_backup_count)" \
+      --argjson prefix_has_drive_c "$([[ -d $(default_prefix)/drive_c ]] && echo true || echo false)" \
       --argjson drive_aliases "$(apm_drive_aliases_total)" \
       --argjson drive_alias_blocked "$(apm_drive_aliases_blocked_total)" \
       --arg drive_alias_blocked_names "$(apm_drive_aliases_blocked_names)" \
-      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression}'
+      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression,backup_scope:$backup_scope,prefix_backup_count:$prefix_backup_count,prefix_has_drive_c:$prefix_has_drive_c}'
     ;;
 
   wizard-finish)
@@ -116,6 +119,13 @@ case "$cmd" in
     level="${1:?fast, balanced or max required}"
     case "$level" in fast|balanced|max) ;; *) warn "compression must be fast, balanced or max"; exit 1 ;; esac
     BACKUP_COMPRESSION="$level"
+    save_prefs
+    ;;
+
+  set-backup-scope)
+    sc="${1:?plugins or full required}"
+    case "$sc" in plugins|full) ;; *) warn "scope must be plugins or full"; exit 1 ;; esac
+    BACKUP_SCOPE="$sc"
     save_prefs
     ;;
 
@@ -451,8 +461,16 @@ case "$cmd" in
     ;;
 
   prefix-backup-create)
-    archive="$(prefix_backup_create "${1:-$(default_prefix)}" "${2:-}")" || exit 1
+    archive="$(prefix_backup_create "${1:-$(default_prefix)}" "${2:-}" "${3:-}")" || exit $?
     jq -nc --arg archive "$archive" '{archive:$archive}'
+    ;;
+
+  prefix-backup-estimate)
+    prefix_backup_estimate "${1:-$(default_prefix)}" "${2:-plugins}"
+    ;;
+
+  prefix-backup-log)
+    prefix_backup_log "${1:?archive required}"
     ;;
 
   prefix-backup-restore)

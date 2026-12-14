@@ -139,6 +139,12 @@ const (
 	scrLaunchExeList
 	scrPrefixPrefPick
 	scrPrefixPrefRisk
+	scrPrefixBackupPick
+	scrPrefixBackupLabel
+	scrPrefixBackupConfirm
+	scrPrefixBackupRunning
+	scrPrefixBackups
+	scrPrefixBackupActionConfirm
 )
 
 type model struct {
@@ -227,6 +233,14 @@ type model struct {
 	missingKeys      []string
 	quarantineDetail string
 	quit             bool
+
+	backupPrefix   string
+	backupLabel    string
+	backupScope    string
+	backupEstimate backupEstimateMsg
+	backupCache    []BackupEntry
+	backupArchive  string
+	backupAction   string
 
 	wizardStarted bool
 }
@@ -367,16 +381,21 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	default:
 		compression = "balanced"
 	}
+	scope := s.BackupScope
+	if scope != "full" {
+		scope = "plugins"
+	}
 	return []tuikit.PickerItem{
 		{Display: "General", Heading: true, Section: true},
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
 		{Display: "Default plugin installation file directory: " + shortPath(s.DownloadsDir), Value: "pick_downloads_dir"},
 		{Display: "Default wine prefix: " + prefixLabel, Value: "pick_default_prefix"},
 		{Display: "Wine runtime: " + wineRuntimeLabel(), Value: "toggle_wine_runtime"},
+		quarantineItem,
 		{Display: "Plugin windows", Heading: true, Section: true},
 		{Display: "Plugin window handler: " + handler, Value: "toggle_plugin_handler"},
 		{Display: "Apply the wine editor input fix automatically: " + autoGUI, Value: "toggle_auto_gui_input"},
-		{Display: "Install fixes", Heading: true, Section: true},
+		{Display: "Fixes", Heading: true, Section: true},
 		{Display: "Rewrite applied fixes when installing: " + autoFix, Value: "toggle_auto_fix"},
 		{Display: "Ask \"apply fixes now?\" after an install: " + fixPrompt, Value: "toggle_fix_prompt"},
 		{Display: "Plugin library", Heading: true, Section: true},
@@ -384,10 +403,9 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: "Rescan for untracked plugins", Value: "rescan"},
 		{Display: "Cleanup inconsistencies", Value: "cleanup"},
 		{Display: "Prefix backups", Heading: true, Section: true},
-		{Display: fmt.Sprintf("Keep the last %d snapshot(s)", keep), Value: "backup_keep"},
+		{Display: fmt.Sprintf("Keep the last %d snapshot(s):", keep), Value: "backup_keep"},
 		{Display: "Compression: " + compression, Value: "backup_compression"},
-		{Display: "Maintenance", Heading: true, Section: true},
-		quarantineItem,
+		{Display: "What to back up: " + backupScopeLabel(scope), Value: "backup_scope"},
 		{Display: "Back", Value: "back"},
 	}
 }
@@ -401,6 +419,20 @@ func nextBackupKeep(cur int) int {
 		}
 	}
 	return 3
+}
+
+func nextBackupScope(cur string) string {
+	if cur == "full" {
+		return "plugins"
+	}
+	return "full"
+}
+
+func backupScopeLabel(scope string) string {
+	if scope == "full" {
+		return "the whole prefix"
+	}
+	return "the plugins and their state"
 }
 
 func nextBackupCompression(cur string) string {
@@ -435,6 +467,17 @@ func vstMenuItems(s Status) []tuikit.PickerItem {
 		driveLabel = fmt.Sprintf("Wine drive letters: %d pending — close %s first", s.DriveAliasBlocked, s.DriveAliasBlockedNames)
 		driveRow = tuikit.PickerItem{Display: driveLabel, Value: "cleanup_drive_aliases", Disabled: true}
 	}
+	backupNow := tuikit.PickerItem{Display: "Back up the wine prefix now", Value: "backup_now"}
+	backupList := tuikit.PickerItem{Display: "Wine prefix backups", Value: "backup_list"}
+	switch {
+	case !s.PrefixHasDriveC:
+		backupNow = tuikit.PickerItem{Display: backupNow.Display, Value: backupNow.Value, Disabled: true}
+		backupList = tuikit.PickerItem{Display: backupList.Display, Value: backupList.Value, Disabled: true}
+	case s.PrefixBackupCount == 0:
+		backupList = tuikit.PickerItem{Display: backupList.Display + " (none yet)", Value: backupList.Value, Disabled: true}
+	default:
+		backupList = tuikit.PickerItem{Display: fmt.Sprintf("%s (%d)", backupList.Display, s.PrefixBackupCount), Value: backupList.Value}
+	}
 	return []tuikit.PickerItem{
 		{Display: "Manage prefixes", Value: "prefixes"},
 		{Display: "Launch an executable in the default prefix", Value: "launch_exe"},
@@ -442,6 +485,8 @@ func vstMenuItems(s Status) []tuikit.PickerItem {
 		{Display: "Hide 32-bit: " + h32, Value: "toggle_hide_32bit"},
 		{Display: "Manage visible executables in Omarchy Menu", Value: "execs"},
 		{Display: "Open prefix folder: " + baseName(defaultPrefixFor(s)), Value: "open_prefix"},
+		backupNow,
+		backupList,
 		driveRow,
 		{Display: "Empty wine prefix temp folders", Value: "cleanup_prefix_temps"},
 		{Display: "Back", Value: "back"},
@@ -1174,6 +1219,25 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						"See log", "OK")
 				}
 				m.push(scrRunnerSuccessConfirm)
+			case scrPrefixBackupRunning:
+				if done.Err == nil {
+					if m.backupAction == "restore" {
+						m.toast, _ = m.toast.SetOK("snapshot restored — previous files kept as *.before-restore")
+						m.pop()
+					} else {
+						m.toast, _ = m.toast.SetOK("prefix snapshot created")
+						m.nav = []screen{scrMain, scrVstMenu, scrPrefixBackups}
+					}
+					m.loading = true
+					return m, tea.Batch(fetchStatus(), fetchBackupList())
+				}
+				m.toast, _ = m.toast.SetErr("snapshot step failed or was cancelled — nothing changed")
+				if m.backupAction == "restore" {
+					m.pop()
+					return m, m.enterCmd()
+				}
+				m.pop()
+				return m, m.enterCmd()
 			case scrWizardDaw:
 				m.nav = []screen{scrMain}
 				m.toast, _ = m.toast.SetOK("wizard complete — plugins use the standard system folders")

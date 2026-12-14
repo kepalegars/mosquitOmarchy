@@ -972,8 +972,10 @@ apm_prefix_release_idle() {
 }
 
 # ── Wine prefix snapshots ────────────────────────────────────────────────
-# One full tar per backup: a prefix is a few GB, so keep it manual and
-# deliberate. shortcut: no incremental/dedup, revisit if it becomes daily.
+# Filtered by default: the plugin payload APM recorded, presets, registry and
+# vendor ProgramData; Wine's own files and unrelated apps stay out. Scope `full`
+# archives the whole prefix. shortcut: no incremental/dedup — retention bounds
+# the cost.
 
 prefix_backup_dir() {
   printf '%s\n' "${APM_PREFIX_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/audio-plugin-manager/prefix-backups}"
@@ -981,48 +983,253 @@ prefix_backup_dir() {
 
 prefix_backup_sidecar() { printf '%s.json\n' "${1%.tar.zst}"; }
 
+prefix_backup_count() {
+  local dir; dir="$(prefix_backup_dir)"
+  [[ -d $dir ]] || { echo 0; return 0; }
+  find "$dir" -maxdepth 1 -type f -name '*.tar.zst' 2>/dev/null | wc -l
+}
+
 prefix_backup_label_slug() {
   printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//'
 }
 
-prefix_backup_create() { # <prefix> [label] -> prints the archive path
-  local prefix="${1%/}" label="${2:-}"
+prefix_backup_zstd() {
+  case "${BACKUP_COMPRESSION:-balanced}" in
+    fast)     printf '%s' "zstd -3 -T0" ;;
+    max)      printf '%s' "zstd -19 --long=27 -T0" ;;
+    *)        printf '%s' "zstd -10 --long=27 -T0" ;;
+  esac
+}
+
+prefix_backup_plugin_roots() {
+  printf '%s\n' \
+    "drive_c/Program Files/Steinberg/VSTPlugins" \
+    "drive_c/Program Files (x86)/Steinberg/VSTPlugins" \
+    "drive_c/Program Files/Common Files/VST3" \
+    "drive_c/Program Files/Common Files/CLAP" \
+    "drive_c/Program Files/Common Files/VST2"
+}
+
+# rel path of a plugin file -> the vendor/bundle directory that owns it
+prefix_backup_bundle_rel() {
+  local rel="$1" root
+  while IFS= read -r root; do
+    if [[ $rel == "$root"/* ]]; then
+      rel="${rel#"$root"/}"
+      printf '%s/%s\n' "$root" "${rel%%/*}"
+      return 0
+    fi
+  done < <(prefix_backup_plugin_roots)
+  dirname -- "$rel"
+}
+
+# <prefix> [scope] -> manifest JSON on stdout
+prefix_backup_manifest() {
+  local prefix="${1%/}" scope="${2:-plugins}"
+  local prefix_bytes selected_bytes
+  prefix_bytes="$(du -sb -- "$prefix" 2>/dev/null | cut -f1)"
+  prefix_bytes="${prefix_bytes:-0}"
+  if [[ $scope == full ]]; then
+    jq -nc --arg prefix "$prefix" --arg scope "$scope" --arg created "$(date -Iseconds)" \
+      --argjson prefix_bytes "$prefix_bytes" \
+      '{schema:2,kind:"prefix-backup",created:$created,prefix:$prefix,scope:$scope,
+        entries:[{path:".",bytes:$prefix_bytes}],selected_bytes:$prefix_bytes,
+        prefix_bytes:$prefix_bytes,excluded_bytes:0}'
+    return 0
+  fi
+
+  local vendors rel p b listf
+  vendors="$(jq -r '.plugins | keys[]' "$STATE_FILE" 2>/dev/null | cut -d/ -f1 | sort -u || true)"
+  listf="$(mktemp)"
+  {
+    # every plugin format root (covers tracked and hand-copied plugins)
+    prefix_backup_plugin_roots
+    # tracked files/standalones living outside those roots
+    if [[ -f $STATE_FILE ]]; then
+      while IFS= read -r p; do
+        [[ $p == "$prefix"/* ]] || continue
+        prefix_backup_bundle_rel "${p#"$prefix"/}"
+      done < <(jq -r '.plugins[] | (.files[]?, .standalones[]?)' "$STATE_FILE" 2>/dev/null || true)
+    fi
+    # presets / plugin state (globs must resolve against the prefix)
+    for b in "$prefix"/drive_c/users/*; do
+      [[ -d $b ]] || continue
+      for rel in AppData/Roaming AppData/Local Documents; do
+        [[ -d $b/$rel ]] && printf 'drive_c/users/%s/%s\n' "$(basename "$b")" "$rel"
+      done
+    done
+    # registry
+    printf '%s\n' system.reg user.reg userdef.reg
+    # vendor data (licences included: iLok / PACE)
+    for rel in "drive_c/ProgramData/iLok" "drive_c/ProgramData/PACE Anti-Piracy"; do
+      printf '%s\n' "$rel"
+    done
+    for b in "$prefix"/drive_c/ProgramData/*; do
+      [[ -d $b ]] || continue
+      b="$(basename "$b")"
+      while IFS= read -r rel; do
+        [[ -n $rel ]] || continue
+        if [[ ${b,,} == *"${rel,,}"* || ${rel,,} == *"${b,,}"* ]]; then
+          printf 'drive_c/ProgramData/%s\n' "$b"
+          break
+        fi
+      done <<< "$vendors"
+    done
+  } | awk '
+    { if (seen[$0]++) next; cand[++n] = $0 }
+    END {
+      for (i = 1; i <= n; i++) {
+        skip = 0
+        for (j = 1; j < i; j++) if (index(cand[i], cand[j] "/") == 1) { skip = 1; break }
+        if (!skip) print cand[i]
+      }
+    }' > "$listf"
+  local -a rels=()
+  while IFS= read -r rel; do
+    rel="${rel%/}"
+    [[ -n $rel && -e "$prefix/$rel" ]] && rels+=("$rel")
+  done < "$listf"
+  rm -f "$listf"
+
+  local -a rows=()
+  for rel in "${rels[@]}"; do
+    b="$(du -sb -- "$prefix/$rel" 2>/dev/null | cut -f1)"
+    rows+=("$(printf '%s\t%s' "$rel" "${b:-0}")")
+  done
+  selected_bytes=0
+  if ((${#rows[@]})); then
+    selected_bytes="$(printf '%s\n' "${rows[@]}" | cut -f2 | awk '{s+=$1} END {print s+0}')"
+  fi
+  printf '%s\n' "${rows[@]:-}" | jq -R -s \
+    --arg prefix "$prefix" --arg scope "$scope" --arg created "$(date -Iseconds)" \
+    --argjson prefix_bytes "$prefix_bytes" --argjson selected "$selected_bytes" '
+    split("\n") | map(select(length > 0)) | map(split("\t") | {path:.[0], bytes:(.[1]|tonumber)}) as $e |
+    {schema:2, kind:"prefix-backup", created:$created, prefix:$prefix, scope:$scope,
+     entries:$e, selected_bytes:$selected, prefix_bytes:$prefix_bytes,
+     excluded_bytes: (($prefix_bytes - $selected) | if . < 0 then 0 else . end)}'
+}
+
+prefix_backup_human() { # bytes -> "1.2 GiB"
+  awk -v b="${1:-0}" 'BEGIN { split("B KiB MiB GiB TiB", u, " "); i=1
+    while (b >= 1024 && i < 5) { b /= 1024; i++ }
+    printf (i == 1 ? "%d %s\n" : "%.1f %s\n"), b, u[i] }'
+}
+
+prefix_backup_log_text() { # <manifest json> [note]
+  local manifest="$1" note="${2:-}"
+  jq -r '
+    "Wine prefix snapshot",
+    "created:      \(.created)",
+    "prefix:       \(.prefix)",
+    "scope:        \(.scope)",
+    "entries:      \(.entries | length)",
+    "payload:      \(.selected_bytes) bytes",
+    "prefix total: \(.prefix_bytes) bytes",
+    "left out:     \(.excluded_bytes) bytes (Wine files, unrelated apps)",
+    "",
+    (.entries[] | "  \(.bytes)\t\(.path)")' <<<"$manifest"
+  [[ -n $note ]] && printf '\n%s\n' "$note"
+}
+
+prefix_backup_prune() { # <archive just written>
+  local keep_path="${1:-}" keep="${BACKUP_KEEP:-3}" cap_gb="${BACKUP_CAP_GB:-20}"
+  local dir a i=0 used cap_kb
+  dir="$(prefix_backup_dir)"
+  [[ -d $dir ]] || return 0
+  cap_kb=$((cap_gb * 1024 * 1024))
+  local -a all=()
+  mapfile -t all < <(find "$dir" -maxdepth 1 -type f -name '*.tar.zst' 2>/dev/null | sort -r)
+  for a in "${all[@]:-}"; do
+    [[ -n $a ]] || continue
+    i=$((i + 1))
+    ((i > keep)) || continue
+    [[ $a == "$keep_path" ]] && continue
+    prefix_backup_delete "$a" >/dev/null 2>&1 &&
+      msg "retention: removed old snapshot $(basename "$a")" >&2
+  done
+  while :; do
+    used="$(du -sk "$dir" 2>/dev/null | cut -f1)"
+    [[ -n $used ]] || break
+    ((used > cap_kb)) || break
+    a="$(find "$dir" -maxdepth 1 -type f -name '*.tar.zst' 2>/dev/null | sort | head -1)"
+    [[ -n $a ]] || break
+    [[ $a == "$keep_path" ]] && break
+    prefix_backup_delete "$a" >/dev/null 2>&1 || break
+    msg "retention: folder over ${cap_gb} GB, removed $(basename "$a")" >&2
+  done
+}
+
+prefix_backup_estimate() { # <prefix> [scope]
+  prefix_backup_manifest "${1%/}" "${2:-plugins}" |
+    jq '{entries:(.entries | length), selected_bytes, prefix_bytes, excluded_bytes, scope}'
+}
+
+prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
+  local prefix="${1%/}" label="${2:-}" scope="${3:-${BACKUP_SCOPE:-plugins}}"
   [[ -d $prefix ]] || { warn "prefix not found: $prefix"; return 1; }
   command -v tar >/dev/null 2>&1 || { warn "tar not found"; return 1; }
-  command -v zstd >/dev/null 2>&1 || { warn "zstd not found (needed for tar --zstd)"; return 1; }
+  command -v zstd >/dev/null 2>&1 || { warn "zstd not found (needed for tar -I zstd)"; return 1; }
   apm_prefix_blocked "$prefix" && {
     warn "$(basename "$prefix") is in use by a DAW or a yabridge host — close it first"
     return 1
   }
-  local dir size_kb free_kb
+  local manifest selected prefix_bytes free_kb warn_bytes
+  manifest="$(prefix_backup_manifest "$prefix" "$scope")" || {
+    warn "cannot build the snapshot manifest for $prefix"
+    return 1
+  }
+  selected="$(jq -r '.selected_bytes' <<<"$manifest")"
+  prefix_bytes="$(jq -r '.prefix_bytes' <<<"$manifest")"
+  warn_bytes=$(( ${BACKUP_WARN_GB:-8} * 1000000000 ))
+  if ((selected > warn_bytes)) && [[ ${APM_BACKUP_FORCE:-0} != 1 ]]; then
+    warn "snapshot payload is $(prefix_backup_human "$selected") (warning threshold $(prefix_backup_human "$warn_bytes"))"
+    warn "confirm it in Mixbay, or set APM_BACKUP_FORCE=1 to bypass this guard"
+    return 3
+  fi
+  local dir
   dir="$(prefix_backup_dir)"
   mkdir -p "$dir" || return 1
   chmod 700 "$dir" 2>/dev/null || true
-  size_kb="$(du -sk "$prefix" 2>/dev/null | awk '{print $1}')"
   free_kb="$(df -Pk "$dir" | awk 'NR==2 {print $4}')"
-  if [[ -n $size_kb && -n $free_kb ]] && (( free_kb < size_kb )); then
-    warn "not enough space in $dir: need ~$((size_kb / 1024)) MiB, have $((free_kb / 1024)) MiB"
+  if [[ -n $free_kb ]] && ((free_kb * 1024 < selected)); then
+    warn "not enough space in $dir: need ~$(prefix_backup_human "$selected"), have $(prefix_backup_human $((free_kb * 1024)))"
     return 1
   fi
-  local slug archive tmp
+
+  local slug archive tmp stage list pname
   slug="$(prefix_backup_label_slug "$label")"
-  archive="$dir/$(basename "$prefix")-$(date +%Y%m%d-%H%M%S)${slug:+-$slug}.tar.zst"
+  pname="$(basename "$prefix")"
+  pname="${pname#.}"
+  archive="$dir/${pname:-prefix}-$(date +%Y%m%d-%H%M%S)${slug:+-$slug}.tar.zst"
   tmp="$archive.part"
-  msg "Backing up $(basename "$prefix") ($(( ${size_kb:-0} / 1024 )) MiB)…" >&2
-  if ! tar --zstd -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")"; then
+  stage="$(mktemp -d)" || return 1
+  list="$stage/paths"
+  printf '%s\n' "$manifest" > "$stage/manifest.json"
+  jq -r '.entries[].path' <<<"$manifest" > "$list" 2>/dev/null || true
+  prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-balanced}" > "$stage/snapshot.log"
+
+  msg "Backing up $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-balanced}…" >&2
+  local ok_tar=1
+  if [[ $scope == full ]]; then
+    tar -I "$(prefix_backup_zstd)" -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")" || ok_tar=0
+  else
+    tar -I "$(prefix_backup_zstd)" -cf "$tmp" -C "$stage" manifest.json snapshot.log \
+      -C "$prefix" --verbatim-files-from --files-from "$list" || ok_tar=0
+  fi
+  rm -rf "$stage"
+  if ((!ok_tar)); then
     rm -f "$tmp"
-    warn "backup failed for $prefix"
+    warn "snapshot failed for $prefix — nothing was kept"
     return 1
   fi
   chmod 600 "$tmp"
   mv -f "$tmp" "$archive" || return 1
-  jq -nc --arg archive "$archive" --arg prefix "$prefix" --arg label "$label" \
-    --arg date "$(date -Iseconds)" --argjson bytes "$(stat -c %s "$archive" 2>/dev/null || echo 0)" \
-    --argjson source "$(( ${size_kb:-0} * 1024 ))" \
-    '{archive:$archive,prefix:$prefix,label:$label,date:$date,bytes:$bytes,source_bytes:$source}' \
-    > "$(prefix_backup_sidecar "$archive")"
+  jq -c --arg archive "$archive" --arg label "$label" \
+    --argjson bytes "$(stat -c %s "$archive" 2>/dev/null || echo 0)" \
+    '. + {archive:$archive, label:$label, bytes:$bytes}' <<<"$manifest" > "$(prefix_backup_sidecar "$archive")"
   chmod 600 "$(prefix_backup_sidecar "$archive")"
-  ok "prefix backed up: $archive" >&2
+  prefix_backup_prune "$archive"
+  ok "prefix backed up: $archive ($(prefix_backup_human "$(stat -c %s "$archive" 2>/dev/null || echo 0)"), from $(prefix_backup_human "$prefix_bytes"))" >&2
   printf '%s\n' "$archive"
 }
 
@@ -1032,50 +1239,104 @@ prefix_backup_entries() { # JSON per backup, newest first
   [[ -d $dir ]] || return 0
   while IFS= read -r archive; do
     sidecar="$(prefix_backup_sidecar "$archive")"
-    if [[ -f $sidecar ]]; then
-      jq -c --arg archive "$archive" '. + {archive:$archive}' "$sidecar" 2>/dev/null && continue
+    if [[ -f $sidecar ]] && jq -e . "$sidecar" >/dev/null 2>&1; then
+      jq -c --arg archive "$archive" \
+        '{archive:$archive, prefix:(.prefix // ""), label:(.label // ""),
+          date:(.date // .created // ""), scope:(.scope // "full"),
+          bytes:(.bytes // 0), entries:((.entries // []) | length)}' "$sidecar"
+      continue
     fi
     jq -nc --arg archive "$archive" --arg date "$(date -Iseconds -r "$archive" 2>/dev/null || true)" \
       --argjson bytes "$(stat -c %s "$archive" 2>/dev/null || echo 0)" \
-      '{archive:$archive,prefix:"",label:"",date:$date,bytes:$bytes,source_bytes:0}'
+      '{archive:$archive, prefix:"", label:"", date:$date, scope:"full", bytes:$bytes, entries:0}'
   done < <(find "$dir" -maxdepth 1 -type f -name '*.tar.zst' 2>/dev/null | sort -r)
 }
 
-prefix_backup_member_ok() { # <member> <prefix base>
-  local member="$1" base="$2"
-  [[ $member != /* ]] || return 1
-  case "/$member/" in */../*) return 1 ;; esac
-  [[ $member == "$base" || $member == "$base"/* ]]
+prefix_backup_safe_rel() { # rel path -> 0 when it cannot escape the prefix
+  local rel="$1"
+  [[ -n $rel && $rel != /* ]] || return 1
+  case "/$rel/" in */../*) return 1 ;; esac
+  return 0
 }
 
 prefix_backup_restore() { # <archive>
-  local archive="$1" dir sidecar prefix base tmp extract
+  local archive dir sidecar prefix manifest
   dir="$(prefix_backup_dir)"
-  archive="$(realpath -m "$archive")"
+  archive="$(realpath -m "$1")"
   [[ $archive == "$dir"/* ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
   [[ -f $archive ]] || { warn "backup not found: $archive"; return 1; }
   sidecar="$(prefix_backup_sidecar "$archive")"
   prefix="$(jq -r '.prefix // empty' "$sidecar" 2>/dev/null || true)"
   [[ -n $prefix ]] || { warn "backup has no prefix record: $sidecar"; return 1; }
   prefix="${prefix%/}"
-  base="$(basename "$prefix")"
-  [[ -d $prefix ]] || { warn "prefix no longer exists: $prefix"; return 1; }
+  [[ -d $prefix/drive_c ]] || { warn "prefix no longer exists: $prefix"; return 1; }
   apm_prefix_blocked "$prefix" && {
-    warn "$base is in use by a DAW or a yabridge host — close it first"
+    warn "$(basename "$prefix") is in use by a DAW or a yabridge host — close it first"
     return 1
   }
-  while IFS= read -r member; do
-    prefix_backup_member_ok "$member" "$base" || {
-      warn "refusing to restore: unsafe member '$member'"
+  manifest="$(tar --zstd -xOf "$archive" manifest.json 2>/dev/null || true)"
+  local scope="full"
+  [[ -n $manifest ]] && scope="$(jq -r '.scope // "full"' <<<"$manifest" 2>/dev/null || echo full)"
+  local -a members=()
+  mapfile -t members < <(tar --zstd -tf "$archive" 2>/dev/null || true)
+  ((${#members[@]})) || { warn "cannot read $archive"; return 1; }
+  local member
+  for member in "${members[@]}"; do
+    case $member in manifest.json|snapshot.log) continue ;; esac
+    prefix_backup_safe_rel "$member" || { warn "refusing to restore: unsafe member '$member'"; return 1; }
+  done
+  if [[ $scope != plugins || -z $manifest ]]; then
+    prefix_backup_restore_full "$archive" "$prefix"
+    return $?
+  fi
+  local -a entries=()
+  mapfile -t entries < <(jq -r '.entries[].path' <<<"$manifest" | while IFS= read -r member; do
+    [[ $member == "." ]] && continue
+    printf '%s\n' "$member"
+  done)
+  for member in "${entries[@]}"; do
+    prefix_backup_safe_rel "$member" || { warn "refusing to restore: unsafe entry '$member'"; return 1; }
+  done
+  local extract ts rel
+  extract="$(mktemp -d "$(dirname "$prefix")/.mixbay-restore.XXXXXX")" || return 1
+  if ! tar --zstd -xf "$archive" -C "$extract" --exclude=manifest.json --exclude=snapshot.log 2>/dev/null; then
+    rm -rf "$extract"
+    warn "extraction failed — the current prefix was not touched"
+    return 1
+  fi
+  ts="$(date +%Y%m%d-%H%M%S)"
+  for rel in "${entries[@]}"; do
+    [[ -e "$prefix/$rel" ]] || continue
+    mkdir -p "$(dirname "$prefix/$rel")"
+    mv "$prefix/$rel" "$prefix/$rel.before-restore-$ts" || {
+      rm -rf "$extract"
+      warn "cannot move $rel aside — restore stopped, nothing else was touched"
       return 1
     }
-  done < <(tar --zstd -tf "$archive" 2>/dev/null) || { warn "cannot read $archive"; return 1; }
+  done
+  for rel in "${entries[@]}"; do
+    [[ -e "$extract/$rel" ]] || continue
+    mkdir -p "$(dirname "$prefix/$rel")"
+    mv "$extract/$rel" "$prefix/$rel" || {
+      rm -rf "$extract"
+      warn "restore stopped at $rel — earlier entries are in place, older ones kept as .before-restore-$ts"
+      return 1
+    }
+  done
+  rm -rf "$extract"
+  ok "prefix restored. Previous entries kept as *.before-restore-$ts"
+}
+
+prefix_backup_restore_full() { # <archive> <prefix>
+  local archive="$1" prefix="${2%/}" base extract tmp
+  base="$(basename "$prefix")"
   extract="$(mktemp -d "$(dirname "$prefix")/.mixbay-restore.XXXXXX")" || return 1
   if ! tar --zstd -xf "$archive" -C "$extract"; then
     rm -rf "$extract"
     warn "extraction failed — the current prefix was not touched"
     return 1
   fi
+  [[ -d $extract/$base ]] || { rm -rf "$extract"; warn "archive does not hold $base"; return 1; }
   tmp="$prefix.before-restore-$(date +%Y%m%d-%H%M%S)"
   mv "$prefix" "$tmp" || { rm -rf "$extract"; warn "cannot move the current prefix aside"; return 1; }
   if ! mv "$extract/$base" "$prefix"; then
@@ -1089,14 +1350,23 @@ prefix_backup_restore() { # <archive>
 }
 
 prefix_backup_delete() { # <archive>
-  local archive="$1" dir
+  local archive dir
   dir="$(prefix_backup_dir)"
-  archive="$(realpath -m "$archive")"
+  archive="$(realpath -m "$1")"
   [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
   rm -f "$archive" "$(prefix_backup_sidecar "$archive")"
   ok "backup deleted: $archive"
 }
 
+prefix_backup_log() { # <archive>
+  local archive dir
+  dir="$(prefix_backup_dir)"
+  archive="$(realpath -m "$1")"
+  [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
+  tar --zstd -xOf "$archive" snapshot.log 2>/dev/null && return 0
+  echo "This snapshot has no log (taken before snapshots embedded one)."
+  printf 'Archive: %s\nSize: %s\n' "$archive" "$(prefix_backup_human "$(stat -c %s "$archive" 2>/dev/null || echo 0)")"
+}
 apm_prune_drive_aliases() {
   local prefix="$1" apply="${2:-}" p reason n=0
   [[ -d $prefix/dosdevices ]] || return 0
@@ -3633,6 +3903,7 @@ load_prefs() {
   DEFAULT_PREFIX=""
   BACKUP_KEEP=3   # snapshots kept before the oldest is pruned
   BACKUP_COMPRESSION="balanced"   # fast | balanced | max
+  BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
   [[ ${WIZARD_DONE:-0} == 1 ]] && WIZARD_DONE=1 || WIZARD_DONE=0
@@ -3640,6 +3911,7 @@ load_prefs() {
   case "${BACKUP_KEEP:-}" in ''|*[!0-9]*) BACKUP_KEEP=3 ;; esac
   (( BACKUP_KEEP >= 1 && BACKUP_KEEP <= 10 )) || BACKUP_KEEP=3
   case "${BACKUP_COMPRESSION:-}" in fast|balanced|max) ;; *) BACKUP_COMPRESSION="balanced" ;; esac
+  case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""
     save_prefs
@@ -3663,6 +3935,7 @@ PLUGIN_WIN_HANDLER="$PLUGIN_WIN_HANDLER"
 DEFAULT_PREFIX="$DEFAULT_PREFIX"
 BACKUP_KEEP="$BACKUP_KEEP"
 BACKUP_COMPRESSION="$BACKUP_COMPRESSION"
+BACKUP_SCOPE="$BACKUP_SCOPE"
 WIZARD_DONE="$WIZARD_DONE"
 EOF
   write_dir_readme

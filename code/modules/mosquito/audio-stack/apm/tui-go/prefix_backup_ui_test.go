@@ -1,0 +1,118 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestVstMenuBackupRows(t *testing.T) {
+	items := vstMenuItems(Status{PrefixHasDriveC: true, PrefixBackupCount: 2})
+	var now, list *string
+	for i := range items {
+		switch items[i].Value {
+		case "backup_now":
+			now = &items[i].Display
+		case "backup_list":
+			list = &items[i].Display
+		}
+	}
+	if now == nil || list == nil {
+		t.Fatal("backup rows missing from the wine menu")
+	}
+	if *now != "Back up the wine prefix now" {
+		t.Fatalf("backup_now row = %q", *now)
+	}
+	if *list != "Wine prefix backups (2)" {
+		t.Fatalf("backup_list row = %q", *list)
+	}
+	if strings.Contains(*list, "…") {
+		t.Fatalf("backup_list row must not carry an ellipsis: %q", *list)
+	}
+}
+
+func TestVstMenuBackupRowsDisabledWithoutPrefix(t *testing.T) {
+	items := vstMenuItems(Status{PrefixHasDriveC: false})
+	for _, it := range items {
+		if it.Value == "backup_now" || it.Value == "backup_list" {
+			if !it.Disabled {
+				t.Fatalf("%q must be disabled when the prefix has no drive_c", it.Value)
+			}
+		}
+	}
+}
+
+func TestVstMenuBackupListDisabledWhenEmpty(t *testing.T) {
+	items := vstMenuItems(Status{PrefixHasDriveC: true, PrefixBackupCount: 0})
+	for _, it := range items {
+		if it.Value == "backup_list" && !it.Disabled {
+			t.Fatal("the list row must be disabled when there is no snapshot")
+		}
+	}
+}
+
+func TestBackupScopeSettingsRow(t *testing.T) {
+	for scope, want := range map[string]string{
+		"plugins": "What to back up: the plugins and their state",
+		"full":    "What to back up: the whole prefix",
+		"bogus":   "What to back up: the plugins and their state",
+	} {
+		items := settingsItems(Status{BackupScope: scope, BackupKeep: 3, BackupCompression: "balanced"})
+		var got string
+		for _, it := range items {
+			if it.Value == "backup_scope" {
+				got = it.Display
+			}
+		}
+		if got != want {
+			t.Fatalf("scope %q row = %q, want %q", scope, got, want)
+		}
+	}
+	if nextBackupScope("plugins") != "full" || nextBackupScope("full") != "plugins" {
+		t.Fatal("the scope cycle must toggle plugins/full")
+	}
+}
+
+func TestBackupListLabelsShowWhatWasCaptured(t *testing.T) {
+	m := model{status: Status{}, nav: []screen{scrPrefixBackups}, w: 100, h: 40}
+	m.backupCache = []BackupEntry{
+		{Archive: "/b/a.tar.zst", Date: "2026-12-14T11:42:00+01:00", Label: "before-install",
+			Scope: "plugins", Bytes: 4 * 1024 * 1024, Entries: 12},
+		{Archive: "/b/b.tar.zst", Date: "2026-12-13T09:00:00+01:00", Scope: "full"},
+	}
+	m.rebuildBackupPicker()
+	items := m.picker.Items()
+	if len(items) != 3 {
+		t.Fatalf("rows = %d, want 2 snapshots + back", len(items))
+	}
+	got := items[0].Display
+	for _, want := range []string{"2026-12-14 11:42", "before-install", "plugins", "4.0 MB", "12 entries"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("first row = %q, missing %q", got, want)
+		}
+	}
+	if items[0].Value != "/b/a.tar.zst" {
+		t.Fatalf("row value = %q, want the archive path", items[0].Value)
+	}
+	if items[2].Value != "back" {
+		t.Fatalf("last row = %q, want back", items[2].Value)
+	}
+}
+
+func TestBackupConfirmStatesScopeAndSize(t *testing.T) {
+	m := model{
+		status:       Status{BackupCompression: "max"},
+		backupPrefix: "/home/u/.wine-vst",
+		backupLabel:  "before-install",
+		backupEstimate: backupEstimateMsg{
+			entries: 12, selected: 4 * 1024 * 1024, prefix: 9 * 1024 * 1024 * 1024,
+			excluded: 5 * 1024 * 1024 * 1024, scope: "plugins",
+		},
+	}
+	text := backupConfirmText(m)
+	for _, want := range []string{".wine-vst", "the plugins and their state", "before-install",
+		"12", "4.0 MB", "Compression: max"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("confirmation missing %q:\n%s", want, text)
+		}
+	}
+}

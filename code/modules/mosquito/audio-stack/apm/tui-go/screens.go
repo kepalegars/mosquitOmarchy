@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
@@ -25,6 +26,63 @@ func itemsToPicker(items []Item) []tuikit.PickerItem {
 		out[i] = tuikit.PickerItem{Display: it.Display, Value: it.Value}
 	}
 	return out
+}
+
+func backupConfirmText(m model) string {
+	when := "date only"
+	if strings.TrimSpace(m.backupLabel) != "" {
+		when = m.backupLabel
+	}
+	return fmt.Sprintf(
+		"Snapshot %s?\n\nScope: %s\nLabel: %s\nEntries: %d\nPayload: %s\nPrefix total: %s (left out: %s)\nCompression: %s\n\nThe archive is written to ~/.local/state/audio-plugin-manager/prefix-backups.",
+		baseName(m.backupPrefix), backupScopeLabel(m.backupEstimate.scope), when,
+		m.backupEstimate.entries, humanBytes(m.backupEstimate.selected),
+		humanBytes(m.backupEstimate.prefix), humanBytes(m.backupEstimate.excluded),
+		backupCompressionLabel(m.backupCompression()))
+}
+
+func (m model) backupCompression() string {
+	switch m.status.BackupCompression {
+	case "fast", "max":
+		return m.status.BackupCompression
+	}
+	return "balanced"
+}
+
+func backupCompressionLabel(c string) string {
+	switch c {
+	case "fast":
+		return "fast"
+	case "max":
+		return "max"
+	}
+	return "balanced"
+}
+
+func (m *model) rebuildBackupPicker() {
+	var items []tuikit.PickerItem
+	for _, b := range m.backupCache {
+		when := b.Date
+		if t, err := time.Parse(time.RFC3339, b.Date); err == nil {
+			when = t.Format("2006-01-02 15:04")
+		}
+		label := when
+		if b.Label != "" {
+			label += " · " + b.Label
+		}
+		label += " · " + b.Scope + " · " + humanBytes(b.Bytes)
+		if b.Entries > 0 {
+			label += fmt.Sprintf(" · %d entries", b.Entries)
+		}
+		items = append(items, tuikit.PickerItem{Display: label, Value: b.Archive})
+	}
+	items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
+	m.picker = tuikit.NewPicker("Wine prefix backups — enter: log · r: restore · d: delete", items).
+		SetSize(m.contentSize()).
+		SetHelpKeys(
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "restore")),
+			key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+		)
 }
 
 func settingsHelpKeys() []key.Binding {
@@ -134,6 +192,16 @@ func (m *model) enterCmd() tea.Cmd {
 				"You can set this back to \"automatic\" at any time.",
 			"Cancel", "I understand, use it")
 		return nil
+	case scrPrefixBackupPick:
+		m.loading = true
+		return fetchPrefixes()
+	case scrPrefixBackupLabel:
+		m.input = tuikit.NewTextInput(
+			"Label for this snapshot (optional, e.g. before-install):", m.backupLabel)
+		return m.input.Init()
+	case scrPrefixBackups:
+		m.loading = true
+		return fetchBackupList()
 	case scrLaunchExePick:
 		m.picker = tuikit.NewPicker(
 			"Launch an executable in the default prefix — how do you want to pick it?",
@@ -2504,6 +2572,186 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.confirm, cmd = m.confirm.Update(msg)
 		return m, cmd
 
+	case scrPrefixBackupPick:
+		if pf, ok := msg.(prefixesMsg); ok {
+			m.loading = false
+			if pf.err != nil {
+				m.toast, _ = m.toast.SetErr(pf.err.Error())
+				m.pop()
+				return m, m.enterCmd()
+			}
+			if len(pf.items) <= 1 {
+				if len(pf.items) == 1 {
+					m.backupPrefix = pf.items[0].Path
+				}
+				m.replace(scrPrefixBackupLabel)
+				return m, m.enterCmd()
+			}
+			var items []tuikit.PickerItem
+			for _, p := range pf.items {
+				d := p.Label
+				if p.Path == m.backupPrefix {
+					d += "   ← default"
+				}
+				items = append(items, tuikit.PickerItem{Display: d, Value: p.Path})
+			}
+			m.picker = tuikit.NewPicker("Back up which wine prefix?", items).SetSize(m.contentSize())
+			return m, nil
+		}
+		if res, ok := msg.(tuikit.PickerResultMsg); ok {
+			if res.Canceled {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			m.backupPrefix = res.Value
+			m.replace(scrPrefixBackupLabel)
+			return m, m.enterCmd()
+		}
+		var cmd tea.Cmd
+		m.picker, cmd = m.picker.Update(msg)
+		return m, cmd
+
+	case scrPrefixBackupLabel:
+		if be, ok := msg.(backupEstimateMsg); ok {
+			m.loading = false
+			if be.err != nil {
+				m.toast, _ = m.toast.SetErr(be.err.Error())
+				return m, nil
+			}
+			m.backupEstimate = be
+			m.confirm = tuikit.NewConfirm(backupConfirmText(m), "No", "Yes, snapshot")
+			m.replace(scrPrefixBackupConfirm)
+			return m, m.enterCmd()
+		}
+		if res, ok := msg.(tuikit.InputResultMsg); ok {
+			if res.Canceled {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			m.backupLabel = res.Value
+			m.loading = true
+			return m, fetchBackupEstimate(m.backupPrefix, m.backupScope)
+		}
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		return m, cmd
+
+	case scrPrefixBackupConfirm:
+		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
+			if res.Canceled || !res.Yes {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			m.backupAction = "create"
+			m.replace(scrPrefixBackupRunning)
+			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
+			var cmd tea.Cmd
+			m.runner, cmd = m.runner.Start("Snapshotting "+baseName(m.backupPrefix),
+				actionsBin(), "prefix-backup-create", m.backupPrefix, m.backupLabel, m.backupScope)
+			return m, cmd
+		}
+		var cmd tea.Cmd
+		m.confirm, cmd = m.confirm.Update(msg)
+		return m, cmd
+
+	case scrPrefixBackupRunning:
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "esc" || km.String() == "h" || km.String() == "q") {
+			if !m.runner.Done() {
+				m.runner.Cancel()
+			}
+			m.pop()
+			return m, m.enterCmd()
+		}
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "enter" || km.String() == "l") {
+			if m.runner.Done() {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.runner, cmd = m.runner.Update(msg)
+		return m, cmd
+
+	case scrPrefixBackups:
+		if bl, ok := msg.(backupListMsg); ok {
+			m.loading = false
+			if bl.err != nil {
+				m.toast, _ = m.toast.SetErr(bl.err.Error())
+				return m, nil
+			}
+			m.backupCache = bl.items
+			m.rebuildBackupPicker()
+			return m, nil
+		}
+		if lm, ok := msg.(backupLogMsg); ok {
+			m.loading = false
+			if lm.err != nil {
+				m.toast, _ = m.toast.SetErr(lm.err.Error())
+				return m, nil
+			}
+			m.info = tuikit.NewLogInfo(lm.text).SetSize(m.contentSize())
+			m.push(scrInfo)
+			return m, m.enterCmd()
+		}
+		if km, ok := msg.(tea.KeyMsg); ok {
+			archive := m.picker.SelectedValue()
+			if archive != "" {
+				switch km.String() {
+				case "r":
+					m.backupArchive = archive
+					m.backupAction = "restore"
+					m.confirm = tuikit.NewConfirm(
+						"Restore this snapshot?\n\nThe current plugin files and app data are moved\n"+
+							"aside as *.before-restore-<time>, then the snapshot is put back.",
+						"No", "Yes, restore")
+					m.push(scrPrefixBackupActionConfirm)
+					return m, m.enterCmd()
+				case "d":
+					m.backupArchive = archive
+					m.backupAction = "delete"
+					m.confirm = tuikit.NewConfirm(
+						"Delete this snapshot?\n\nThe archive and its sidecar are removed. The prefix itself is untouched.",
+						"No", "Yes, delete")
+					m.push(scrPrefixBackupActionConfirm)
+					return m, m.enterCmd()
+				}
+			}
+		}
+		if res, ok := msg.(tuikit.PickerResultMsg); ok {
+			if res.Canceled || res.Value == "back" {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			m.loading = true
+			return m, fetchBackupLog(res.Value)
+		}
+		var cmd tea.Cmd
+		m.picker, cmd = m.picker.Update(msg)
+		return m, cmd
+
+	case scrPrefixBackupActionConfirm:
+		if res, ok := msg.(tuikit.ConfirmResultMsg); ok {
+			if res.Canceled || !res.Yes {
+				m.pop()
+				return m, m.enterCmd()
+			}
+			if m.backupAction == "delete" {
+				m.pop()
+				m.loading = true
+				return m, deleteBackupAndRefetch(m.backupArchive)
+			}
+			m.replace(scrPrefixBackupRunning)
+			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
+			var cmd tea.Cmd
+			m.runner, cmd = m.runner.Start("Restoring the snapshot",
+				actionsBin(), "prefix-backup-restore", m.backupArchive)
+			return m, cmd
+		}
+		var cmd tea.Cmd
+		m.confirm, cmd = m.confirm.Update(msg)
+		return m, cmd
+
 	case scrLaunchExePick:
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
 			if res.Canceled || res.Value == "back" {
@@ -3091,6 +3339,12 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		return m, setBackupPrefAndRefetch("set-backup-keep", strconv.Itoa(nextBackupKeep(keep)))
 	case "backup_compression":
 		return m, setBackupPrefAndRefetch("set-backup-compression", nextBackupCompression(m.status.BackupCompression))
+	case "backup_scope":
+		scope := m.status.BackupScope
+		if scope != "full" {
+			scope = "plugins"
+		}
+		return m, setBackupPrefAndRefetch("set-backup-scope", nextBackupScope(scope))
 	case "cleanup":
 		m.confirm = tuikit.NewConfirm(
 			"Clean up all plugin log/file inconsistencies?\n\nNon-destructive: missing plugins are kept in the log, untracked files on disk are registered into the log, and dangling menu entries are removed. Nothing is deleted — no real file or log entry is ever removed here.",
@@ -3190,6 +3444,22 @@ func (m model) handleVstMenuChoice(v string) (tea.Model, tea.Cmd) {
 			"No", "Yes, empty them")
 		m.push(scrPrefixTempsConfirm)
 		return m, nil
+	case "backup_now":
+		m.backupScope = m.status.BackupScope
+		if m.backupScope != "full" {
+			m.backupScope = "plugins"
+		}
+		m.backupPrefix = defaultPrefixFor(m.status)
+		m.backupLabel = ""
+		m.push(scrPrefixBackupPick)
+		return m, m.enterCmd()
+	case "backup_list":
+		if m.status.PrefixBackupCount == 0 {
+			m.toast, _ = m.toast.SetWarn("no prefix snapshot yet")
+			return m, nil
+		}
+		m.push(scrPrefixBackups)
+		return m, m.enterCmd()
 	case "open_prefix":
 		p := defaultPrefixFor(m.status)
 		if out, err := runQuick("open-folder", p); err == nil && len(bytes.TrimSpace(out)) > 0 {

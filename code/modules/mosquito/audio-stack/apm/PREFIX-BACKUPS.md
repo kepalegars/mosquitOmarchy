@@ -47,8 +47,8 @@ snapshot is self-describing:
 {"schema":2,"kind":"prefix-backup","created":"2026-12-14T11:42:00+01:00",
  "prefix":"/home/u/.wine-vst","label":"before-install","scope":"plugins",
  "log":"snapshot.log",
- "excluded":[{"path":".../Program Files/Foo","reason":"no plugin reference","bytes":1234}],
- "entries":[{"path":"drive_c/Program Files/Common Files/VST3/X.vst3","plugin":"X","bytes":1234}]}
+ "entries":[{"path":"drive_c/Program Files/Common Files/VST3/X.vst3","bytes":1234}],
+ "selected_bytes":1234,"prefix_bytes":987654,"excluded_bytes":986420}
 ```
 
 ## Compression and size
@@ -142,29 +142,32 @@ an empty screen.
 - Per-plugin detail popup: no snapshot row in this slice. Snapshotting a single
   plugin is what quarantine already does.
 
-Preferences live in Settings, under their own section (the Settings screen is now
-grouped: General, Plugin windows, Install fixes, Plugin library, Prefix backups,
-Maintenance):
+Preferences live in Settings, under their own section (the Settings screen is
+grouped: General (which also holds "Empty the quarantine"), Plugin windows,
+Fixes, Plugin library, Prefix backups):
 
 ```
 Prefix backups
-  Keep the last 3 snapshot(s)        (Enter cycles 1, 2, 3, 5, 10)
-  Compression: balanced              (Enter cycles fast, balanced, max)
+  Keep the last 3 snapshot(s):                    (Enter cycles 1, 2, 3, 5, 10)
+  Compression: balanced                          (Enter cycles fast, balanced, max)
+  What to back up: the plugins and their state   (Enter toggles plugins / full)
 ```
 
 Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
-reported by `status-json` (`backup_keep`, `backup_compression`), set by
-`set-backup-keep <n>` / `set-backup-compression <level>`.
+reported by `status-json` (`backup_keep`, `backup_compression`, `backup_scope`),
+set by `set-backup-keep <n>` / `set-backup-compression <level>` /
+`set-backup-scope plugins|full`. `status-json` also reports
+`prefix_backup_count` and `prefix_has_drive_c`, which gate the two menu rows.
 
 ## Remaining work
 
-1. `prefix_backup_manifest` (scope → entry list, exclusions, sizes) and the
-   archive built from it.
-2. Compression + retention + size guards in `prefix_backup_create`.
-3. Manifest-aware restore; keep the `full` path.
-4. `prefix-backup-log` action.
-5. TUI: the two menu rows, the list screen (`scrPrefixBackups`), the label
-   prompt. Done: the two preference rows in the new Settings section.
+1. Done: `prefix_backup_manifest` (scope → entry list, sizes) and the archive
+   built from it.
+2. Done: compression + retention + size guards in `prefix_backup_create`.
+3. Done: manifest-aware restore; the `full` path is kept.
+4. Done: `prefix-backup-log` action, plus `prefix-backup-estimate`.
+5. Done: the two menu rows, the list screen (`scrPrefixBackups`, `r` restore /
+   `d` delete / `enter` log), the prefix picker and the label prompt.
 6. Auto snapshot before install/uninstall (separate TODO item) reuses
    `prefix_backup_manifest` and the same retention.
 

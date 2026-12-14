@@ -201,6 +201,30 @@ func (m model) View() string {
 		title = screenTitle("Change the default wine prefix?", m.contentSizeW())
 		body = m.confirm.View()
 		bar = barLine(m.confirm.ShortcutsHint())
+	case scrPrefixBackupPick:
+		title = screenTitle("Back up which wine prefix?", m.contentSizeW())
+		if m.loading {
+			body = "loading…"
+		} else {
+			body = m.picker.View()
+			bar = barLine(m.picker.ShortcutsHint())
+		}
+	case scrPrefixBackupLabel:
+		title = screenTitle("Snapshot label", m.contentSizeW())
+		if m.loading {
+			body = "estimating the payload…"
+		} else {
+			body = m.input.View()
+			bar = barLine(m.input.ShortcutsHint())
+		}
+	case scrPrefixBackups:
+		title = screenTitle("Wine prefix backups", m.contentSizeW())
+		if m.loading {
+			body = "loading…"
+		} else {
+			body = m.picker.View()
+			bar = barLine(m.picker.ShortcutsHint())
+		}
 	case scrReconcileOrphansTick:
 		title = screenTitle("Found on disk but not tracked", m.contentSizeW())
 		if m.loading {
@@ -221,13 +245,14 @@ func (m model) View() string {
 		scrRunnerSuccessConfirm, scrQuitConfirm,
 		scrWizardRoot, scrInstallFixesConfirm, scrInstallFixesHow, scrFixApplyConfirm,
 		scrCleanupConfirm, scrDriveAliasConfirm, scrPrefixTempsConfirm,
-		scrQuarantineClearConfirm, scrQuarantineClearDone:
+		scrQuarantineClearConfirm, scrQuarantineClearDone,
+		scrPrefixBackupConfirm, scrPrefixBackupActionConfirm:
 		body = m.confirm.View()
 		bar = barLine(m.confirm.ShortcutsHint())
 	case scrInstallPrefixName, scrPrefixMoveTargetName:
 		body = m.input.View()
 		bar = barLine(m.input.ShortcutsHint())
-	case scrUninstalling, scrInstalling, scrMoving, scrSuperfileInstalling, scrPrefixTempsRunning:
+	case scrUninstalling, scrInstalling, scrMoving, scrSuperfileInstalling, scrPrefixTempsRunning, scrPrefixBackupRunning:
 		title = screenTitle("Working…", m.contentSizeW())
 		body = m.runner.View()
 		bar = barLine(m.runner.ShortcutsHint())
