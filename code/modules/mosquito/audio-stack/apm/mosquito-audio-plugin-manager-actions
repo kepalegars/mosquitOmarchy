@@ -429,6 +429,22 @@ case "$cmd" in
     jq -nc --arg path "$(default_prefix)" '{path:$path}'
     ;;
 
+  prefix-backup-list)
+    prefix_backup_entries
+    ;;
+
+  prefix-backup-create)
+    prefix_backup_create "${1:-$(default_prefix)}" "${2:-}"
+    ;;
+
+  prefix-backup-restore)
+    prefix_backup_restore "${1:?archive required}"
+    ;;
+
+  prefix-backup-delete)
+    prefix_backup_delete "${1:?archive required}"
+    ;;
+
   pick-exe-in-prefix)
     pfx="${1:-}"; [[ -n $pfx ]] || pfx="$(default_prefix)"
     start="$pfx/drive_c"

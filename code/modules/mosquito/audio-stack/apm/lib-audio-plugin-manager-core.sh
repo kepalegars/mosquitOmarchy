@@ -971,6 +971,132 @@ apm_prefix_release_idle() {
   return 1
 }
 
+# ── Wine prefix snapshots ────────────────────────────────────────────────
+# One full tar per backup: a prefix is a few GB, so keep it manual and
+# deliberate. shortcut: no incremental/dedup, revisit if it becomes daily.
+
+prefix_backup_dir() {
+  printf '%s\n' "${APM_PREFIX_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/audio-plugin-manager/prefix-backups}"
+}
+
+prefix_backup_sidecar() { printf '%s.json\n' "${1%.tar.zst}"; }
+
+prefix_backup_label_slug() {
+  printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//'
+}
+
+prefix_backup_create() { # <prefix> [label] -> prints the archive path
+  local prefix="${1%/}" label="${2:-}"
+  [[ -d $prefix ]] || { warn "prefix not found: $prefix"; return 1; }
+  command -v tar >/dev/null 2>&1 || { warn "tar not found"; return 1; }
+  command -v zstd >/dev/null 2>&1 || { warn "zstd not found (needed for tar --zstd)"; return 1; }
+  apm_prefix_blocked "$prefix" && {
+    warn "$(basename "$prefix") is in use by a DAW or a yabridge host — close it first"
+    return 1
+  }
+  local dir size_kb free_kb
+  dir="$(prefix_backup_dir)"
+  mkdir -p "$dir" || return 1
+  chmod 700 "$dir" 2>/dev/null || true
+  size_kb="$(du -sk "$prefix" 2>/dev/null | awk '{print $1}')"
+  free_kb="$(df -Pk "$dir" | awk 'NR==2 {print $4}')"
+  if [[ -n $size_kb && -n $free_kb ]] && (( free_kb < size_kb )); then
+    warn "not enough space in $dir: need ~$((size_kb / 1024)) MiB, have $((free_kb / 1024)) MiB"
+    return 1
+  fi
+  local slug archive tmp
+  slug="$(prefix_backup_label_slug "$label")"
+  archive="$dir/$(basename "$prefix")-$(date +%Y%m%d-%H%M%S)${slug:+-$slug}.tar.zst"
+  tmp="$archive.part"
+  msg "Backing up $(basename "$prefix") ($(( ${size_kb:-0} / 1024 )) MiB)…"
+  if ! tar --zstd -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")"; then
+    rm -f "$tmp"
+    warn "backup failed for $prefix"
+    return 1
+  fi
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$archive" || return 1
+  jq -nc --arg archive "$archive" --arg prefix "$prefix" --arg label "$label" \
+    --arg date "$(date -Iseconds)" --argjson bytes "$(stat -c %s "$archive" 2>/dev/null || echo 0)" \
+    --argjson source "$(( ${size_kb:-0} * 1024 ))" \
+    '{archive:$archive,prefix:$prefix,label:$label,date:$date,bytes:$bytes,source_bytes:$source}' \
+    > "$(prefix_backup_sidecar "$archive")"
+  chmod 600 "$(prefix_backup_sidecar "$archive")"
+  ok "prefix backed up: $archive"
+  printf '%s\n' "$archive"
+}
+
+prefix_backup_entries() { # JSON per backup, newest first
+  local dir archive sidecar
+  dir="$(prefix_backup_dir)"
+  [[ -d $dir ]] || return 0
+  while IFS= read -r archive; do
+    sidecar="$(prefix_backup_sidecar "$archive")"
+    if [[ -f $sidecar ]]; then
+      jq -c --arg archive "$archive" '. + {archive:$archive}' "$sidecar" 2>/dev/null && continue
+    fi
+    jq -nc --arg archive "$archive" --arg date "$(date -Iseconds -r "$archive" 2>/dev/null || true)" \
+      --argjson bytes "$(stat -c %s "$archive" 2>/dev/null || echo 0)" \
+      '{archive:$archive,prefix:"",label:"",date:$date,bytes:$bytes,source_bytes:0}'
+  done < <(find "$dir" -maxdepth 1 -type f -name '*.tar.zst' 2>/dev/null | sort -r)
+}
+
+prefix_backup_member_ok() { # <member> <prefix base>
+  local member="$1" base="$2"
+  [[ $member != /* ]] || return 1
+  case "/$member/" in */../*) return 1 ;; esac
+  [[ $member == "$base" || $member == "$base"/* ]]
+}
+
+prefix_backup_restore() { # <archive>
+  local archive="$1" dir sidecar prefix base tmp extract
+  dir="$(prefix_backup_dir)"
+  archive="$(realpath -m "$archive")"
+  [[ $archive == "$dir"/* ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
+  [[ -f $archive ]] || { warn "backup not found: $archive"; return 1; }
+  sidecar="$(prefix_backup_sidecar "$archive")"
+  prefix="$(jq -r '.prefix // empty' "$sidecar" 2>/dev/null || true)"
+  [[ -n $prefix ]] || { warn "backup has no prefix record: $sidecar"; return 1; }
+  prefix="${prefix%/}"
+  base="$(basename "$prefix")"
+  [[ -d $prefix ]] || { warn "prefix no longer exists: $prefix"; return 1; }
+  apm_prefix_blocked "$prefix" && {
+    warn "$base is in use by a DAW or a yabridge host — close it first"
+    return 1
+  }
+  while IFS= read -r member; do
+    prefix_backup_member_ok "$member" "$base" || {
+      warn "refusing to restore: unsafe member '$member'"
+      return 1
+    }
+  done < <(tar --zstd -tf "$archive" 2>/dev/null) || { warn "cannot read $archive"; return 1; }
+  extract="$(mktemp -d "$(dirname "$prefix")/.mixbay-restore.XXXXXX")" || return 1
+  if ! tar --zstd -xf "$archive" -C "$extract"; then
+    rm -rf "$extract"
+    warn "extraction failed — the current prefix was not touched"
+    return 1
+  fi
+  tmp="$prefix.before-restore-$(date +%Y%m%d-%H%M%S)"
+  mv "$prefix" "$tmp" || { rm -rf "$extract"; warn "cannot move the current prefix aside"; return 1; }
+  if ! mv "$extract/$base" "$prefix"; then
+    mv "$tmp" "$prefix"
+    rm -rf "$extract"
+    warn "restore failed — the current prefix is back in place"
+    return 1
+  fi
+  rm -rf "$extract"
+  ok "prefix restored. Previous state kept at: $tmp"
+}
+
+prefix_backup_delete() { # <archive>
+  local archive="$1" dir
+  dir="$(prefix_backup_dir)"
+  archive="$(realpath -m "$archive")"
+  [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
+  rm -f "$archive" "$(prefix_backup_sidecar "$archive")"
+  ok "backup deleted: $archive"
+}
+
 apm_prune_drive_aliases() {
   local prefix="$1" apply="${2:-}" p reason n=0
   [[ -d $prefix/dosdevices ]] || return 0
@@ -1955,6 +2081,12 @@ YABRIDGE_LOCK="$STATE_DIR/yabridge-driver.lock"
 YABRIDGE_LOG="$STATE_DIR/yabridge-build.log"
 YABRIDGE_STATEVERSION=1
 YABRIDGE_POLL="${YABRIDGE_POLL:-21600}"
+# Local patches applied on top of the upstream master checkout after every
+# `git reset --hard` (see yabridge-apply-patches). Kept in the repo so a
+# deployed copy of this lib still finds them.
+YABRIDGE_PATCH_DIR="${YABRIDGE_PATCH_DIR:-$SCRIPT_DIR/patches}"
+[[ -d $YABRIDGE_PATCH_DIR ]] || \
+  YABRIDGE_PATCH_DIR="$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/patches"
 
 yabridge_artifacts() {
   printf '%s\n' \
@@ -1973,6 +2105,45 @@ yabridge_installed() {
   for a in $(yabridge_artifacts); do
     [[ -e "$YABRIDGE_DST/$a" ]] || return 1
   done
+  return 0
+}
+
+yabridge_patch_files() {
+  [[ -d $YABRIDGE_PATCH_DIR ]] || return 0
+  find "$YABRIDGE_PATCH_DIR" -maxdepth 1 -type f -name '*.patch' | sort
+}
+
+yabridge_patch_id() {
+  local f list=()
+  while IFS= read -r f; do list+=("$f"); done < <(yabridge_patch_files)
+  ((${#list[@]})) || { printf 'none'; return 0; }
+  sha256sum "${list[@]}" 2>/dev/null | sha256sum | awk '{print $1}'
+}
+
+yabridge_patch_state() {
+  [[ -f $YABRIDGE_STATE ]] || { printf 'none'; return 0; }
+  jq -r '.patch // "none"' "$YABRIDGE_STATE" 2>/dev/null || printf 'none'
+}
+
+# Applies every patch on top of the freshly reset checkout. A patch that no
+# longer applies (upstream refactor or the fix got merged) is skipped with a
+# warning instead of failing the build; the state still records the current
+# patch id so yabridge_ensure doesn't rebuild in a loop. Update or drop the
+# patch file when that happens.
+yabridge_apply_patches() {
+  local f
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    if ! git -C "$YABRIDGE_SRC" apply --check "$f" 2>/dev/null; then
+      warn "yabridge: $(basename "$f") no longer applies — building upstream without it"
+      continue
+    fi
+    if git -C "$YABRIDGE_SRC" apply "$f"; then
+      ok "yabridge: applied $(basename "$f")"
+    else
+      warn "yabridge: could not apply $(basename "$f") — building upstream without it"
+    fi
+  done < <(yabridge_patch_files)
   return 0
 }
 
@@ -2017,12 +2188,12 @@ apm_yabridge_sync() {
 }
 
 yabridge_write_state() {
-  local commit="$1" checked="${2:-$(date +%s)}" built="${3:-}"
+  local commit="$1" checked="${2:-$(date +%s)}" built="${3:-}" patch="${4:-$(yabridge_patch_id)}"
   [[ -n $built ]] || built="$(date +%s)"
   jq -nc --arg commit "$commit" --argjson date "$built" \
     --argjson checked "$checked" --argjson version "$YABRIDGE_STATEVERSION" \
-    --arg src "$YABRIDGE_SRC" --arg dst "$YABRIDGE_DST" \
-    '{version:$version, commit:$commit, date:$date, checked:$checked, src:$src, dst:$dst}' \
+    --arg src "$YABRIDGE_SRC" --arg dst "$YABRIDGE_DST" --arg patch "$patch" \
+    '{version:$version, commit:$commit, date:$date, checked:$checked, src:$src, dst:$dst, patch:$patch}' \
     > "$YABRIDGE_STATE"
 }
 
@@ -2057,13 +2228,16 @@ yabridge_build() {
       warn "yabridge: could not refresh the clone — building what we have"; }
   fi
 
-  local commit
+  local commit patch_id
   commit="$(git -C "$YABRIDGE_SRC" rev-parse HEAD 2>/dev/null || echo unknown)"
-  if [[ $ok == 1 && $(yabridge_commit) == "$commit" ]] && yabridge_installed; then
+  patch_id="$(yabridge_patch_id)"
+  if [[ $ok == 1 && $(yabridge_commit) == "$commit" && $(yabridge_patch_state) == "$patch_id" ]] && yabridge_installed; then
     ok "yabridge: already built at $commit"
-    yabridge_write_state "$commit" "$(date +%s)"
+    yabridge_write_state "$commit" "$(date +%s)" "" "$patch_id"
     return 0
   fi
+
+  [[ $ok == 1 ]] && yabridge_apply_patches
 
   if [[ $ok == 1 ]]; then
     msg "yabridge: building master ($commit) — this takes a couple of minutes the first time"
@@ -2103,7 +2277,7 @@ yabridge_build() {
   if [[ $ok == 1 ]]; then
     yabridge_pin_yabridgectl
     ok "yabridge: installed master revision ${commit:0:8}"
-    yabridge_write_state "$commit" "$(date +%s)"
+    yabridge_write_state "$commit" "$(date +%s)" "" "$patch_id"
     return 0
   fi
   return 1
@@ -2124,19 +2298,19 @@ yabridge_ensure() {
     local now; now="$(date +%s)"
     local last; last="$(yabridge_checked)"
     if (( now - last < YABRIDGE_POLL )); then
-      if yabridge_installed; then return 0; fi
+      if yabridge_installed && [[ $(yabridge_patch_state) == "$(yabridge_patch_id)" ]]; then return 0; fi
     fi
   fi
 
   local head
   head="$(git ls-remote "$YABRIDGE_URL" refs/heads/master 2>/dev/null | awk '{print $1}')"
   if [[ -z $head ]]; then
-    if yabridge_installed; then return 0; fi
+    if yabridge_installed && [[ $(yabridge_patch_state) == "$(yabridge_patch_id)" ]]; then return 0; fi
     warn "yabridge: could not reach GitHub — rebuilding from the local clone"
     head="$(git -C "$YABRIDGE_SRC" rev-parse HEAD 2>/dev/null || echo unknown)"
-    [[ $head == unknown || $(yabridge_commit) != "$head" ]] || return 0
+    [[ $head == unknown || $(yabridge_commit) != "$head" || $(yabridge_patch_state) != "$(yabridge_patch_id)" ]] || return 0
   fi
-  if [[ $(yabridge_commit) == "$head" ]] && yabridge_installed; then
+  if [[ $(yabridge_commit) == "$head" && $(yabridge_patch_state) == "$(yabridge_patch_id)" ]] && yabridge_installed; then
     yabridge_touch_check
     ok "yabridge: master is current ($(printf '%s' "${head:0:8}"))"
     return 0
