@@ -151,29 +151,31 @@ func (p PluginItem) AllValues() []string {
 }
 
 type Status struct {
-	AutoFixOn              bool   `json:"auto_fix_on"`
-	FixPromptOn            bool   `json:"fix_prompt_on"`
-	FilePicker             string `json:"file_picker"`
-	PluginWinHandler       string `json:"plugin_win_handler"`
-	WineRuntime            string `json:"wine_runtime"`
-	SuperfileInstalled     bool   `json:"superfile_installed"`
-	HideVst2               bool   `json:"hide_vst2"`
-	Hide32Bit              bool   `json:"hide_32bit"`
-	SortMode               string `json:"sort_mode"`
-	DownloadsDir           string `json:"downloads_dir"`
-	WizardDone             bool   `json:"wizard_done"`
-	QuarantineEntries      int    `json:"quarantine_entries"`
-	DefaultPrefix          string `json:"default_prefix"`
-	DefaultPrefixSet       string `json:"default_prefix_set"`
-	AutoGuiInput           bool   `json:"auto_gui_input"`
-	DriveAliases           int    `json:"drive_aliases"`
-	DriveAliasBlocked      int    `json:"drive_alias_blocked"`
-	DriveAliasBlockedNames string `json:"drive_alias_blocked_names"`
-	BackupKeep             int    `json:"backup_keep"`
-	BackupCompression      string `json:"backup_compression"`
-	BackupScope            string `json:"backup_scope"`
-	PrefixBackupCount      int    `json:"prefix_backup_count"`
-	PrefixHasDriveC        bool   `json:"prefix_has_drive_c"`
+	AutoFixOn              bool     `json:"auto_fix_on"`
+	FixPromptOn            bool     `json:"fix_prompt_on"`
+	FilePicker             string   `json:"file_picker"`
+	PluginWinHandler       string   `json:"plugin_win_handler"`
+	WineRuntime            string   `json:"wine_runtime"`
+	SuperfileInstalled     bool     `json:"superfile_installed"`
+	HideVst2               bool     `json:"hide_vst2"`
+	Hide32Bit              bool     `json:"hide_32bit"`
+	SortMode               string   `json:"sort_mode"`
+	DownloadsDir           string   `json:"downloads_dir"`
+	WizardDone             bool     `json:"wizard_done"`
+	QuarantineEntries      int      `json:"quarantine_entries"`
+	DefaultPrefix          string   `json:"default_prefix"`
+	DefaultPrefixSet       string   `json:"default_prefix_set"`
+	AutoGuiInput           bool     `json:"auto_gui_input"`
+	DriveAliases           int      `json:"drive_aliases"`
+	DriveAliasBlocked      int      `json:"drive_alias_blocked"`
+	DriveAliasBlockedNames string   `json:"drive_alias_blocked_names"`
+	BackupKeep             int      `json:"backup_keep"`
+	BackupCompression      string   `json:"backup_compression"`
+	BackupScope            string   `json:"backup_scope"`
+	BackupBeforeInstall    bool     `json:"backup_before_install"`
+	StatePrefixes          []string `json:"state_prefixes"`
+	PrefixBackupCount      int      `json:"prefix_backup_count"`
+	PrefixHasDriveC        bool     `json:"prefix_has_drive_c"`
 }
 
 type statusMsg struct {
@@ -763,6 +765,13 @@ func setWineRuntimeAndRefetch(runtime string) tea.Cmd {
 		_, _ = runQuick("set-wine-runtime", runtime)
 		return fetchStatusMsg()
 	}
+}
+
+func yesNo(on bool) string {
+	if on {
+		return "yes"
+	}
+	return "no"
 }
 
 func setBackupPrefAndRefetch(action, value string) tea.Cmd {

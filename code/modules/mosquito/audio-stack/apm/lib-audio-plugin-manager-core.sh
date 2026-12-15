@@ -1145,49 +1145,55 @@ prefix_backup_scope_label() {
 }
 
 prefix_backup_log_text() { # <manifest json> [note]
-  local manifest="$1" note="${2:-}" created name scope selected prefix_bytes excluded when rows key label disp b total
-  IFS=$'\t' read -r created name scope selected prefix_bytes excluded < <(
-    jq -r '[.created, (.prefix | split("/") | last | ltrimstr(".")), .scope,
-            .selected_bytes, .prefix_bytes, .excluded_bytes] | @tsv' <<<"$manifest")
+  local manifest="$1" note="${2:-}" created name scope when rows key label disp
+  IFS=$'\t' read -r created name scope < <(
+    jq -r '[.created, (.prefix | split("/") | last | ltrimstr(".")), .scope] | @tsv' <<<"$manifest")
   when="$(date -d "$created" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' "$created")"
   printf '# Wine prefix snapshot — %s\n\n' "$name"
   printf -- '- Created: %s\n' "$when"
   printf -- '- Scope: %s\n' "$(prefix_backup_scope_label "$scope")"
-  printf -- '- Payload: %s · prefix %s in total\n' \
-    "$(prefix_backup_human "$selected")" "$(prefix_backup_human "$prefix_bytes")"
-  printf -- '- Left out: %s (Wine files, unrelated apps)\n' "$(prefix_backup_human "$excluded")"
   printf -- '- Entries: %s\n' "$(jq -r '.entries | length' <<<"$manifest")"
+  if [[ $scope != full ]]; then
+    printf -- "- Left out: Wine's own files and unrelated apps\n"
+  fi
 
-  # Same shape as the VST inventory list: one section per kind, biggest first.
+  # Same shape as the VST inventory list: one section per kind, no sizes.
   rows="$(jq -r '
     def group:
       if . == "." then ["0", "The whole prefix"]
-      elif startswith("drive_c/Program Files/") or startswith("drive_c/Program Files (x86)/")
-        then ["1", "Plugin folders"]
-      elif startswith("drive_c/ProgramData/") then ["2", "Plugin data and licences"]
-      elif startswith("drive_c/users/") then ["3", "Presets and user data"]
-      elif test("\\.reg$") then ["4", "Registry"]
-      else ["5", "Other files in the prefix"] end;
+      elif startswith("drive_c/Program Files/Common Files/VST3") then ["1", "VST3 plugins"]
+      elif startswith("drive_c/Program Files/Common Files/CLAP") then ["3", "CLAP plugins"]
+      elif startswith("drive_c/Program Files/Common Files/VST2")
+        or startswith("drive_c/Program Files/Steinberg/VSTPlugins")
+        or startswith("drive_c/Program Files (x86)/Steinberg/VSTPlugins")
+        then ["2", "VST2 plugins"]
+      elif startswith("drive_c/Program Files/") then ["4", "Plugin folders"]
+      elif startswith("drive_c/ProgramData/") then ["5", "Plugin data and licences"]
+      elif startswith("drive_c/users/") then ["6", "Presets and user data"]
+      elif test("\\.reg$") then ["7", "Registry"]
+      else ["8", "Other files in the prefix"] end;
     def short:
-      if . == "." then "everything"
+      if . == "." then "everything (Wine files, apps and plugins included)"
       elif startswith("drive_c/Program Files (x86)/") then sub("^drive_c/"; "")
       else sub("^drive_c/Program Files/"; "")
         | sub("^drive_c/ProgramData/"; "")
         | sub("^drive_c/users/"; "")
       end;
     .entries[] | (.path | group) as $g
-      | [$g[0], $g[1], (.path | short), .bytes] | @tsv' <<<"$manifest")"
+      | [$g[0], $g[1], (.path | short)] | @tsv' <<<"$manifest")"
   while IFS= read -r key; do
     [[ -n $key ]] || continue
     label="$(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k { print $2; exit }')"
-    total="$(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k { s += $4 } END { print s + 0 }')"
-    printf '\n## %s — %s\n' "$label" "$(prefix_backup_human "$total")"
-    while IFS=$'\t' read -r _ _ disp b; do
+    printf '\n## %s\n' "$label"
+    while IFS=$'\t' read -r _ _ disp; do
       [[ -n $disp ]] || continue
-      printf -- '- %s — %s\n' "$disp" "$(prefix_backup_human "$b")"
-    done < <(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k' | sort -t$'\t' -k4,4nr)
+      printf -- '- %s\n' "$disp"
+    done < <(printf '%s\n' "$rows" | awk -F'\t' -v k="$key" '$1 == k' | sort -t$'\t' -k3,3)
   done < <(printf '%s\n' "$rows" | awk -F'\t' 'NF && !seen[$1]++ { print $1 }' | sort)
-  [[ -n $note ]] && printf '\n_%s_\n' "$note"
+  if [[ -n $note ]]; then
+    printf '\n_%s_\n' "$note"
+  fi
+  return 0
 }
 
 prefix_backup_prune() { # <archive just written>
@@ -1418,11 +1424,16 @@ prefix_backup_delete() { # <archive>
 }
 
 prefix_backup_log() { # <archive>
-  local archive dir manifest
+  local archive dir manifest sidecar
   dir="$(prefix_backup_dir)"
   archive="$(realpath -m "$1")"
   [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix backup: $archive"; return 1; }
-  # Render from the embedded manifest so older snapshots get the current list.
+  # The sidecar holds the same manifest: no need to open the archive.
+  sidecar="$(prefix_backup_sidecar "$archive")"
+  if [[ -f $sidecar ]] && jq -e '.entries | type == "array"' "$sidecar" >/dev/null 2>&1; then
+    prefix_backup_log_text "$(cat "$sidecar")"
+    return 0
+  fi
   if manifest="$(tar --zstd -xOf "$archive" manifest.json 2>/dev/null)" && [[ -n $manifest ]]; then
     prefix_backup_log_text "$manifest"
     return 0
@@ -2061,8 +2072,20 @@ apm_kinetic_scroll_resume() {
 }
 
 install_plugin() {
-  local file="$1" wine_prefix="${2:-$(default_prefix)}" f dst base
+  local file="$1" wine_prefix="${2:-$(default_prefix)}" f dst base snap
   apm_ensure_webview2 "$wine_prefix" "$file"
+
+  # Only wine installers reach this function; native plugins never do.
+  # shortcut: the snapshot is taken before the installer window opens, and a
+  # failed snapshot never blocks the install.
+  if [[ ${BACKUP_BEFORE_INSTALL:-yes} == yes && -d $wine_prefix/drive_c ]]; then
+    msg "Snapshotting $(basename "$wine_prefix") before the install…" >&2
+    if snap="$(APM_BACKUP_FORCE=1 prefix_backup_create "$wine_prefix" "before-install")"; then
+      msg "snapshot kept: $(basename "$snap")" >&2
+    else
+      warn "could not snapshot the prefix before the install — continuing" >&2
+    fi
+  fi
 
   if is_manager_installer "$file"; then
     local _mrc=0
@@ -3968,6 +3991,7 @@ load_prefs() {
   BACKUP_KEEP=3   # snapshots kept before the oldest is pruned
   BACKUP_COMPRESSION="smallest"   # fastest | smallest
   BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
+  BACKUP_BEFORE_INSTALL="yes"   # yes | no — snapshot the prefix before a wine install
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
   [[ ${WIZARD_DONE:-0} == 1 ]] && WIZARD_DONE=1 || WIZARD_DONE=0
@@ -3980,6 +4004,7 @@ load_prefs() {
     *) BACKUP_COMPRESSION="smallest" ;;
   esac
   case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
+  case "${BACKUP_BEFORE_INSTALL:-}" in yes|no) ;; *) BACKUP_BEFORE_INSTALL="yes" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""
     save_prefs
@@ -4004,6 +4029,7 @@ DEFAULT_PREFIX="$DEFAULT_PREFIX"
 BACKUP_KEEP="$BACKUP_KEEP"
 BACKUP_COMPRESSION="$BACKUP_COMPRESSION"
 BACKUP_SCOPE="$BACKUP_SCOPE"
+BACKUP_BEFORE_INSTALL="$BACKUP_BEFORE_INSTALL"
 WIZARD_DONE="$WIZARD_DONE"
 EOF
   write_dir_readme

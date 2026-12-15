@@ -116,3 +116,52 @@ func TestBackupConfirmStatesScopeAndSize(t *testing.T) {
 		}
 	}
 }
+
+func TestOneStatePrefixSkipsThePicker(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu}, w: 100, h: 40}
+	m.status = Status{StatePrefixes: []string{"/home/u/.wine-vst"}, BackupScope: "plugins"}
+	m.picker = m.picker.SetSize(m.contentSize())
+	next, _ := m.handleVstMenuChoice("backup_now")
+	mm := next.(model)
+	if got := mm.top(); got != scrPrefixBackupLabel {
+		t.Fatalf("top = %v, want the label prompt directly", got)
+	}
+	if mm.backupPrefix != "/home/u/.wine-vst" {
+		t.Fatalf("prefix = %q", mm.backupPrefix)
+	}
+}
+
+func TestMainMenuIsDrawnBeforeStatusArrives(t *testing.T) {
+	m := initialModel()
+	if len(m.picker.Items()) == 0 {
+		t.Fatal("the main menu is empty until the status fetch returns")
+	}
+}
+
+func TestBackupListRefreshesTheCount(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu, scrPrefixBackups}, w: 100, h: 40}
+	next, _ := m.Update(backupListMsg{items: []BackupEntry{
+		{Archive: "/b/one.tar.zst", Label: "one"},
+		{Archive: "/b/two.tar.zst", Label: "two"},
+	}})
+	mm := next.(model)
+	if mm.status.PrefixBackupCount != 2 {
+		t.Fatalf("count = %d, want 2", mm.status.PrefixBackupCount)
+	}
+	if len(mm.picker.Items()) == 0 {
+		t.Fatal("the list picker stayed empty after the list arrived")
+	}
+}
+
+func TestBackupListShowsCacheImmediately(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu}, w: 100, h: 40}
+	m.backupCache = []BackupEntry{{Archive: "/b/one.tar.zst", Label: "one"}}
+	m.push(scrPrefixBackups)
+	m.enterCmd()
+	if m.loading {
+		t.Fatal("the screen went back to its loading state even though the list was cached")
+	}
+	if len(m.picker.Items()) == 0 {
+		t.Fatal("the cached list was not drawn")
+	}
+}

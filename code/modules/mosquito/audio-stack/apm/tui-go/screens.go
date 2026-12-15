@@ -202,6 +202,10 @@ func (m *model) enterCmd() tea.Cmd {
 			"Label for this snapshot (optional, e.g. before-install):", m.backupLabel)
 		return m.input.Init()
 	case scrPrefixBackups:
+		if len(m.backupCache) > 0 {
+			m.rebuildBackupPicker()
+			return fetchBackupList()
+		}
 		m.loading = true
 		return fetchBackupList()
 	case scrLaunchExePick:
@@ -2695,7 +2699,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
 			var cmd tea.Cmd
 			m.runner, cmd = m.runner.Start("Snapshotting "+baseName(m.backupPrefix),
-				actionsBin(), "prefix-backup-create", m.backupPrefix, m.backupLabel, m.backupScope)
+				actionsBin(), "prefix-backup-create", m.backupPrefix, m.backupLabel, m.backupScope, "force")
 			return m, cmd
 		}
 		var cmd tea.Cmd
@@ -2729,6 +2733,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.backupCache = bl.items
+			m.status.PrefixBackupCount = len(bl.items)
 			m.rebuildBackupPicker()
 			return m, nil
 		}
@@ -3469,8 +3474,14 @@ func (m model) handleVstMenuChoice(v string) (tea.Model, tea.Cmd) {
 		if m.backupScope != "full" {
 			m.backupScope = "plugins"
 		}
-		m.backupPrefix = defaultPrefixFor(m.status)
 		m.backupLabel = ""
+		// One prefix in the state log: go straight to the label, no picker flash.
+		if len(m.status.StatePrefixes) == 1 {
+			m.backupPrefix = m.status.StatePrefixes[0]
+			m.push(scrPrefixBackupLabel)
+			return m, m.enterCmd()
+		}
+		m.backupPrefix = defaultPrefixFor(m.status)
 		m.push(scrPrefixBackupPick)
 		return m, m.enterCmd()
 	case "backup_list":

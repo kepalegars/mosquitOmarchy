@@ -106,36 +106,44 @@ extracted tree back.
 
 ## The snapshot log
 
-`prefix-backup-log <archive>` reads the embedded `manifest.json` (older snapshots
-fall back to their `snapshot.log`) and renders one grouped list, the same shape
-as the VST inventory list a mosquitOmarchy restore writes: header bullets, then
-one section per kind of entry, biggest first, every size in the same units as
-the pre-backup confirmation.
+`prefix-backup-log <archive>` reads the sidecar manifest (older snapshots fall
+back to the embedded `manifest.json`, then to `snapshot.log`) and renders one
+grouped list, the same shape as the VST inventory list a mosquitOmarchy restore
+writes: header bullets, then one section per format/kind, no sizes.
 
 ```
 # Wine prefix snapshot — wine-vst
 
 - Created: 2026-12-14 22:48
 - Scope: the plugins and their state
-- Payload: 4.2 GB · prefix 9.3 GB in total
-- Left out: 5.1 GB (Wine files, unrelated apps)
 - Entries: 28
+- Left out: Wine's own files and unrelated apps
 
-## Plugin folders — 3.0 GB
-- Common Files/VST3 — 1.4 GB
-- Steinberg/VSTPlugins — 739.0 MB
+## VST3 plugins
+- Common Files/VST3
+
+## VST2 plugins
+- Program Files (x86)/Steinberg/VSTPlugins
+- Steinberg/VSTPlugins
+
+## CLAP plugins
+- Common Files/CLAP
+
+## Plugin folders
+- XLN Audio/Addictive Drums 2
 ...
 
-## Plugin data and licences — 1.1 GB
-- Arturia — 869.1 MB
+## Plugin data and licences
+- Arturia
 ...
 
-## Presets and user data — 28.9 MB
-- kapeq_mosquito/AppData/Roaming — 12.8 MB
+## Presets and user data
+- kapeq_mosquito/AppData/Roaming
 ...
 
-## Registry — 5.4 MB
-- system.reg — 5.1 MB
+## Registry
+- system.reg
+...
 ```
 
 `snapshot.log` stays in every archive for tools, but the screen no longer shows
@@ -162,10 +170,12 @@ Wine prefix backups
 ```
 
 No ellipsis on the second row: it opens the list, it does not ask a question.
-Not shown anywhere else. Snapshots are manual: nothing in APM takes one on its
-own, before an install or otherwise (that is item 6 under Remaining work). No row when the prefix has no `drive_c` (nothing to
+Not shown anywhere else. No row when the prefix has no `drive_c` (nothing to
 back up), and the list row is dimmed when the folder is empty instead of opening
 an empty screen.
+
+Snapshots are taken on demand, plus one automatic snapshot before each Windows
+plugin install when that setting is on (below); nothing else runs on its own.
 
 The same state-log filter applies to the rest of this menu: "redundant wine
 drive letters", "empty wine prefix temp folders", "manage prefixes" move targets
@@ -173,10 +183,12 @@ and the prefix pickers only look at prefixes the state log names.
 
 - **Back up the wine prefix now**: only the prefixes named in the state log are
   offered (usually just `~/.wine-vst`; prefixes found on disk for unrelated
-  apps — `~/.wine-guitarpro8`, a wires `environment` — are not), prefix picker
-  if there is more than one, then a label prompt (`before-<plugin>`, free text,
-  empty = date only), then a confirmation that states scope, entry count,
-  estimated size and compression, then the streamed run and its log.
+  apps — `~/.wine-guitarpro8`, a wires `environment` — are not). With a single
+  prefix in the log the picker is skipped entirely; otherwise it is shown. Then
+  a label prompt (`before-<plugin>`, free text, empty = date only), then a
+  confirmation that states scope, entry count, estimated size and compression,
+  then the streamed run and its log. The confirmation doubles as the size
+  guard: the run forces past the 8 GB warning, since the size was just shown.
 - **Wine prefix backups…**: list, newest first, one row per snapshot:
   `2026-12-14 11:42 · before-install · plugins · 4.1 GB · 12 entries`.
   Keys: `Enter` log, `R` restore (confirm, then stream, then log), `D` delete
@@ -194,6 +206,7 @@ Prefix backups
   Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
   Compression: smallest                         (←/→ or Enter: fastest, smallest)
   What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
+  Snapshot before each install: On              (←/→ or Enter: On / Off)
 ```
 
 Every Settings/Wine-menu row whose value can change responds to `←`/`→` as
@@ -208,11 +221,23 @@ on the page, after a confirmation, and both show a toast naming what was reset.
 The help bar only lists `r` while the cursor is on a resettable row; `R` is
 always listed on these two pages.
 
-Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` in the shared `prefs` file, and
-reported by `status-json` (`backup_keep`, `backup_compression`, `backup_scope`),
-set by `set-backup-keep <n>` / `set-backup-compression <level>` /
-`set-backup-scope plugins|full`. `status-json` also reports
-`prefix_backup_count` and `prefix_has_drive_c`, which gate the two menu rows.
+Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` / `BACKUP_BEFORE_INSTALL` in
+the shared `prefs` file, and reported by `status-json` (`backup_keep`,
+`backup_compression`, `backup_scope`, `backup_before_install`, plus
+`state_prefixes`), set by `set-backup-keep <n>` /
+`set-backup-compression <level>` / `set-backup-scope plugins|full` /
+`set-backup-before-install yes|no`. `status-json` also reports
+`prefix_backup_count` and `prefix_has_drive_c`, which gate the two menu rows;
+the count is refreshed from the real list whenever the list screen loads.
+
+### Snapshot before each install
+
+When `Snapshot before each install` is on (default), `install_plugin` takes a
+snapshot labelled `before-install` right before it runs a Windows installer —
+the same step that goes through yabridge. Native plugins never reach that
+function, so they are never snapshotted. A failed snapshot (prefix busy, no
+space, zstd missing) logs a warning and the install continues; the scope,
+compression and keep-N rules are the same as a manual snapshot.
 
 ## Remaining work
 
@@ -223,8 +248,8 @@ set by `set-backup-keep <n>` / `set-backup-compression <level>` /
 4. Done: `prefix-backup-log` action, plus `prefix-backup-estimate`.
 5. Done: the two menu rows, the list screen (`scrPrefixBackups`, `r` restore /
    `d` delete / `enter` log), the prefix picker and the label prompt.
-6. Auto snapshot before install/uninstall (separate TODO item) reuses
-   `prefix_backup_manifest` and the same retention.
+6. Done: auto snapshot before each Windows install (setting, `before-install`
+   label, same retention). Auto snapshot before uninstall is still open.
 
 ## Review of the first slice
 

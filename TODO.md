@@ -56,17 +56,16 @@ Last reviewed: 2026-11-03.
       log (backup picker, drive-letter cleanup, temp cleanup, move targets), so
       unrelated `~/.wine-*` prefixes and wires `environment` prefixes stay out.
       Reference: OmaVST `backend/wine_tools.py` (297 lines).
-- [ ] **APM — auto prefix snapshot toggle, off by default** (depends on the
-      item above). Settings row **Back up the wine prefix before
-      install/uninstall: Off**. When on, take a snapshot before
-      `install_flow()` runs the installer and before `uninstall_target()` runs
-      the vendor uninstaller — that step is the destructive one; the plugin
-      quarantine alone does not cover registry/`ProgramData`. Skip silently if
-      the same prefix was already snapshotted in the last N minutes (a suite is
-      many plugins in one batch, not one archive per plugin) and name the
-      archive after the operation + plugin so the list stays readable. Keep it
-      off by default: a prefix is many GB. The manual menu row above must work
-      with the toggle off.
+- [x] **APM — auto prefix snapshot before install** (depends on the item
+      above). Settings row **Snapshot before each install: On**, default On.
+      `install_plugin` takes a `before-install` snapshot right before it runs
+      a Windows installer, i.e. exactly the yabridge path; native plugins never
+      reach that function. A failed snapshot warns and the install continues;
+      scope, compression and keep-N apply. Still open: the same snapshot before
+      `uninstall_target()` runs the vendor uninstaller (the plugin quarantine
+      alone does not cover registry/`ProgramData`), a short skip window for a
+      multi-plugin suite, and naming the archive after the plugin. The manual
+      menu row works with the toggle off.
 
 ## Audio plugin manager
 

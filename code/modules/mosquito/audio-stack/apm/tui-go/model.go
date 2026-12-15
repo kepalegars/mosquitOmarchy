@@ -248,7 +248,8 @@ type model struct {
 
 func initialModel() model {
 	m := model{nav: []screen{scrMain}}
-	m.picker = tuikit.NewPicker("", nil)
+	// The menu is static: draw it at once, fetch the status in the background.
+	m.picker = tuikit.NewPicker("", mainItems())
 	m.runner = tuikit.NewRunner()
 	m.cursor = tuikit.NewCursorMemory()
 	return m
@@ -396,6 +397,10 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	if scope != "full" {
 		scope = "plugins"
 	}
+	beforeInstall := "Off"
+	if s.BackupBeforeInstall {
+		beforeInstall = "On"
+	}
 	return []tuikit.PickerItem{
 		{Display: "General", Heading: true, Section: true},
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
@@ -417,6 +422,7 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: backupKeepLabel(keep), Value: "backup_keep"},
 		{Display: "Compression: " + compression, Value: "backup_compression"},
 		{Display: "What to back up: " + backupScopeLabel(scope), Value: "backup_scope"},
+		{Display: "Snapshot before each install: " + beforeInstall, Value: "toggle_backup_before_install"},
 		{Display: "Back", Value: "back"},
 	}
 }
@@ -633,6 +639,8 @@ func (m model) effectiveStatus() Status {
 			s.BackupCompression = p
 		case "backup_scope":
 			s.BackupScope = p
+		case "toggle_backup_before_install":
+			s.BackupBeforeInstall = p == "on"
 		}
 	}
 	return s
@@ -704,6 +712,8 @@ func nextSettingValue(m model, row string, forward bool) (string, bool) {
 			return "plugins", true
 		}
 		return "full", true
+	case "toggle_backup_before_install":
+		return toggleTarget(!m.pendingOn(row, m.status.BackupBeforeInstall)), true
 	}
 	return "", false
 }
@@ -726,7 +736,7 @@ func defaultSettingValue(row string) (string, bool) {
 		return "ableton", true
 	case "toggle_plugin_handler":
 		return "hyprland", true
-	case "toggle_auto_gui_input", "toggle_auto_fix", "toggle_fix_prompt":
+	case "toggle_auto_gui_input", "toggle_auto_fix", "toggle_fix_prompt", "toggle_backup_before_install":
 		return "on", true
 	case "toggle_hide_vst2", "toggle_hide_32bit":
 		return "off", true
@@ -768,6 +778,8 @@ func (m model) settingTargetMatchesStatus(row, target string) bool {
 		return target == m.status.BackupCompression
 	case "backup_scope":
 		return target == m.status.BackupScope
+	case "toggle_backup_before_install":
+		return (target == "on") == m.status.BackupBeforeInstall
 	}
 	return false
 }
@@ -821,6 +833,8 @@ func (m *model) applySettingPending(row string) tea.Cmd {
 		return setBackupPrefAndRefetch("set-backup-compression", target)
 	case "backup_scope":
 		return setBackupPrefAndRefetch("set-backup-scope", target)
+	case "toggle_backup_before_install":
+		return setBackupPrefAndRefetch("set-backup-before-install", yesNo(target == "on"))
 	}
 	return nil
 }
