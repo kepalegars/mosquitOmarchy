@@ -129,7 +129,7 @@ func TestResetAllRows(t *testing.T) {
 	for row, want := range map[string]string{
 		"switch_file_picker": "default",
 		"backup_keep":        "3",
-		"backup_compression": "smallest",
+		"backup_compression": "fastest",
 		"backup_scope":       "plugins",
 		"toggle_auto_fix":    "on",
 	} {

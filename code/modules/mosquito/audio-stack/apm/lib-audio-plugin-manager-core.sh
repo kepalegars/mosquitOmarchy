@@ -1017,7 +1017,7 @@ prefix_backup_label_slug() {
 }
 
 prefix_backup_zstd() {
-  case "${BACKUP_COMPRESSION:-smallest}" in
+  case "${BACKUP_COMPRESSION:-fastest}" in
     fast|fastest) printf '%s' "zstd -3 -T0" ;;
     *)            printf '%s' "zstd -10 --long=27 -T0" ;;
   esac
@@ -1271,9 +1271,9 @@ prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
   list="$stage/paths"
   printf '%s\n' "$manifest" > "$stage/manifest.json"
   jq -r '.entries[].path' <<<"$manifest" > "$list" 2>/dev/null || true
-  prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-smallest}" > "$stage/snapshot.log"
+  prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-fastest}" > "$stage/snapshot.log"
 
-  msg "Backing up $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-smallest}…" >&2
+  msg "Backing up $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-fastest}…" >&2
   local ok_tar=1
   if [[ $scope == full ]]; then
     tar -I "$(prefix_backup_zstd)" -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")" || ok_tar=0
@@ -3989,7 +3989,7 @@ load_prefs() {
   DOWNLOADS_DIR="$HOME/Downloads"   # default plugin installation file directory
   DEFAULT_PREFIX=""
   BACKUP_KEEP=3   # snapshots kept before the oldest is pruned
-  BACKUP_COMPRESSION="smallest"   # fastest | smallest
+  BACKUP_COMPRESSION="fastest"   # fastest | smallest
   BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
   BACKUP_BEFORE_INSTALL="yes"   # yes | no — snapshot the prefix before a wine install
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
@@ -4001,7 +4001,7 @@ load_prefs() {
   case "${BACKUP_COMPRESSION:-}" in
     fast|fastest) BACKUP_COMPRESSION="fastest" ;;
     balanced|smallest) BACKUP_COMPRESSION="smallest" ;;
-    *) BACKUP_COMPRESSION="smallest" ;;
+    *) BACKUP_COMPRESSION="fastest" ;;
   esac
   case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
   case "${BACKUP_BEFORE_INSTALL:-}" in yes|no) ;; *) BACKUP_BEFORE_INSTALL="yes" ;; esac

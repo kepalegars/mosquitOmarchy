@@ -57,8 +57,8 @@ snapshot is self-describing:
 
 | Setting | Command | Use |
 |---|---|---|
-| `fastest` | `zstd -3` | quick, ~3x |
-| `smallest` (default) | `zstd -10 --long=27` | most of the ratio, reasonable CPU |
+| `fastest` (default) | `zstd -3` | quick, ~3x |
+| `smallest` | `zstd -10 --long=27` | most of the ratio, reasonable CPU |
 
 Measured on this machine (16 threads, `-T0`; plugins = 4.47 GB payload,
 full = 9.96 GB prefix):
@@ -204,7 +204,7 @@ Fixes, Plugin library, Prefix backups):
 ```
 Prefix backups
   Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
-  Compression: smallest                         (←/→ or Enter: fastest, smallest)
+  Compression: fastest                          (←/→ or Enter: fastest, smallest)
   What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
   Snapshot before each install: On              (←/→ or Enter: On / Off)
 ```
@@ -215,7 +215,7 @@ The new value shows at once; it is written after a short dwell, so holding an
 arrow does not spawn one write per keystroke.
 
 `r` puts the highlighted row back to its default (`File picker: Default`,
-`Wine runtime: ableton`, `Keep the last: 3 snapshots`, `Compression: smallest`,
+`Wine runtime: ableton`, `Keep the last: 3 snapshots`, `Compression: fastest`,
 `What to back up: the plugins and their state`, …). `R` resets every value row
 on the page, after a confirmation, and both show a toast naming what was reset.
 The help bar only lists `r` while the cursor is on a resettable row; `R` is

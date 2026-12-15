@@ -72,7 +72,7 @@ case "$cmd" in
       --arg default_prefix "$(default_prefix)" \
       --arg default_prefix_set "${DEFAULT_PREFIX:-}" \
       --argjson backup_keep "${BACKUP_KEEP:-3}" \
-      --arg backup_compression "${BACKUP_COMPRESSION:-smallest}" \
+      --arg backup_compression "${BACKUP_COMPRESSION:-fastest}" \
       --arg backup_scope "${BACKUP_SCOPE:-plugins}" \
       --argjson backup_before_install "$([[ ${BACKUP_BEFORE_INSTALL:-yes} == yes ]] && echo true || echo false)" \
       --argjson state_prefixes "$state_prefixes" \

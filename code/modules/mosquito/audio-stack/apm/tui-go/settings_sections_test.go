@@ -55,7 +55,7 @@ func TestSettingsBackupDefaultsWhenStatusEmpty(t *testing.T) {
 	if got := seen["backup_keep"]; got != "Keep the last: 3 snapshots" {
 		t.Fatalf("default keep row = %q", got)
 	}
-	if got := seen["backup_compression"]; got != "Compression: smallest" {
+	if got := seen["backup_compression"]; got != "Compression: fastest" {
 		t.Fatalf("default compression row = %q", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestBackupStepsGoBothWays(t *testing.T) {
 	if got := stepBackupCompression("fastest", false); got != "smallest" {
 		t.Fatalf("compression left from fastest = %q", got)
 	}
-	if got := stepBackupCompression("bogus", false); got != "fastest" {
+	if got := stepBackupCompression("bogus", false); got != "smallest" {
 		t.Fatalf("compression left from bogus = %q", got)
 	}
 }
@@ -115,7 +115,7 @@ func TestBackupBeforeInstallRow(t *testing.T) {
 func TestBackupDefaultsAreTheOnesShipped(t *testing.T) {
 	for row, want := range map[string]string{
 		"backup_keep":                  "3",
-		"backup_compression":           "smallest",
+		"backup_compression":           "fastest",
 		"backup_scope":                 "plugins",
 		"toggle_backup_before_install": "on",
 	} {

@@ -69,6 +69,13 @@ Last reviewed: 2026-11-03.
 
 ## Audio plugin manager
 
+- [ ] **Search/filter on every settings page of every mosquito TUI** (main
+      `mosquitomarchy` TUI, APM manager, and any settings screen added later).
+      `/` starts a filter that matches the row label and its current value,
+      `esc` clears it, and the cursor jumps to the first match without changing
+      any value. Show `n/m` matches in the footer and keep the existing `r`/`R`
+      hints. Same keys and same behaviour everywhere: one shared filter widget
+      in `code/lib/tui-kit`, not a per-screen implementation.
 - [ ] **Audio plugin manager — architecture review** (whole feature): map
       every boundary (`backend/`, TUI screens, install/uninstall, wine prefix
       handling, quarantine, backup/restore, state files), look for duplication

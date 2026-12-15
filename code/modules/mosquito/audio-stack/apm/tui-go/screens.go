@@ -45,7 +45,7 @@ func (m model) backupCompression() string {
 	case "fastest", "smallest":
 		return m.status.BackupCompression
 	}
-	return "smallest"
+	return "fastest"
 }
 
 func backupCompressionLabel(c string) string {

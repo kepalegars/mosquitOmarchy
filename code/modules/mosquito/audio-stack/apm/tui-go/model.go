@@ -391,7 +391,7 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	switch compression {
 	case "fastest", "smallest":
 	default:
-		compression = "smallest"
+		compression = "fastest"
 	}
 	scope := s.BackupScope
 	if scope != "full" {
@@ -480,7 +480,7 @@ func stepBackupKeep(cur int, forward bool) int {
 var backupCompressionChoices = []string{"fastest", "smallest"}
 
 func stepBackupCompression(cur string, forward bool) string {
-	idx := 1 // fallback smallest
+	idx := 0 // fallback fastest
 	for i, v := range backupCompressionChoices {
 		if v == cur {
 			idx = i
@@ -743,7 +743,7 @@ func defaultSettingValue(row string) (string, bool) {
 	case "backup_keep":
 		return "3", true
 	case "backup_compression":
-		return "smallest", true
+		return "fastest", true
 	case "backup_scope":
 		return "plugins", true
 	}
