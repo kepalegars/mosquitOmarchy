@@ -242,6 +242,7 @@ type model struct {
 	backupCache    []BackupEntry
 	backupArchive  string
 	backupAction   string
+	backupDeleted  bool
 
 	wizardStarted bool
 }
@@ -418,7 +419,7 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: "Track the plugins already installed", Value: "adopt_plugins"},
 		{Display: "Rescan for untracked plugins", Value: "rescan"},
 		{Display: "Cleanup inconsistencies", Value: "cleanup"},
-		{Display: "Prefix backups", Heading: true, Section: true},
+		{Display: "Prefix snapshots", Heading: true, Section: true},
 		{Display: backupKeepLabel(keep), Value: "backup_keep"},
 		{Display: "Compression: " + compression, Value: "backup_compression"},
 		{Display: "What to back up: " + backupScopeLabel(scope), Value: "backup_scope"},
@@ -515,8 +516,8 @@ func vstMenuItems(s Status) []tuikit.PickerItem {
 		driveLabel = fmt.Sprintf("Wine drive letters: %d pending — close %s first", s.DriveAliasBlocked, s.DriveAliasBlockedNames)
 		driveRow = tuikit.PickerItem{Display: driveLabel, Value: "cleanup_drive_aliases", Disabled: true}
 	}
-	backupNow := tuikit.PickerItem{Display: "Back up the wine prefix now", Value: "backup_now"}
-	backupList := tuikit.PickerItem{Display: "Wine prefix backups", Value: "backup_list"}
+	backupNow := tuikit.PickerItem{Display: "Snapshot the wine prefix now", Value: "backup_now"}
+	backupList := tuikit.PickerItem{Display: "Wine prefix snapshots", Value: "backup_list"}
 	switch {
 	case !s.PrefixHasDriveC:
 		backupNow = tuikit.PickerItem{Display: backupNow.Display, Value: backupNow.Value, Disabled: true}

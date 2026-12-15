@@ -218,7 +218,7 @@ func (m model) View() string {
 			bar = barLine(m.input.ShortcutsHint())
 		}
 	case scrPrefixBackups:
-		title = screenTitle("Wine prefix backups", m.contentSizeW())
+		title = screenTitle("Wine prefix snapshots", m.contentSizeW())
 		if m.loading {
 			body = "loading…"
 		} else {

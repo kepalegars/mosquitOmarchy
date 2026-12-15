@@ -137,7 +137,7 @@ func (i Info) View() string {
 func (i Info) ShortcutsHint() string {
 	scrollable := i.viewport.Height > 0 && i.viewport.TotalLineCount() > i.viewport.Height
 	if scrollable {
-		return StyleHelp.Render("↑/↓ scroll · c copy · esc/h/q/enter/l to continue")
+		return StyleHelp.Render("↑/↓ or j/k scroll · c copy · esc/h/q/enter/l to continue")
 	}
 	return StyleHelp.Render("c copy · esc/h/q/enter/l to continue")
 }

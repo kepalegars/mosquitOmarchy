@@ -19,10 +19,10 @@ func TestVstMenuBackupRows(t *testing.T) {
 	if now == nil || list == nil {
 		t.Fatal("backup rows missing from the wine menu")
 	}
-	if *now != "Back up the wine prefix now" {
+	if *now != "Snapshot the wine prefix now" {
 		t.Fatalf("backup_now row = %q", *now)
 	}
-	if *list != "Wine prefix backups (2)" {
+	if *list != "Wine prefix snapshots (2)" {
 		t.Fatalf("backup_list row = %q", *list)
 	}
 	if strings.Contains(*list, "…") {
@@ -163,5 +163,28 @@ func TestBackupListShowsCacheImmediately(t *testing.T) {
 	}
 	if len(m.picker.Items()) == 0 {
 		t.Fatal("the cached list was not drawn")
+	}
+}
+
+func TestDeletingTheLastSnapshotReturnsToTheMenu(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu, scrPrefixBackups}, w: 100, h: 40}
+	m.backupDeleted = true
+	next, _ := m.Update(backupListMsg{items: nil})
+	mm := next.(model)
+	if got := mm.top(); got != scrVstMenu {
+		t.Fatalf("top = %v, want the wine menu", got)
+	}
+	if mm.status.PrefixBackupCount != 0 {
+		t.Fatalf("count = %d, want 0", mm.status.PrefixBackupCount)
+	}
+}
+
+func TestDeletingOneOfManyStaysOnTheList(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu, scrPrefixBackups}, w: 100, h: 40}
+	m.backupDeleted = true
+	next, _ := m.Update(backupListMsg{items: []BackupEntry{{Archive: "/b/one.tar.zst"}}})
+	mm := next.(model)
+	if got := mm.top(); got != scrPrefixBackups {
+		t.Fatalf("top = %v, want the list", got)
 	}
 }

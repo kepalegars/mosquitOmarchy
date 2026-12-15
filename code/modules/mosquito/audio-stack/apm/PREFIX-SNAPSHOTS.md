@@ -1,6 +1,6 @@
-# APM — Wine prefix backups
+# APM — Wine prefix snapshots
 
-Design for "back up the wine prefix" so a plugin install or uninstall can be
+Design for the wine prefix snapshot so a plugin install or uninstall can be
 undone. The plugin quarantine (`~/.cache/vst-quarantine`) only moves the plugin
 binary; it does not cover the registry, `ProgramData`, shared DLLs or presets.
 A prefix snapshot does.
@@ -107,34 +107,28 @@ extracted tree back.
 ## The snapshot log
 
 `prefix-backup-log <archive>` reads the sidecar manifest (older snapshots fall
-back to the embedded `manifest.json`, then to `snapshot.log`) and renders one
-grouped list, the same shape as the VST inventory list a mosquitOmarchy restore
-writes: header bullets, then one section per format/kind, no sizes.
+back to the embedded `manifest.json`, then to `snapshot.log`). Header bullets,
+then one plugin list written the way the installed-plugins page reads when every
+vendor is expanded, then the rest of what the snapshot keeps. No per-entry
+sizes: the only number is the compressed archive size.
 
 ```
 # Wine prefix snapshot — wine-vst
 
-- Created: 2026-12-14 22:48
+- Created: 2026-12-15 12:44
 - Scope: the plugins and their state
+- Compressed: 2.2 GB
 - Entries: 28
 - Left out: Wine's own files and unrelated apps
 
-## VST3 plugins
-- Common Files/VST3
+## Plugins (145)
 
-## VST2 plugins
-- Program Files (x86)/Steinberg/VSTPlugins
-- Steinberg/VSTPlugins
-
-## CLAP plugins
-- Common Files/CLAP
-
-## Plugin folders
-- XLN Audio/Addictive Drums 2
+- Dagon [v3]
+- Keyscape [v2 v3]
 ...
 
-## Plugin data and licences
-- Arturia
+### FabFilter
+- FabFilter Pro-Q 4 [clap v2 v3]
 ...
 
 ## Presets and user data
@@ -145,6 +139,13 @@ writes: header bullets, then one section per format/kind, no sizes.
 - system.reg
 ...
 ```
+
+The plugin list is the same in both scopes: it is built at snapshot time by
+scanning the prefix's VST2/VST3/CLAP roots and stored in the manifest, so the
+log never opens the archive and never depends on the live prefix. A `full`
+snapshot stops after that list (the rest of the prefix is already inside it);
+a `plugins` snapshot adds the preset/user-data and registry sections. Snapshots
+taken before the plugin inventory existed show no plugin section.
 
 `snapshot.log` stays in every archive for tools, but the screen no longer shows
 raw byte counts or raw `drive_c/...` paths. The TUI shows the list in the
@@ -165,8 +166,8 @@ existing log viewer (`scrInfo`).
 Windows VST Plugins (Wine), after "Open prefix folder":
 
 ```
-Back up the wine prefix now
-Wine prefix backups
+Snapshot the wine prefix now
+Wine prefix snapshots
 ```
 
 No ellipsis on the second row: it opens the list, it does not ask a question.
@@ -181,7 +182,7 @@ The same state-log filter applies to the rest of this menu: "redundant wine
 drive letters", "empty wine prefix temp folders", "manage prefixes" move targets
 and the prefix pickers only look at prefixes the state log names.
 
-- **Back up the wine prefix now**: only the prefixes named in the state log are
+- **Snapshot the wine prefix now**: only the prefixes named in the state log are
   offered (usually just `~/.wine-vst`; prefixes found on disk for unrelated
   apps — `~/.wine-guitarpro8`, a wires `environment` — are not). With a single
   prefix in the log the picker is skipped entirely; otherwise it is shown. Then
@@ -189,20 +190,20 @@ and the prefix pickers only look at prefixes the state log names.
   confirmation that states scope, entry count, estimated size and compression,
   then the streamed run and its log. The confirmation doubles as the size
   guard: the run forces past the 8 GB warning, since the size was just shown.
-- **Wine prefix backups…**: list, newest first, one row per snapshot:
+- **Wine prefix snapshots…**: list, newest first, one row per snapshot:
   `2026-12-14 11:42 · before-install · plugins · 4.1 GB · 12 entries`.
-  Keys: `Enter` log, `R` restore (confirm, then stream, then log), `D` delete
-  (confirm), `Esc` back. No checkbox/multi-select: deleting several snapshots at
+  Keys: `Enter` log, `r` restore (confirm, then stream, then log), `d` delete
+  (confirm), `Esc` back. Deleting the last snapshot returns to the Wine menu. No checkbox/multi-select: deleting several snapshots at
   once is not worth the state.
 - Per-plugin detail popup: no snapshot row in this slice. Snapshotting a single
   plugin is what quarantine already does.
 
 Preferences live in Settings, under their own section (the Settings screen is
 grouped: General (which also holds "Empty the quarantine"), Plugin windows,
-Fixes, Plugin library, Prefix backups):
+Fixes, Plugin library, Prefix snapshots):
 
 ```
-Prefix backups
+Prefix snapshots
   Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
   Compression: fastest                          (←/→ or Enter: fastest, smallest)
   What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
@@ -255,7 +256,7 @@ compression and keep-N rules are the same as a manual snapshot.
 
 Kept as is: busy/lock check, free-space check, sidecar, 0600/0700, safe-member
 validation against `..`/absolute paths, extraction to a temp dir, the
-`<prefix>.before-restore-<time>` rule, delete restricted to the backup folder.
+`<prefix>.before-restore-<time>` rule, delete restricted to the snapshot folder.
 
 Changed by the plan: the archive source becomes the manifest instead of the whole
 prefix (`plugins` default), compression level is explicit, retention and size
@@ -265,5 +266,5 @@ archive.
 Fixed now in the slice: `prefix-backup-create` writes the archive path as the
 only stdout line (progress goes to stderr), so the action can return JSON.
 
-Known limits: no dedup or incremental backup — each snapshot is a full payload;
+Known limits: no dedup or incremental snapshot — each one is a full payload;
 a 6 GB plugin set costs 6 GB per kept snapshot, which is what retention bounds.

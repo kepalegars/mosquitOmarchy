@@ -126,7 +126,8 @@ func firstLines(s string, n int) string {
 
 func TestApplyConfirmationNamesThePlugins(t *testing.T) {
 	m := partialFixture()
-	v := m.fixApplyConfirm([]string{"wine_banner"}, nil).View()
+	v := strings.Join(strings.Fields(strings.ReplaceAll(
+		m.fixApplyConfirm([]string{"wine_banner"}, nil).View(), "│", " ")), " ")
 	for _, n := range m.fixVendorPlugins {
 		if !strings.Contains(v, n) {
 			t.Errorf("%s is missing from the confirmation:\n%s", n, v)

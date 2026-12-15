@@ -13,7 +13,7 @@ func TestSettingsHaveSections(t *testing.T) {
 			sections = append(sections, it.Display)
 		}
 	}
-	want := []string{"General", "Plugin windows", "Fixes", "Plugin library", "Prefix backups"}
+	want := []string{"General", "Plugin windows", "Fixes", "Plugin library", "Prefix snapshots"}
 	if len(sections) != len(want) {
 		t.Fatalf("sections = %v, want %v", sections, want)
 	}

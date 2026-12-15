@@ -40,7 +40,7 @@ Last reviewed: 2026-11-03.
 - [ ] Test the new backup/restore in a temp HOME: plugin binaries + presets +
       settings + licenses, changed plugin root, `yabridgectl sync`, large-library
       opt-in, encrypted archive.
-- [x] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-BACKUPS.md`).
+- [x] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-SNAPSHOTS.md`).
       The only other undo is the plugin quarantine (`~/.cache/vst-quarantine/`),
       which does not cover what a Windows installer or uninstaller changes
       *inside* the prefix: registry, `ProgramData`, `Common Files`, vendor DLLs,
@@ -52,7 +52,7 @@ Last reviewed: 2026-11-03.
       (two rows under `Windows VST Plugins (Wine)`, picker, label prompt,
       estimate confirmation, list with `enter` log / `r` restore / `d` delete).
       Preferences (keep N, compression, scope) live in the Settings section
-      **Prefix backups**. The Wine menu only offers prefixes named in the state
+      **Prefix snapshots**. The Wine menu only offers prefixes named in the state
       log (backup picker, drive-letter cleanup, temp cleanup, move targets), so
       unrelated `~/.wine-*` prefixes and wires `environment` prefixes stay out.
       Reference: OmaVST `backend/wine_tools.py` (297 lines).
@@ -69,13 +69,22 @@ Last reviewed: 2026-11-03.
 
 ## Audio plugin manager
 
-- [ ] **Search/filter on every settings page of every mosquito TUI** (main
-      `mosquitomarchy` TUI, APM manager, and any settings screen added later).
-      `/` starts a filter that matches the row label and its current value,
-      `esc` clears it, and the cursor jumps to the first match without changing
-      any value. Show `n/m` matches in the footer and keep the existing `r`/`R`
-      hints. Same keys and same behaviour everywhere: one shared filter widget
-      in `code/lib/tui-kit`, not a per-screen implementation.
+- [ ] **Page-scoped search on every mosquito TUI page, opened with `ctrl+k`**
+      (replaces `F`/`shift+F`, keeps `/` as the alias; see the shortcut audit
+      below). The search filters only the rows of the page it is opened on —
+      never its child pages: `ctrl+k` on the home page filters the home rows,
+      not the whole tree. It matches the row label and its current value,
+      `esc` clears it, the cursor jumps to the first match, the footer shows
+      `n/m`, and no value is ever changed by searching. One shared widget in
+      `code/lib/tui-kit`; every page that owns a list gets it, settings pages
+      included. Never intercept `ctrl+k` while a text input has focus (it is
+      "delete after cursor" in `bubbles/textinput`), and leave it out of
+      pages without a list (log/info, runner, confirm, wizard prompts, the
+      EVO card editor, the tuner). Audit: `F`/`shift+F` is today the search key
+      on the main TUI's Setup, Setup-category, Addons and Backup-apps pages,
+      on the APM plugin list, uninstall picker, fix-plugin picker and
+      standalone picker, and on mixbay's library; `/` also works in the main
+      TUI and mixbay. No TUI binds `ctrl+k` outside text inputs.
 - [ ] **Audio plugin manager — architecture review** (whole feature): map
       every boundary (`backend/`, TUI screens, install/uninstall, wine prefix
       handling, quarantine, backup/restore, state files), look for duplication
@@ -367,6 +376,49 @@ and the activation-prompt cases.
       check).
 
 ## Project hygiene / regression
+
+- [ ] **Uniform scrolling in every mosquito TUI** (audit 2026-12-15; no code
+      changed yet — this is the report, do not redo the reading). Scrollable
+      surfaces and who implements them:
+      - `tui-kit` `Info`, `InfoConfirm`, `Runner`: `bubbles/viewport`.
+      - `tui-kit` `Confirm` list: hand-rolled `listTop` window.
+      - `tui-kit` `Picker`/`FolderTree`: `bubbles/list` paginator.
+      - mixbay EVO preset picker: hand-rolled `fileScroll`.
+      Vertical movement is the one uniform thing: `↑/↓` and `j/k` work on all
+      of them (and on `LogRecap`, which is an `Info`). Everything else differs:
+      - `PgUp/PgDn`, `b/f`, `u/d` move **one row** in the main TUI and
+        move-manager because `code/main tui/go/navpicker.go:48-64` and
+        `code/modules/mosquito/move-manager/tui-go/navpicker.go:33-49`
+        override them. APM, mixbay, live-mode and nautilus use the raw Picker
+        and page normally.
+      - `home/end/g/G`: absent from Info/InfoConfirm/Runner (viewport v1.0.0
+        binds none), `home/end` only in Confirm, all four in Picker.
+      - `h`/`l` are not scrolling: Info closes, InfoConfirm cancels/submits,
+        Picker cancels/folds/selects. Pressing `h` to "page left" leaves the
+        screen.
+      - The mouse wheel never arrives: no app enables
+        `tea.WithMouseCellMotion`.
+      - `Runner` calls `SetContent`+`GotoBottom` on every output line
+        (`runner.go:163-165`), so a live log cannot be scrolled until the
+        command stops writing.
+      - `Confirm` only scrolls its list, never its message, and has no
+        `SetSize`; the hosts guess the row count with three formulas
+        (`h-10` capped 14 in the main TUI, `h-14` min 3 in APM, fixed 8
+        elsewhere), so `FrameScreen` can clip the No/Yes buttons on a short
+        terminal.
+      - Hints under-report: Info said only `↑/↓` (now `↑/↓ or j/k`),
+        InfoConfirm and Runner never mention scrolling, Picker omits paging
+        and home/end.
+      - Filter mode on the main TUI search pages and mixbay's library turns
+        `j/k/h/l/q/g/G` into typed text with no warning.
+      - EVO preset picker: `↑/↓`/`j/k` only; `tab`/`shift+tab` also step,
+        unlisted.
+      Fix order: (1) drop the page-key override in both `navpicker.go` so the
+      two biggest apps page like the rest; (2) one shared scroll-hint string in
+      `tui-kit` reused by Info/InfoConfirm/Runner/Picker; (3) `Confirm.SetSize`
+      plus a scrolling message; (4) add `home/end/g/G` to the viewport widgets;
+      (5) opt into mouse wheel. Tests: one key-map test per widget and a
+      short-terminal Confirm test (buttons must stay reachable).
 
 - [ ] **Create the remote per-module repos** (monorepo canonical + generated
       mirrors): add `modules.json` (module id → path → remote → tag prefix),

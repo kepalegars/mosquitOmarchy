@@ -74,7 +74,7 @@ func (m *model) rebuildBackupPicker() {
 		items = append(items, tuikit.PickerItem{Display: label, Value: b.Archive})
 	}
 	items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
-	m.picker = tuikit.NewPicker("Wine prefix backups — enter: log · r: restore · d: delete", items).
+	m.picker = tuikit.NewPicker("Wine prefix snapshots — enter: log · r: restore · d: delete", items).
 		SetSize(m.contentSize()).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "restore")),
@@ -2729,11 +2729,21 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if bl, ok := msg.(backupListMsg); ok {
 			m.loading = false
 			if bl.err != nil {
+				m.backupDeleted = false
 				m.toast, _ = m.toast.SetErr(bl.err.Error())
 				return m, nil
 			}
 			m.backupCache = bl.items
 			m.status.PrefixBackupCount = len(bl.items)
+			// Deleting the last one leaves no list to show: go back instead.
+			if m.backupDeleted {
+				m.backupDeleted = false
+				if len(bl.items) == 0 {
+					m.pop()
+					m.toast, _ = m.toast.SetOK("last snapshot deleted")
+					return m, m.enterCmd()
+				}
+			}
 			m.rebuildBackupPicker()
 			return m, nil
 		}
@@ -2792,6 +2802,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.backupAction == "delete" {
 				m.pop()
 				m.loading = true
+				m.backupDeleted = true
 				return m, deleteBackupAndRefetch(m.backupArchive)
 			}
 			m.replace(scrPrefixBackupRunning)
