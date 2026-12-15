@@ -31,14 +31,17 @@ Scope is chosen by the manifest, not by copying the prefix:
    above them, not just the leaf file, so `Contents/x86_64-win` survives);
 2. the plugin format roots (`VST_VST2`, `VST_VST3`, `VST_CLAP`) minus files APM
    never installed — the roots themselves are small once filtered;
-3. user data: `drive_c/users/<u>/AppData/{Roaming,Local}`,
+3. every standalone app of the prefix: the folders of executable files under
+   `Program Files` / `Program Files (x86)` that are not uninstallers, helpers,
+   scanners or Wine's own apps (SubLabXL, Addictive Drums 2, KHS Hub, Mercurial
+   Hub, …), plus whatever the state log records as a standalone;
+4. user data: `drive_c/users/<u>/AppData/{Roaming,Local}`,
    `drive_c/users/<u>/Documents` (presets), always kept, ~26 MB here;
-4. registry: `system.reg`, `user.reg`, `userdef.reg`;
-5. `ProgramData` vendor directories whose name matches a plugin key or vendor.
+5. registry: `system.reg`, `user.reg`, `userdef.reg`;
+6. `ProgramData` vendor directories whose name matches a plugin key or vendor.
 
-Everything else under `Program Files` and `ProgramData` is skipped: Wine's own
-`windows/` (2.0 GB here) is never included, and an unrelated app installed in
-the prefix stays out unless the scope is `full`.
+Wine's own `windows/` (2.0 GB here) and built-in applications are never
+included unless the scope is `full`.
 
 The manifest is written before archiving and embedded in the archive, so the
 snapshot is self-describing:
@@ -116,19 +119,30 @@ sizes: the only number is the compressed archive size.
 # Wine prefix snapshot — wine-vst
 
 - Created: 2026-12-15 12:44
-- Scope: the plugins and their state
+- Scope: the plugins and user data
+- Entries: 172
 - Compressed: 2.2 GB
-- Entries: 28
-- Left out: Wine's own files and unrelated apps
 
-## Plugins (145)
-
+## Plugins (172)
+### Airwindows (with BaconPaul and members of the Surge Synth Team)
+- Airwindows Consolidated [v3 clap]
+### FabFilter
+- FabFilter Pro-Q 4 [v2 v3 clap]
+...
+### Native
+- Orbinator [lv2]
+...
 - Dagon [v3]
 - Keyscape [v2 v3]
+
+## Standalone apps
+- Airwindows Consolidated
+- FAW/SubLabXL
+- Mercurial Tones Hub
 ...
 
-### FabFilter
-- FabFilter Pro-Q 4 [clap v2 v3]
+## Plugin data and licences
+- Arturia
 ...
 
 ## Presets and user data
@@ -140,12 +154,22 @@ sizes: the only number is the compressed archive size.
 ...
 ```
 
+`Entries` is the number of distinct plugins (one entry per plugin even when it
+is present in several formats); the same count is in `## Plugins (N)`. The
+`native` plugins have their own vendor group, and plugins with no vendor group
+come last with no `###` heading. Vendor `###` groups follow each other with no
+blank line between them; the `##` sections are separated by a blank line.
+`Compressed` is the last header bullet. `Standalone apps` is a flat list — no
+subcategories — and comes before `Presets and user data`.
+
 The plugin list is the same in both scopes: it is built at snapshot time by
-scanning the prefix's VST2/VST3/CLAP roots and stored in the manifest, so the
-log never opens the archive and never depends on the live prefix. A `full`
-snapshot stops after that list (the rest of the prefix is already inside it);
-a `plugins` snapshot adds the preset/user-data and registry sections. Snapshots
-taken before the plugin inventory existed show no plugin section.
+scanning the prefix's VST2/VST3/CLAP roots and the host-native plugin folders,
+with formats merged per plugin, and stored in the manifest, so the log never
+opens the archive and never depends on the live prefix. A `full` snapshot stops
+after that list (the rest of the prefix is already inside it); a `plugins`
+snapshot adds the standalone apps, plugin data/licences, presets/user data and
+registry sections. Snapshots taken before the plugin inventory existed show no
+plugin section.
 
 `snapshot.log` stays in every archive for tools, but the screen no longer shows
 raw byte counts or raw `drive_c/...` paths. The TUI shows the list in the
@@ -206,7 +230,7 @@ Fixes, Plugin library, Prefix snapshots):
 Prefix snapshots
   Keep the last: 3 snapshots                    (←/→ or Enter: 1, 2, 3, 5, 10)
   Compression: fastest                          (←/→ or Enter: fastest, smallest)
-  What to back up: the plugins and their state  (←/→ or Enter: plugins / full)
+  What to back up: the plugins and user data  (←/→ or Enter: plugins / full)
   Snapshot before each install: On              (←/→ or Enter: On / Off)
 ```
 
@@ -217,7 +241,7 @@ arrow does not spawn one write per keystroke.
 
 `r` puts the highlighted row back to its default (`File picker: Default`,
 `Wine runtime: ableton`, `Keep the last: 3 snapshots`, `Compression: fastest`,
-`What to back up: the plugins and their state`, …). `R` resets every value row
+`What to back up: the plugins and user data`, …). `R` resets every value row
 on the page, after a confirmation, and both show a toast naming what was reset.
 The help bar only lists `r` while the cursor is on a resettable row; `R` is
 always listed on these two pages.

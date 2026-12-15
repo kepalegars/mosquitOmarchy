@@ -137,7 +137,7 @@ func TestResetAllRows(t *testing.T) {
 			t.Fatalf("R staged %s = %q, want %q", row, got, want)
 		}
 	}
-	if got := rowDisplay(mm, "backup_scope"); got != "What to back up: the plugins and their state" {
+	if got := rowDisplay(mm, "backup_scope"); got != "What to back up: the plugins and user data" {
 		t.Fatalf("scope row after reset = %q", got)
 	}
 	if mm.toast.Gen() == 0 {

@@ -52,9 +52,9 @@ func TestVstMenuBackupListDisabledWhenEmpty(t *testing.T) {
 
 func TestBackupScopeSettingsRow(t *testing.T) {
 	for scope, want := range map[string]string{
-		"plugins": "What to back up: the plugins and their state",
+		"plugins": "What to back up: the plugins and user data",
 		"full":    "What to back up: the whole prefix",
-		"bogus":   "What to back up: the plugins and their state",
+		"bogus":   "What to back up: the plugins and user data",
 	} {
 		items := settingsItems(Status{BackupScope: scope, BackupKeep: 3, BackupCompression: "smallest"})
 		var got string
@@ -85,7 +85,7 @@ func TestBackupListLabelsShowWhatWasCaptured(t *testing.T) {
 		t.Fatalf("rows = %d, want 2 snapshots + back", len(items))
 	}
 	got := items[0].Display
-	for _, want := range []string{"2026-12-14 11:42", "before-install", "plugins", "4.0 MB", "12 entries"} {
+	for _, want := range []string{"2026-12-14 11:42", "before-install", "the plugins and user data", "4.0 MB", "12 entries"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("first row = %q, missing %q", got, want)
 		}
@@ -109,7 +109,7 @@ func TestBackupConfirmStatesScopeAndSize(t *testing.T) {
 		},
 	}
 	text := backupConfirmText(m)
-	for _, want := range []string{".wine-vst", "the plugins and their state", "before-install",
+	for _, want := range []string{".wine-vst", "the plugins and user data", "before-install",
 		"12", "4.0 MB", "Compression: smallest"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("confirmation missing %q:\n%s", want, text)

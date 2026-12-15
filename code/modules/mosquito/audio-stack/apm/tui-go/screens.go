@@ -33,10 +33,10 @@ func backupConfirmText(m model) string {
 		when = m.backupLabel
 	}
 	return fmt.Sprintf(
-		"Snapshot %s?\n\nScope: %s\nLabel: %s\nEntries: %d\nPayload: %s\nPrefix total: %s (left out: %s)\nCompression: %s\n\nThe archive is written to ~/.local/state/audio-plugin-manager/prefix-backups.",
+		"Snapshot %s?\n\nScope: %s\nLabel: %s\nEntries: %d\nPayload: %s\nPrefix total: %s\nCompression: %s\n\nThe archive is written to ~/.local/state/audio-plugin-manager/prefix-backups.",
 		baseName(m.backupPrefix), backupScopeLabel(m.backupEstimate.scope), when,
 		m.backupEstimate.entries, humanBytes(m.backupEstimate.selected),
-		humanBytes(m.backupEstimate.prefix), humanBytes(m.backupEstimate.excluded),
+		humanBytes(m.backupEstimate.prefix),
 		backupCompressionLabel(m.backupCompression()))
 }
 
@@ -67,7 +67,7 @@ func (m *model) rebuildBackupPicker() {
 		if b.Label != "" {
 			label += " · " + b.Label
 		}
-		label += " · " + b.Scope + " · " + humanBytes(b.Bytes)
+		label += " · " + backupScopeLabel(b.Scope) + " · " + humanBytes(b.Bytes)
 		if b.Entries > 0 {
 			label += fmt.Sprintf(" · %d entries", b.Entries)
 		}

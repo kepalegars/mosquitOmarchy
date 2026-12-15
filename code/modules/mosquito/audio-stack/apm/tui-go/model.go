@@ -461,7 +461,7 @@ func backupScopeLabel(scope string) string {
 	if scope == "full" {
 		return "the whole prefix"
 	}
-	return "the plugins and their state"
+	return "the plugins and user data"
 }
 
 func stepBackupKeep(cur int, forward bool) int {

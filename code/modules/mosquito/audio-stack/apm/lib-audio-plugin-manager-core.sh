@@ -1045,23 +1045,30 @@ prefix_backup_bundle_rel() {
   dirname -- "$rel"
 }
 
-# <prefix> -> JSON [{key,formats:[...]}] for every plugin inside the prefix
+# <prefix> -> JSON [{key,vendor,name,formats:[...]}] for every plugin inside the
+# prefix plus the host-native plugins, formats merged per plugin.
 prefix_backup_plugin_inventory() {
   local prefix="${1%/}" root p rel fmt
-  while IFS= read -r root; do
-    [[ -d $prefix/$root ]] || continue
-    case "$root" in
-      *VST3) fmt=vst3 ;;
-      *CLAP) fmt=clap ;;
-      *)     fmt=vst2 ;;
-    esac
-    find "$prefix/$root" -maxdepth 2 \( -name '*.vst3' -o -name '*.clap' -o -name '*.dll' \) -print0 2>/dev/null |
-      while IFS= read -r -d '' p; do
-        is_runtime_dep_dll "$p" && continue
-        rel="${p#"$prefix/$root/"}"
-        printf '%s\t%s\n' "${rel%.*}" "$fmt"
-      done
-  done < <(prefix_backup_plugin_roots) | sort -u |
+  {
+    while IFS= read -r root; do
+      [[ -d $prefix/$root ]] || continue
+      case "$root" in
+        *VST3) fmt=vst3 ;;
+        *CLAP) fmt=clap ;;
+        *)     fmt=vst2 ;;
+      esac
+      find "$prefix/$root" -maxdepth 2 \( -name '*.vst3' -o -name '*.clap' -o -name '*.dll' \) -print0 2>/dev/null |
+        while IFS= read -r -d '' p; do
+          is_runtime_dep_dll "$p" && continue
+          rel="${p#"$prefix/$root/"}"
+          printf '%s\t%s\n' "${rel%.*}" "$fmt"
+        done
+    done < <(prefix_backup_plugin_roots)
+    while IFS=$'\t' read -r p fmt _loc _enabled; do
+      [[ -n $p ]] || continue
+      printf 'Native/%s\t%s\n' "$(native_plugin_label "$p")" "$fmt"
+    done < <(scan_native_plugins 2>/dev/null || true)
+  } | sort -u |
     awk -F'\t' '
       { f[$1] = f[$1] " " $2 }
       END {
@@ -1074,7 +1081,7 @@ prefix_backup_plugin_inventory() {
     jq -R -s 'split("\n") | map(select(length > 0) | split("\t")
       | {key: .[2], vendor: .[0], name: .[1],
          formats: (.[3] | split(" ") | map(select(length > 0)) | unique
-           | sort_by(if . == "vst2" then 0 elif . == "vst3" then 1 else 2 end))})'
+           | sort_by(if . == "vst2" then 0 elif . == "vst3" then 1 elif . == "clap" then 2 else 3 end))})'
 }
 
 # <prefix> [scope] -> manifest JSON on stdout
@@ -1106,6 +1113,20 @@ prefix_backup_manifest() {
         prefix_backup_bundle_rel "${p#"$prefix"/}"
       done < <(jq -r '.plugins[] | (.files[]?, .standalones[]?)' "$STATE_FILE" 2>/dev/null || true)
     fi
+    # every standalone app executable in Program Files (tracked or not)
+    while IFS= read -r p; do
+      [[ -n $p ]] || continue
+      is_uninstaller "$(basename "$p")" && continue
+      is_native_win_app "$(basename "$p")" && continue
+      rel="${p#"$prefix"/}"
+      skip=false
+      while IFS= read -r root; do
+        [[ $rel == "$root"/* ]] && { skip=true; break; }
+      done < <(prefix_backup_plugin_roots)
+      $skip && continue
+      dirname -- "$rel"
+    done < <(find "$prefix/drive_c/Program Files" "$prefix/drive_c/Program Files (x86)" \
+               -type f -iname '*.exe' 2>/dev/null)
     # presets / plugin state (globs must resolve against the prefix)
     for b in "$prefix"/drive_c/users/*; do
       [[ -d $b ]] || continue
@@ -1175,7 +1196,7 @@ prefix_backup_human() { # bytes -> "1.2 GB", same units as the TUI recap
 prefix_backup_scope_label() {
   case "${1:-plugins}" in
     full) printf 'the whole prefix' ;;
-    *) printf 'the plugins and their state' ;;
+    *) printf 'the plugins and user data' ;;
   esac
 }
 
@@ -1187,21 +1208,19 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
   printf '# Wine prefix snapshot — %s\n\n' "$name"
   printf -- '- Created: %s\n' "$when"
   printf -- '- Scope: %s\n' "$(prefix_backup_scope_label "$scope")"
+  printf -- '- Entries: %s\n' "$(jq -r '.plugins | length' <<<"$manifest")"
   if [[ $archive_bytes =~ ^[0-9]+$ ]]; then
     printf -- '- Compressed: %s\n' "$(prefix_backup_human "$archive_bytes")"
   fi
-  printf -- '- Entries: %s\n' "$(jq -r '.entries | length' <<<"$manifest")"
-  if [[ $scope != full ]]; then
-    printf -- "- Left out: Wine's own files and unrelated apps\n"
-  fi
 
   # One row per plugin, formats merged, the way the installed page reads when
-  # every vendor is expanded. Same section in both scopes.
+  # every vendor is expanded. Same section in both scopes; plugins with no
+  # vendor come last, and vendor groups sit directly under one another.
   if jq -e '.plugins | type == "array"' <<<"$manifest" >/dev/null 2>&1; then
     printf '\n## Plugins (%s)\n' "$(jq -r '.plugins | length' <<<"$manifest")"
-    jq -r '.plugins | sort_by(.vendor, .name)
+    jq -r '.plugins | sort_by(.vendor == "", .vendor, .name)
       | group_by(.vendor)[]
-      | (if .[0].vendor != "" then "\n### \(.[0].vendor)" else "" end),
+      | (if .[0].vendor != "" then "### \(.[0].vendor)" else empty end),
         (.[] | "- \(.name) [\([.formats[] |
           if . == "vst3" then "v3" elif . == "vst2" then "v2" else . end] | join(" "))]")' <<<"$manifest"
   fi
@@ -1210,12 +1229,24 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
   # whole prefix, so those entries are already inside it.
   if [[ $scope != full ]]; then
     rows="$(jq -r '
+      def in_plugin_root:
+        startswith("drive_c/Program Files/Steinberg/VSTPlugins")
+        or startswith("drive_c/Program Files (x86)/Steinberg/VSTPlugins")
+        or startswith("drive_c/Program Files/Common Files/VST3")
+        or startswith("drive_c/Program Files/Common Files/CLAP")
+        or startswith("drive_c/Program Files/Common Files/VST2");
       def group:
-        if startswith("drive_c/users/") then ["1", "Presets and user data"]
-        elif test("\\.reg$") then ["2", "Registry"]
-        else empty end;
+        if in_plugin_root then empty
+        elif startswith("drive_c/Program Files/")
+          or startswith("drive_c/Program Files (x86)/") then ["1", "Standalone apps"]
+        elif startswith("drive_c/ProgramData/") then ["2", "Plugin data and licences"]
+        elif startswith("drive_c/users/") then ["3", "Presets and user data"]
+        elif test("\\.reg$") then ["4", "Registry"]
+        else ["5", "Other files in the prefix"] end;
       def short:
-        if startswith("drive_c/ProgramData/") then sub("^drive_c/ProgramData/"; "")
+        if startswith("drive_c/Program Files (x86)/") then sub("^drive_c/Program Files \\(x86\\)/"; "(x86)/")
+        elif startswith("drive_c/Program Files/") then sub("^drive_c/Program Files/"; "")
+        elif startswith("drive_c/ProgramData/") then sub("^drive_c/ProgramData/"; "")
         elif startswith("drive_c/users/") then sub("^drive_c/users/"; "")
         elif startswith("drive_c/") then sub("^drive_c/"; "")
         else . end;
@@ -1266,7 +1297,7 @@ prefix_backup_prune() { # <archive just written>
 
 prefix_backup_estimate() { # <prefix> [scope]
   prefix_backup_manifest "${1%/}" "${2:-plugins}" |
-    jq '{entries:(.entries | length), selected_bytes, prefix_bytes, excluded_bytes, scope}'
+    jq '{entries:((.plugins // []) | length), selected_bytes, prefix_bytes, excluded_bytes, scope}'
 }
 
 prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
@@ -1313,7 +1344,7 @@ prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
   jq -r '.entries[].path' <<<"$manifest" > "$list" 2>/dev/null || true
   prefix_backup_log_text "$manifest" "compression: ${BACKUP_COMPRESSION:-fastest}" > "$stage/snapshot.log"
 
-  msg "Snapshotting $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.entries|length' <<<"$manifest") entries, ${BACKUP_COMPRESSION:-fastest}…" >&2
+  msg "Snapshotting $(basename "$prefix") — $(prefix_backup_human "$selected") selected, $(jq -r '.plugins | length' <<<"$manifest") plugins, ${BACKUP_COMPRESSION:-fastest}…" >&2
   local ok_tar=1
   if [[ $scope == full ]]; then
     tar -I "$(prefix_backup_zstd)" -cf "$tmp" -C "$(dirname "$prefix")" "$(basename "$prefix")" || ok_tar=0
@@ -1348,7 +1379,7 @@ prefix_backup_entries() { # JSON per backup, newest first
       jq -c --arg archive "$archive" \
         '{archive:$archive, prefix:(.prefix // ""), label:(.label // ""),
           date:(.date // .created // ""), scope:(.scope // "full"),
-          bytes:(.bytes // 0), entries:((.entries // []) | length)}' "$sidecar"
+          bytes:(.bytes // 0), entries:((.plugins // .entries // []) | length)}' "$sidecar"
       continue
     fi
     jq -nc --arg archive "$archive" --arg date "$(date -Iseconds -r "$archive" 2>/dev/null || true)" \
