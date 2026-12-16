@@ -132,6 +132,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
+	m.confirm = m.confirm.SetSize(m.contentSize())
 	switch msg := msg.(type) {
 	case abletonUninstallMsg:
 		if !m.abletonLogSince.IsZero() {

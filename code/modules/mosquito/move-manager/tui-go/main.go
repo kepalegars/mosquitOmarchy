@@ -12,7 +12,7 @@ func main() {
 		fmt.Println("mosquito-move-manager-tui")
 		return
 	}
-	p := tea.NewProgram(initialModel(), tea.WithAltScreen())
+	p := tea.NewProgram(initialModel(), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()
 	removeDiscretionMarker(os.Getpid())
 	if err != nil {

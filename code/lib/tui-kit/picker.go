@@ -758,7 +758,7 @@ func (p Picker) ShortcutsHint() string {
 	if p.searchOpen {
 		return StyleHelp.Render(fmt.Sprintf("search %s · ctrl+k close · esc clear", p.SearchStatus()))
 	}
-	tail := []string{"ctrl+k search", "esc/h/q back", "? help"}
+	tail := []string{"ctrl+k search", "esc/h/q back", "? help", scrollPageHint}
 
 	extras := append([]string{}, p.extraHints...)
 
@@ -790,6 +790,13 @@ func (p Picker) ShortcutsHint() string {
 		return StyleHelp.Render(plain)
 	}
 
+	// Paging goes first: rows and actions matter more in a narrow bar.
+	if idx := indexOf(tail, scrollPageHint); idx >= 0 {
+		tail = append(tail[:idx], tail[idx+1:]...)
+		if lipgloss.Width(fit()) <= w {
+			return StyleHelp.Render(fit())
+		}
+	}
 	if idx := indexOf(tail, "? help"); idx >= 0 {
 		tail = append(tail[:idx], tail[idx+1:]...)
 		if lipgloss.Width(fit()) <= w {
@@ -833,6 +840,16 @@ func (p Picker) Init() tea.Cmd { return nil }
 func (p Picker) Update(msg tea.Msg) (Picker, tea.Cmd) {
 	if !p.ready {
 		return p, nil
+	}
+	if mm, ok := msg.(tea.MouseMsg); ok && mm.Action == tea.MouseActionPress {
+		switch mm.Button {
+		case tea.MouseButtonWheelUp:
+			out, _ := p.advanceUp()
+			return out, nil
+		case tea.MouseButtonWheelDown:
+			out, _ := p.advanceDown()
+			return out, nil
+		}
 	}
 	switch m := msg.(type) {
 	case tea.KeyMsg:
@@ -1159,13 +1176,19 @@ func (p Picker) filterBox() string {
 func (p Picker) FullHelpText() string {
 	base := []string{
 		"↑/k · ↓/j      move (no wrap)",
-		"enter          select the highlighted row",
-		"ctrl+k · /     search the rows on this page",
 	}
 	if p.treeOpen != nil || p.foldKeys {
-		base = append(base, "l              toggle the folder the cursor is in")
+		base = append(base, "enter          select the highlighted row")
 	} else {
-		base[1] = "enter/l        select the highlighted row"
+		base = append(base, "enter/l        select the highlighted row")
+	}
+	base = append(base,
+		"pgup/pgdn · b/f · u/d  page by a screen",
+		"home/end · g/G jump to the first / last row",
+		"ctrl+k · /     search the rows on this page",
+	)
+	if p.treeOpen != nil || p.foldKeys {
+		base = append(base, "l              toggle the folder the cursor is in")
 	}
 	base = append(base,
 		"esc/h/q · ctrl+c cancel / back",

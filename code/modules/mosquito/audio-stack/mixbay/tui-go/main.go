@@ -28,7 +28,7 @@ func main() {
 	if err := os.WriteFile(pid, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err == nil {
 		defer os.Remove(pid)
 	}
-	p := tea.NewProgram(initialModel(), tea.WithAltScreen(), tea.WithReportFocus())
+	p := tea.NewProgram(initialModel(), tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "mosquito-mixbay-tui:", err)
 		os.Exit(1)

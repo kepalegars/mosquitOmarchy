@@ -36,53 +36,9 @@ func (p navPicker) WithSearchState(open bool, query string) navPicker {
 }
 
 func (p navPicker) Update(msg tea.Msg) (navPicker, tea.Cmd) {
-	if km, ok := msg.(tea.KeyMsg); ok {
-		switch km.String() {
-		case "down", "j", "pgdown", "f", "d":
-			return p.step(1), nil
-		case "up", "k", "pgup", "b", "u":
-			return p.step(-1), nil
-		case "home", "g":
-			return p.selectFirst(), nil
-		case "end", "G":
-			return p.selectLast(), nil
-		}
-	}
 	var cmd tea.Cmd
 	p.Picker, cmd = p.Picker.Update(msg)
 	return p, cmd
-}
-
-func (p navPicker) step(dir int) navPicker {
-	cur := p.selectedIndex()
-	for i := cur + dir; i >= 0 && i < len(p.items); i += dir {
-		if p.items[i].Disabled {
-			continue
-		}
-		p.Picker = p.Picker.SelectIndex(i)
-		return p
-	}
-	return p
-}
-
-func (p navPicker) selectFirst() navPicker {
-	for i := 0; i < len(p.items); i++ {
-		if !p.items[i].Disabled {
-			p.Picker = p.Picker.SelectIndex(i)
-			return p
-		}
-	}
-	return p
-}
-
-func (p navPicker) selectLast() navPicker {
-	for i := len(p.items) - 1; i >= 0; i-- {
-		if !p.items[i].Disabled {
-			p.Picker = p.Picker.SelectIndex(i)
-			return p
-		}
-	}
-	return p
 }
 
 func (p navPicker) Index() int {

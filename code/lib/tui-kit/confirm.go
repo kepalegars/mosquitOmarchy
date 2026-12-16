@@ -28,6 +28,49 @@ type Confirm struct {
 	ListTitle   string
 	ListMaxRows int
 	listTop     int
+	msgTop      int
+	w, h        int
+}
+
+// SetSize caps the dialog to the host terminal so the buttons stay reachable;
+// the message and the list scroll inside it.
+func (c Confirm) SetSize(w, h int) Confirm {
+	c.w, c.h = w, h
+	return c
+}
+
+func (c Confirm) modalInnerHeight() int {
+	if c.h <= 0 {
+		return 0
+	}
+	h := c.h - 4 // border + vertical padding
+	if h < 1 {
+		h = 1
+	}
+	return h
+}
+
+func (c Confirm) effectiveListRows() int {
+	n := c.ListMaxRows
+	if n > len(c.List) {
+		n = len(c.List)
+	}
+	if c.h > 0 {
+		max := c.modalInnerHeight() - 4 // 1 message row, 2 blanks, 1 buttons row
+		if c.ListTitle != "" {
+			max--
+		}
+		if len(c.List) > n {
+			max-- // the "… of N" line
+		}
+		if max < 1 {
+			max = 1
+		}
+		if n > max {
+			n = max
+		}
+	}
+	return n
 }
 
 func (c Confirm) SetList(title string, lines []string, maxRows int) Confirm {
@@ -42,14 +85,14 @@ func (c Confirm) SetList(title string, lines []string, maxRows int) Confirm {
 }
 
 func (c Confirm) listScrollable() bool {
-	return len(c.List) > c.ListMaxRows
+	return len(c.List) > c.effectiveListRows()
 }
 
 func (c Confirm) listBounds() (from, to int) {
 	if len(c.List) == 0 {
 		return 0, 0
 	}
-	n := c.ListMaxRows
+	n := c.effectiveListRows()
 	if n > len(c.List) {
 		n = len(c.List)
 	}
@@ -74,6 +117,65 @@ func (c Confirm) scrollList(dir int) Confirm {
 	}
 	if dir > 0 && to < len(c.List) {
 		c.listTop = from + 1
+	}
+	return c
+}
+
+func (c Confirm) messageWidth() int {
+	w := 72
+	if c.w > 0 && c.w-6 < w {
+		w = c.w - 6
+	}
+	if w < 10 {
+		w = 10
+	}
+	return w
+}
+
+func (c Confirm) messageLines() []string {
+	return strings.Split(wrapLines(c.Message, c.messageWidth()), "\n")
+}
+
+func (c Confirm) messageRows() int {
+	if c.h <= 0 {
+		return len(c.messageLines())
+	}
+	listBlock := 0
+	if len(c.List) > 0 {
+		listBlock = c.effectiveListRows()
+		if c.ListTitle != "" {
+			listBlock++
+		}
+		if c.listScrollable() {
+			listBlock++
+		}
+	}
+	blanks := 1
+	if len(c.List) > 0 {
+		blanks = 2
+	}
+	rows := c.modalInnerHeight() - blanks - 1 - listBlock
+	if rows < 1 {
+		rows = 1
+	}
+	return rows
+}
+
+func (c Confirm) messageScrollable() bool {
+	return len(c.messageLines()) > c.messageRows()
+}
+
+func (c Confirm) scrollMessage(dir int) Confirm {
+	if !c.messageScrollable() {
+		return c
+	}
+	max := len(c.messageLines()) - c.messageRows()
+	c.msgTop += dir
+	if c.msgTop > max {
+		c.msgTop = max
+	}
+	if c.msgTop < 0 {
+		c.msgTop = 0
 	}
 	return c
 }
@@ -120,7 +222,23 @@ func (c Confirm) buttonCount() int {
 
 func (c Confirm) Init() tea.Cmd { return nil }
 
+func (c Confirm) scrollVertical(dir int) Confirm {
+	if c.listScrollable() {
+		return c.scrollList(dir)
+	}
+	return c.scrollMessage(dir)
+}
+
 func (c Confirm) Update(msg tea.Msg) (Confirm, tea.Cmd) {
+	if mm, ok := msg.(tea.MouseMsg); ok && mm.Action == tea.MouseActionPress {
+		switch mm.Button {
+		case tea.MouseButtonWheelUp:
+			return c.scrollVertical(-1), nil
+		case tea.MouseButtonWheelDown:
+			return c.scrollVertical(1), nil
+		}
+		return c, nil
+	}
 	km, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return c, nil
@@ -142,15 +260,25 @@ func (c Confirm) Update(msg tea.Msg) (Confirm, tea.Cmd) {
 		c.focus = (c.focus + 1) % c.buttonCount()
 		return c, nil
 	case "up", "k":
-		return c.scrollList(-1), nil
+		return c.scrollVertical(-1), nil
 	case "down", "j":
-		return c.scrollList(1), nil
-	case "home":
-		c.listTop = 0
-		return c, nil
-	case "end":
+		return c.scrollVertical(1), nil
+	case "pgup":
+		return c.scrollMessage(-c.messageRows()), nil
+	case "pgdown":
+		return c.scrollMessage(c.messageRows()), nil
+	case "home", "g":
 		if c.listScrollable() {
-			c.listTop = len(c.List) - c.ListMaxRows
+			c.listTop = 0
+		} else {
+			c.msgTop = 0
+		}
+		return c, nil
+	case "end", "G":
+		if c.listScrollable() {
+			c.listTop = len(c.List) - c.effectiveListRows()
+		} else if c.messageScrollable() {
+			c.msgTop = len(c.messageLines()) - c.messageRows()
 		}
 		return c, nil
 	case "enter", "l":
@@ -164,6 +292,22 @@ func (c Confirm) Update(msg tea.Msg) (Confirm, tea.Cmd) {
 		}
 	}
 	return c, nil
+}
+
+func (c Confirm) messageView() string {
+	lines := c.messageLines()
+	rows := c.messageRows()
+	if rows >= len(lines) {
+		return strings.Join(lines, "\n")
+	}
+	top := c.msgTop
+	if max := len(lines) - rows; top > max {
+		top = max
+	}
+	if top < 0 {
+		top = 0
+	}
+	return strings.Join(lines[top:top+rows], "\n")
 }
 
 func (c Confirm) View() string {
@@ -184,7 +328,7 @@ func (c Confirm) View() string {
 	parts = append(parts, btn(c.YesLabel, yesFocus))
 	buttons := lipgloss.JoinHorizontal(lipgloss.Top, intersperse(parts, "  ")...)
 	// line at 72 columns (the same width the layout caps content at).
-	body := lipgloss.NewStyle().Foreground(ColorOnSurface).Render(wrapLines(c.Message, 72))
+	body := lipgloss.NewStyle().Foreground(ColorOnSurface).Render(c.messageView())
 	if len(c.List) > 0 {
 		from, to := c.listBounds()
 		rows := make([]string, 0, to-from+2)
@@ -271,6 +415,9 @@ func intersperse(parts []string, sep string) []string {
 func (c Confirm) ShortcutsHint() string {
 	if c.listScrollable() {
 		return StyleHelp.Render("↑/↓ scroll list · ←/→ choose · enter/l submit · esc/h/q back")
+	}
+	if c.messageScrollable() {
+		return StyleHelp.Render(ScrollHint + " · ←/→ choose · enter/l submit · esc/h/q back")
 	}
 	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h/q back")
 }

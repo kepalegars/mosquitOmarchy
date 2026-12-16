@@ -81,22 +81,31 @@ type InfoCopiedMsg struct {
 func (i Info) Init() tea.Cmd { return nil }
 
 func (i Info) Update(msg tea.Msg) (Info, tea.Cmd) {
-	if km, ok := msg.(tea.KeyMsg); ok {
-		switch km.String() {
-		case "esc", "enter", "h", "l", "q", "ctrl+c", "backspace":
-			return i, func() tea.Msg { return InfoDismissedMsg{} }
-		case "c":
-			body := i.text
-			return i, func() tea.Msg {
-				n, err := copyToClipboard(body)
-				return InfoCopiedMsg{Bytes: n, Err: err}
-			}
-		}
+	km, ok := msg.(tea.KeyMsg)
+	if !ok {
 		var cmd tea.Cmd
 		i.viewport, cmd = i.viewport.Update(msg)
 		return i, cmd
 	}
-	return i, nil
+	switch km.String() {
+	case "esc", "enter", "h", "l", "q", "ctrl+c", "backspace":
+		return i, func() tea.Msg { return InfoDismissedMsg{} }
+	case "c":
+		body := i.text
+		return i, func() tea.Msg {
+			n, err := copyToClipboard(body)
+			return InfoCopiedMsg{Bytes: n, Err: err}
+		}
+	case "home", "g":
+		i.viewport.GotoTop()
+		return i, nil
+	case "end", "G":
+		i.viewport.GotoBottom()
+		return i, nil
+	}
+	var cmd tea.Cmd
+	i.viewport, cmd = i.viewport.Update(msg)
+	return i, cmd
 }
 
 func copyToClipboard(text string) (int, error) {
@@ -137,7 +146,7 @@ func (i Info) View() string {
 func (i Info) ShortcutsHint() string {
 	scrollable := i.viewport.Height > 0 && i.viewport.TotalLineCount() > i.viewport.Height
 	if scrollable {
-		return StyleHelp.Render("↑/↓ or j/k scroll · c copy · esc/h/q/enter/l to continue")
+		return StyleHelp.Render(ScrollHint + " · c copy · esc/h/q/enter/l to continue")
 	}
 	return StyleHelp.Render("c copy · esc/h/q/enter/l to continue")
 }

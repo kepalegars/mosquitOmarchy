@@ -1020,6 +1020,7 @@ func (m *model) setPickerIndex(next tuikit.Picker, idx int) {
 }
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.confirm = m.confirm.SetSize(m.contentSize())
 	if km, ok := msg.(tea.KeyMsg); ok && km.String() != "ctrl+c" {
 		if pickerListScreen(m.top()) && (m.picker.Searching() || km.String() == "ctrl+k" || km.String() == "/") {
 			var cmd tea.Cmd

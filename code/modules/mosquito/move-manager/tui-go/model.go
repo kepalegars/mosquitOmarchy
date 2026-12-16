@@ -443,6 +443,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.discretion {
 		return m, nil
 	}
+	m.confirm = m.confirm.SetSize(m.contentSize())
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height

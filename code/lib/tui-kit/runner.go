@@ -161,8 +161,11 @@ func (r Runner) Update(msg tea.Msg) (Runner, tea.Cmd) {
 			return r, waitForRunnerActivity(r.lines, r.result)
 		}
 		r.output = append(r.output, m.Text)
+		atBottom := r.viewport.Height <= 0 || r.viewport.AtBottom()
 		r.viewport.SetContent(strings.Join(r.output, "\n"))
-		r.viewport.GotoBottom()
+		if atBottom {
+			r.viewport.GotoBottom()
+		}
 		return r, waitForRunnerActivity(r.lines, r.result)
 	case RunnerDoneMsg:
 		r.done = true
@@ -175,6 +178,16 @@ func (r Runner) Update(msg tea.Msg) (Runner, tea.Cmd) {
 		var cmd tea.Cmd
 		r.spinner, cmd = r.spinner.Update(m)
 		return r, cmd
+	}
+	if km, ok := msg.(tea.KeyMsg); ok {
+		switch km.String() {
+		case "home", "g":
+			r.viewport.GotoTop()
+			return r, nil
+		case "end", "G":
+			r.viewport.GotoBottom()
+			return r, nil
+		}
 	}
 	var cmd tea.Cmd
 	r.viewport, cmd = r.viewport.Update(msg)
@@ -196,8 +209,15 @@ func (r Runner) View() string {
 }
 
 func (r Runner) ShortcutsHint() string {
+	scrollable := r.viewport.Height > 0 && r.viewport.TotalLineCount() > r.viewport.Height
 	if r.done {
+		if scrollable {
+			return StyleHelp.Render(ScrollHint + " · enter/l · esc/h/q continue")
+		}
 		return StyleHelp.Render("enter/l · esc/h/q continue")
+	}
+	if scrollable {
+		return StyleHelp.Render(ScrollHint + " · esc/h/q cancel")
 	}
 	return StyleHelp.Render("esc/h/q cancel")
 }

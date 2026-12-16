@@ -143,7 +143,7 @@ func main() {
 	if len(files) == 0 {
 		return
 	}
-	p := tea.NewProgram(newModel(files), tea.WithAltScreen())
+	p := tea.NewProgram(newModel(files), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	final, err := p.Run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "mosquitomarchy-audio-convert:", err)

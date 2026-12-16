@@ -66,6 +66,12 @@ func (c InfoConfirm) Update(msg tea.Msg) (InfoConfirm, tea.Cmd) {
 		return c, nil
 	case "enter", "l":
 		return c, func() tea.Msg { return ConfirmResultMsg{Yes: c.yesFocus} }
+	case "home", "g":
+		c.viewport.GotoTop()
+		return c, nil
+	case "end", "G":
+		c.viewport.GotoBottom()
+		return c, nil
 	}
 	var cmd tea.Cmd
 	c.viewport, cmd = c.viewport.Update(msg)
@@ -89,5 +95,8 @@ func (c InfoConfirm) View() string {
 }
 
 func (c InfoConfirm) ShortcutsHint() string {
+	if c.viewport.Height > 0 && c.viewport.TotalLineCount() > c.viewport.Height {
+		return StyleHelp.Render(ScrollHint + " · ←/→ choose · enter/l submit · esc/h/q back")
+	}
 	return StyleHelp.Render("←/→ choose · enter/l submit · esc/h/q back")
 }

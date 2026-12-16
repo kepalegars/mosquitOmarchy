@@ -377,48 +377,20 @@ and the activation-prompt cases.
 
 ## Project hygiene / regression
 
-- [ ] **Uniform scrolling in every mosquito TUI** (audit 2026-12-15; no code
-      changed yet — this is the report, do not redo the reading). Scrollable
-      surfaces and who implements them:
-      - `tui-kit` `Info`, `InfoConfirm`, `Runner`: `bubbles/viewport`.
-      - `tui-kit` `Confirm` list: hand-rolled `listTop` window.
-      - `tui-kit` `Picker`/`FolderTree`: `bubbles/list` paginator.
-      - mixbay EVO preset picker: hand-rolled `fileScroll`.
-      Vertical movement is the one uniform thing: `↑/↓` and `j/k` work on all
-      of them (and on `LogRecap`, which is an `Info`). Everything else differs:
-      - `PgUp/PgDn`, `b/f`, `u/d` move **one row** in the main TUI and
-        move-manager because `code/main tui/go/navpicker.go:48-64` and
-        `code/modules/mosquito/move-manager/tui-go/navpicker.go:33-49`
-        override them. APM, mixbay, live-mode and nautilus use the raw Picker
-        and page normally.
-      - `home/end/g/G`: absent from Info/InfoConfirm/Runner (viewport v1.0.0
-        binds none), `home/end` only in Confirm, all four in Picker.
-      - `h`/`l` are not scrolling: Info closes, InfoConfirm cancels/submits,
-        Picker cancels/folds/selects. Pressing `h` to "page left" leaves the
-        screen.
-      - The mouse wheel never arrives: no app enables
-        `tea.WithMouseCellMotion`.
-      - `Runner` calls `SetContent`+`GotoBottom` on every output line
-        (`runner.go:163-165`), so a live log cannot be scrolled until the
-        command stops writing.
-      - `Confirm` only scrolls its list, never its message, and has no
-        `SetSize`; the hosts guess the row count with three formulas
-        (`h-10` capped 14 in the main TUI, `h-14` min 3 in APM, fixed 8
-        elsewhere), so `FrameScreen` can clip the No/Yes buttons on a short
-        terminal.
-      - Hints under-report: Info said only `↑/↓` (now `↑/↓ or j/k`),
-        InfoConfirm and Runner never mention scrolling, Picker omits paging
-        and home/end.
-      - Filter mode on the main TUI search pages and mixbay's library turns
-        `j/k/h/l/q/g/G` into typed text with no warning.
-      - EVO preset picker: `↑/↓`/`j/k` only; `tab`/`shift+tab` also step,
-        unlisted.
-      Fix order: (1) drop the page-key override in both `navpicker.go` so the
-      two biggest apps page like the rest; (2) one shared scroll-hint string in
-      `tui-kit` reused by Info/InfoConfirm/Runner/Picker; (3) `Confirm.SetSize`
-      plus a scrolling message; (4) add `home/end/g/G` to the viewport widgets;
-      (5) opt into mouse wheel. Tests: one key-map test per widget and a
-      short-terminal Confirm test (buttons must stay reachable).
+- [x] **Uniform scrolling in every mosquito TUI** (done 2026-12-16). The two
+      `navpicker.go` page-key overrides are gone, so pgup/pgdn, b/f, u/d page
+      in the main TUI and move-manager like everywhere else. `tui-kit/scroll.go`
+      holds the one scroll hint reused by Info, InfoConfirm, Runner, Confirm and
+      Picker (full help lists paging and jumps). `Confirm.SetSize` caps the
+      dialog to the terminal, scrolls its message with ↑/↓, pgup/pgdn, g/G and
+      keeps the No/Yes buttons on screen; every host sizes it on each update.
+      Info, InfoConfirm and Runner bind home/end/g/G. Every app starts with
+      `tea.WithMouseCellMotion()`, and Picker/Confirm/Info/Runner scroll on the
+      wheel. Runner no longer yanks a live log back to the bottom while it is
+      scrolled up. Covered by `tui-kit/scroll_test.go` (key map per widget,
+      short-terminal Confirm, wheel). Still hand-rolled, left as is: mixbay's
+      EVO preset picker (`fileScroll`, ↑/↓/j/k plus tab/shift+tab), which is a
+      card editor rather than a tui-kit list.
 
 - [ ] **Create the remote per-module repos** (monorepo canonical + generated
       mirrors): add `modules.json` (module id → path → remote → tag prefix),
