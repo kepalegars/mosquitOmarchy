@@ -661,13 +661,6 @@ st_touchpad(){
   fi
   echo ok
 }
-st_mx_master(){
-  command -v logid >/dev/null 2>&1 || { echo missing; return; }
-  [[ -f /etc/logid.cfg ]] || { echo missing; return; }
-  grep -qF -- "mosquitOmarchy-mx-master" /etc/logid.cfg || { echo partial; return; }
-  systemctl is-enabled logid >/dev/null 2>&1 || { echo partial; return; }
-  echo ok
-}
 st_keepassxc(){
   [[ -x /usr/bin/keepassxc ]] || { echo missing; return; }
   python3 - <<'PY' || { echo partial; return; }
@@ -933,7 +926,6 @@ MODULES=(
   "mega-caffeine:Coffee mode (mega-caffeine) — laptop closed without sleeping, red tint, natural-language durations"
   "achraf67:'Achraf67' visual theme (colors, icons, wallpaper)"
   "touchpad:Touchpad (pointer acceleration, sensitivity + kinetic scrolling — external mouse is not affected)"
-  "mx-master:MX Master (any model) — DPI/ratchet scroll via logiops, no SUPER remap (avoids stuck Windows key)"
   "keepassxc:KeePassXC as your password manager + KeePassXC-Browser integration (Firefox/Zen and Chromium). Omarchy's keyring is left INTACT — LibreSecret apps (Chromium Safe Storage, kDrive, …) keep using gnome-keyring, so no 'KeePassXC requests access to Chromium Safe Storage' prompt and apps don't lose their login. Browser link: the native-messaging manifests are installed; finish by ticking the browsers in KeePassXC → Settings → Browser Integration and clicking Connect in the extension. On FIRST KeePassXC launch choose YOUR .kdbx: the install pins it into keepassxc.ini so every launch opens THAT database. Opt into replacing gnome-keyring with 'setup-keepassxc-integration.sh --secret-service'."
   "mosquitomarchy-update:Update watchdog"
   "superfile:SuperFile — terminal file manager (menu entry + keybind + Omarchy theme)"
@@ -1117,7 +1109,6 @@ handbrake) st_handbrake ;;
     better-pip) st_better_pip ;;
     mega-caffeine) st_mega_caffeine ;;
     touchpad) st_touchpad ;;
-    mx-master) st_mx_master ;;
     keybindings) st_keybindings ;;
     keepassxc) st_keepassxc ;; mosquitomarchy-update) st_mosquitomarchy_update ;;
     achraf67) st_achraf67 ;;
@@ -1172,7 +1163,6 @@ module_of_path(){
     code/modules/Plugins/better-pip/*)         echo better-pip ;;
     code/modules/Plugins/reboot-into-windows/*) echo reboot-into-windows ;;
     code/modules/Plugins/touchpad/*)           echo touchpad ;;
-    code/modules/Plugins/mx-master/*)          echo mx-master ;;
     code/modules/Themes/*)                     echo achraf67 ;;
     code/modules/Fixes/fix-ableton-fullscreen.sh) echo ableton-fullscreen ;;
     code/modules/Fixes/fix-bluetooth.sh)          echo bluetooth ;;
@@ -3866,23 +3856,6 @@ un_mixbay(){
     rm -f "$BIN_DIR/mosquito-mixbay" "$BIN_DIR/mosquito-mixbay-actions" "$BIN_DIR/mosquito-mixbay-tui"
   fi
 }
-un_mx_master(){
-  info "Uninstalling MX Master logiops settings (DPI/scroll, no Super remap)"
-  if command -v logid >/dev/null 2>&1 && systemctl is-enabled logid >/dev/null 2>&1; then
-    mq_sudo systemctl disable --now logid >/dev/null 2>&1 && ok "logid.service disabled+stopped" \
-      || warn "logid.service not running/enabled."
-  else
-    ok "logid.service already absent."
-  fi
-  if [[ -f /etc/logid.cfg.bak ]]; then
-    if mq_sudo mv /etc/logid.cfg.bak /etc/logid.cfg; then ok "/etc/logid.cfg restored from backup"; fi
-  elif [[ -f /etc/logid.cfg ]]; then
-    if mq_sudo rm -f /etc/logid.cfg; then ok "/etc/logid.cfg removed"; fi
-  else
-    ok "/etc/logid.cfg already absent."
-  fi
-}
-
 un_keepassxc(){
   info "Uninstalling KeePassXC (database and settings kept)"
   bash "$SCRIPTS/Apps/keepassxc/setup-keepassxc-integration.sh" --remove \
@@ -4128,7 +4101,6 @@ handbrake) un_handbrake ;;
     reboot-into-windows) un_reboot_windows ;;
     achraf67) un_achraf67 ;;
     touchpad) un_touchpad ;;
-    mx-master) un_mx_master ;;
     keepassxc) un_keepassxc ;;
     keybindings) un_keybindings ;;
     mosquitomarchy-update) un_mosquitomarchy_update ;;
@@ -4241,7 +4213,6 @@ BETTER_PIP_DIR="$SCRIPTS/Plugins/better-pip"
 REBOOT_WINDOWS_DIR="$SCRIPTS/Plugins/reboot-into-windows"
 MEGA_CAFFEINE_DIR="$SCRIPTS/mosquito/mega-caffeine"
 TOUCHPAD_DIR="$SCRIPTS/Plugins/touchpad"
-MXMASTER_DIR="$SCRIPTS/Plugins/mx-master"
 SUPERFILE_DIR="$SCRIPTS/Apps/superfile"
 LUCIOLE_DIR="$SCRIPTS/Apps/luciole"
 STRATA_DIR="$SCRIPTS/Apps/strata"
@@ -4667,7 +4638,6 @@ run_luciole(){ bash "$LUCIOLE_DIR/setup-luciole.sh" $([[ $YES == 1 ]] && echo -y
 run_strata(){ bash "$STRATA_DIR/setup-strata.sh" $([[ $YES == 1 ]] && echo -y); }
 run_flea(){ bash "$FLEA_DIR/setup-flea.sh" $([[ $YES == 1 ]] && echo -y); }
 run_zen(){ bash "$ZEN_DIR/setup-zen.sh" $([[ $YES == 1 ]] && echo -y); }
-run_mx_master(){ bash "$MXMASTER_DIR/mx-master.sh" $([[ $YES == 1 ]] && echo -y); }
 run_keepassxc(){
   bash "$SCRIPTS/Apps/keepassxc/setup-keepassxc-integration.sh" $([[ $YES == 1 ]] && echo -y)
 }
@@ -4816,7 +4786,6 @@ exec_modules(){
       mega-caffeine) run_module mega-caffeine run_mega_caffeine ;;
       achraf67) run_module achraf67 run_achraf67 ;;
       touchpad) run_module touchpad run_touchpad ;;
-      mx-master) run_module mx-master run_mx_master ;;
       keepassxc) run_module keepassxc run_keepassxc ;;
       keybindings) run_module keybindings run_keybindings ;;
       mosquitomarchy-update) run_module mosquitomarchy-update run_mosquitomarchy_update ;;
@@ -4849,7 +4818,7 @@ exec_modules(){
 CATEGORIES=(
   "apps|Apps|reaper bitwig ableton-native ableton-wires-wl ableton-wires-x11 guitarpro davinci-resolve spektrafilm extracto douze tidal handbrake signal betterbird whatsapp-native superfile luciole strata flea zen keepassxc"
   "tuis|TUIs|"
-  "plugins|Plugins|battery-management omaskpinpass downloads taskq process-killer better-pip reboot-into-windows touchpad mx-master"
+  "plugins|Plugins|battery-management omaskpinpass downloads taskq process-killer better-pip reboot-into-windows touchpad"
   "fixes|Fixes|"
   "tweaks|Tweaks|"
   "mosquito|mosquito|"

@@ -362,11 +362,6 @@ and the activation-prompt cases.
 
 ## System modules
 
-- [ ] mx-master: run `./mosquitomarchy-setup.sh` and pick `mx-master` (or
-      `sudo bash code/modules/Plugins/mx-master/mx-master.sh`), then verify logiops
-      and the thumb-gesture button on the real device (pending user sudo/live
-      check).
-
 ## Project hygiene / regression
 
 - [x] **Uniform scrolling in every mosquito TUI** (done 2026-12-16). The two

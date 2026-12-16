@@ -149,7 +149,6 @@ The project's own layer: the manager itself, and the desktop-hardware modules.
 | `mosquitomarchy` | This TUI (built from the Go sources in the repo), its dispatcher, menu entry, float rule and post-boot hook; first launch offers the optional `SUPER+ALT+M` shortcut | [README](code/main%20tui/README.md) |
 | `mosquitomarchy-update` | The update watchdog (scripts repo first, then Omarchy) | [README](code/main%20tui/update/README.md) |
 | `touchpad` | Touchpad acceleration, sensitivity, scroll factor, and optional kinetic scrolling | [notes](code/modules/Plugins/touchpad/touchpad.md) |
-| `mx-master` | MX Master DPI + ratchet scroll (no `SUPER` remap — avoids stuck Windows key) | [notes](code/modules/Plugins/mx-master/mx-master.md) |
 | `reboot-into-windows` | System menu entry: find the UEFI Windows Boot Manager, 15 s yes/no countdown, arm BootNext for the next boot only, reboot | [README](code/modules/Plugins/reboot-into-windows/README.md) |
 
 Folder layout and the module that was removed live in the
@@ -161,9 +160,6 @@ Folder layout and the module that was removed live in the
 | Module | Installs | Doc |
 |---|---|---|
 | `achraf67` | An Omarchy theme built from an image in `Themes/Wallpapers/` | [README](code/modules/Themes/README.md) |
-
-`touchpad` and `mx-master` compose: each ships its own `hl.device` block, handles only its
-own device, and never touches the other.
 
 ### Language models
 
@@ -382,7 +378,7 @@ the `default` line in `VERSIONS`.
 line when that script changes. The maturity shown follows the script's state: 1.x for a
 stable, feature-rich installer, 0.9 for one still awaiting real-hardware/user verification
 (live-mode, douze, spektrafilm), 0.0–0.2 for beta or brand-new scripts
-(touchpad and mx-master are v0.0.2 "MEGA BETA", Ableton Move v0.6, ableton-native 0.2,
+(touchpad is v0.0.2 "MEGA BETA", Ableton Move v0.6, ableton-native 0.2,
 strata 0.1). Two different numbers describe two different scripts, not two different
 installations; the comparison that matters for the update zone is still against GitHub.
 

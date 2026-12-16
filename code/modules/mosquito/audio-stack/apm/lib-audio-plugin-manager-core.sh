@@ -1232,8 +1232,9 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
     win_rows="$(jq -r '
       .plugins
       | map(select(((.vendor // "") != "Native") and (((.key // "") | startswith("Native/")) | not)))
-      | sort_by((.vendor // "") == "", (.vendor // ""), .name)
-      | group_by(.vendor // "")[]
+      | sort_by(.name)
+      | group_by(.vendor // "")
+      | sort_by((.[0].vendor // "") == "", (.[0].vendor // ""))[]
       | (if (.[0].vendor // "") != "" then "### \(.[0].vendor)" else empty end),
         (.[] | "- \(.name) [\([.formats[] |
           if . == "vst3" then "v3" elif . == "vst2" then "v2" else . end] | join(" "))]")' <<<"$manifest")"
@@ -1342,9 +1343,29 @@ prefix_backup_estimate() { # <prefix> [scope]
     jq '{entries:((.plugins // []) | length), selected_bytes, prefix_bytes, excluded_bytes, scope}'
 }
 
+prefix_backup_label_taken() { # <prefix> <label>
+  local prefix="${1%/}" label="${2:-}" dir sidecar p l
+  label="${label#"${label%%[![:space:]]*}"}"
+  label="${label%"${label##*[![:space:]]}"}"
+  [[ -n $label ]] || return 1
+  dir="$(prefix_backup_dir)"
+  [[ -d $dir ]] || return 1
+  while IFS= read -r sidecar; do
+    p="$(jq -r '.prefix // ""' "$sidecar" 2>/dev/null || true)"
+    [[ "${p%/}" == "$prefix" ]] || continue
+    l="$(jq -r '.label // ""' "$sidecar" 2>/dev/null || true)"
+    [[ $l == "$label" ]] && return 0
+  done < <(find "$dir" -maxdepth 1 -type f -name '*.json' 2>/dev/null | sort)
+  return 1
+}
+
 prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
   local prefix="${1%/}" label="${2:-}" scope="${3:-${BACKUP_SCOPE:-plugins}}"
   [[ -d $prefix ]] || { warn "prefix not found: $prefix"; return 1; }
+  if prefix_backup_label_taken "$prefix" "$label"; then
+    warn "a snapshot named '$label' already exists for $(basename "$prefix") — choose another name"
+    return 1
+  fi
   command -v tar >/dev/null 2>&1 || { warn "tar not found"; return 1; }
   command -v zstd >/dev/null 2>&1 || { warn "zstd not found (needed for tar -I zstd)"; return 1; }
   apm_prefix_blocked "$prefix" && {
@@ -3087,6 +3108,115 @@ open_folder_path() {
   return 0
 }
 
+reaper_real_daw_running() {
+  local pid exe
+  while IFS= read -r pid; do
+    [[ -n $pid ]] || continue
+    exe="$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)"
+    [[ -n $exe ]] || continue
+    [[ "$(basename "$(dirname "$exe")")" == "REAPER" ]] && return 0
+  done < <(pgrep -x reaper 2>/dev/null || true)
+  return 1
+}
+
+reaper_cache_names_for() {
+  local p="$1" base stem
+  base="$(basename -- "${p%/}")"
+  base="${base%.hidden}"
+  base="${base%.disabled}"
+  printf '%s\n' "$base" "${base// /_}"
+  case "${base,,}" in
+    *.dll)
+      stem="${base%.*}"
+      printf '%s\n' "$stem.so" "${stem// /_}.so"
+      ;;
+  esac
+}
+
+reaper_filter_cache_file() { # <vst|clap> <file> <names> -> "changed removed"
+  local kind="$1" file="$2" names="$3" tmp mode before after
+  tmp="$(mktemp "${file}.tmp.XXXXXX")" || { printf '0 0\n'; return 0; }
+  if [[ $kind == clap ]]; then
+    REAPER_NAMES="$names" awk '
+      BEGIN {
+        n = split(ENVIRON["REAPER_NAMES"], arr, "\n")
+        for (i = 1; i <= n; i++) if (arr[i] != "") want[tolower(arr[i])] = 1
+      }
+      function target(line,   s) {
+        s = line
+        if (s !~ /^\[/) return 0
+        sub(/^\[/, "", s)
+        sub(/\].*$/, "", s)
+        return (tolower(s) in want)
+      }
+      /^\[/ { skip = target($0); if (!skip) print; next }
+      { if (!skip) print }
+    ' "$file" > "$tmp" || { rm -f "$tmp"; printf '0 0\n'; return 0; }
+  else
+    REAPER_NAMES="$names" awk '
+      BEGIN {
+        n = split(ENVIRON["REAPER_NAMES"], arr, "\n")
+        for (i = 1; i <= n; i++) if (arr[i] != "") want[tolower(arr[i])] = 1
+      }
+      {
+        line = $0
+        if (line ~ /^[[:space:]]*$/ || line ~ /^\[/) { print; next }
+        key = line
+        sub(/=.*/, "", key)
+        sub(/<.*/, "", key)
+        if (!(tolower(key) in want)) print
+      }
+    ' "$file" > "$tmp" || { rm -f "$tmp"; printf '0 0\n'; return 0; }
+  fi
+  if cmp -s "$file" "$tmp"; then
+    rm -f "$tmp"
+    printf '0 0\n'
+    return 0
+  fi
+  before="$(wc -l < "$file" 2>/dev/null || echo 0)"
+  after="$(wc -l < "$tmp" 2>/dev/null || echo 0)"
+  mode="$(stat -c %a "$file" 2>/dev/null || echo 644)"
+  if ! chmod "$mode" "$tmp" || ! mv -f "$tmp" "$file"; then
+    rm -f "$tmp"
+    printf '0 0\n'
+    return 0
+  fi
+  printf '1 %s\n' "$((before - after))"
+}
+
+reaper_forget_json() { # <plugin path>... -> JSON summary
+  local p names="" res file files_json='[]' cfg="$HOME/.config/REAPER"
+  local changed=0 removed=0
+  local -a files=()
+  for p in "$@"; do
+    [[ -n $p ]] || continue
+    names+="$(reaper_cache_names_for "$p")"$'\n'
+  done
+  if reaper_real_daw_running; then
+    jq -nc --arg message "press F5 in the FX browser" \
+      '{running:true,changed:0,removed:0,files:[],message:$message}'
+    return 0
+  fi
+  for file in "$cfg/reaper-vstplugins64.ini" "$cfg/reaper-clap-linux-x86_64.ini"; do
+    [[ -f $file ]] || continue
+    case "$file" in
+      *reaper-clap-*) res="$(reaper_filter_cache_file clap "$file" "$names")" ;;
+      *)              res="$(reaper_filter_cache_file vst "$file" "$names")" ;;
+    esac
+    removed=$((removed + ${res##* }))
+    if [[ ${res%% *} == 1 ]]; then
+      changed=$((changed + 1))
+      files+=("$file")
+    fi
+  done
+  if ((${#files[@]})); then
+    files_json="$(printf '%s\n' "${files[@]}" | jq -R . | jq -sc .)"
+  fi
+  jq -nc --argjson changed "$changed" --argjson removed "$removed" \
+    --argjson files "$files_json" --arg message "" \
+    '{running:false,changed:$changed,removed:$removed,files:$files,message:$message}'
+}
+
 uninstall_plugin() {
   local -a options=()
   local line f label key st=0
@@ -3241,6 +3371,7 @@ uninstall_target() {
   fi
 
   remove_vst_dir "$target"
+  reaper_forget_json "$target" >/dev/null 2>&1 || true
   post_install "${APM_DEFER_SYNC:-}"
   if [[ -n ${APM_SEEN_FOLDERS:-} && $APM_SEEN_FOLDERS == *"|$winedir|"* ]]; then
     ok "Done"
@@ -3267,6 +3398,7 @@ toggle_vst_plugin_hidden() {
     mv "$entry" "$new" || { err "could not hide $entry"; return 1; }
     ok "hidden: $(basename "$entry")"
   fi
+  reaper_forget_json "$entry" >/dev/null 2>&1 || true
   post_install
   printf '%s\n' "$new"
 }
@@ -3857,6 +3989,7 @@ uninstall_native_plugin() {
   local qdir="$HOME/.cache/audio-plugin-manager-quarantine/$(date +%Y%m%d-%H%M%S)-uninstall"
   mkdir -p "$qdir"
   mv "$entry" "$qdir/" || { err "could not quarantine $entry"; return 1; }
+  reaper_forget_json "$entry" >/dev/null 2>&1 || true
   ok "quarantined: $(basename "$entry") -> $qdir (files go to ~/.cache/audio-plugin-manager-quarantine, nothing is destroyed)"
 }
 
@@ -3875,6 +4008,7 @@ toggle_native_plugin_enabled() {
   else
     new="$entry.disabled"
     mv "$entry" "$new" || { err "could not disable $entry"; return 1; }
+    reaper_forget_json "$entry" >/dev/null 2>&1 || true
     ok "disabled: $(basename "$entry")"
     printf '%s\n' "$new"
   fi

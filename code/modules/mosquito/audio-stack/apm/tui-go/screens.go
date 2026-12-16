@@ -2528,9 +2528,9 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pop()
 				return m, m.enterCmd()
 			}
-			m.backupLabel = res.Value
+			m.backupLabel = strings.TrimSpace(res.Value)
 			m.loading = true
-			return m, fetchBackupEstimate(m.backupPrefix, m.backupScope)
+			return m, fetchBackupEstimate(m.backupPrefix, m.backupScope, m.backupLabel)
 		}
 		var cmd tea.Cmd
 		m.input, cmd = m.input.Update(msg)

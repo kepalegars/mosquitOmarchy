@@ -73,16 +73,14 @@ hyprpm reload
 ```
 
 
-## Together: touchpad + MX Master (or any mouse)
+## Together: touchpad + mouse
 
-Both modules compose without conflict — each writes its OWN marker block in
+A mouse tuning module composes without conflict — each writes its OWN marker block in
 `hyprland.lua` and its OWN device file, applied in any order:
 
 - the **touchpad** module writes `~/.config/hypr/touchpad.lua` with
   `hl.device({ name = <touchpad>, … })` (adaptive / 0.0 / base 0.5; native 1.8 via `input.lua`),
-- the **MX Master** module (or any mouse that picks its own settings) writes
-  `~/.config/hypr/mx-master.lua` with `hl.device({ name = <mouse>, … })`
-  (flat / 1.0 / same as the global mouse block in `input.lua`).
+- a mouse module writes its own file with `hl.device({ name = <mouse>, … })`.
 
 Device blocks are the most specific Hyprland match, so the touchpad always
 gets its settings and the mouse always gets its own — apply either, both, or
@@ -90,6 +88,6 @@ remove either in any order; the live config always reflects it.
 
 The same pattern applies to any pair of pointer devices: write one
 `hl.device` block per device, named after its `hyprctl devices` name. Add
-your own module by copying `code/modules/Plugins/touchpad/touchpad.sh` (or `mx-master.sh`),
+your own module by copying `code/modules/Plugins/touchpad/touchpad.sh`,
 swapping the device name and the values you want. The marker blocks and the
 `require()` line in `hyprland.lua` are independent.

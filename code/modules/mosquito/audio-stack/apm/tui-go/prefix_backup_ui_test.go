@@ -211,6 +211,21 @@ func TestQuarantineConfirmUsesSingularPluralAndMentionsSnapshots(t *testing.T) {
 	}
 }
 
+func TestDuplicateSnapshotNameShowsErrorToast(t *testing.T) {
+	m := model{nav: []screen{scrMain, scrVstMenu, scrPrefixBackupLabel}, w: 100, h: 40}
+	next, _ := m.Update(backupEstimateMsg{err: errAction{msg: `a snapshot named "taken" already exists for .wine-vst — choose another name`}})
+	mm := next.(model)
+	if got := mm.toast.View(); !strings.Contains(got, "already exists") {
+		t.Fatalf("duplicate snapshot toast = %q", got)
+	}
+	if mm.loading {
+		t.Fatal("duplicate snapshot answer left the screen loading")
+	}
+	if got := mm.top(); got != scrPrefixBackupLabel {
+		t.Fatalf("top = %v, want the label prompt to retry", got)
+	}
+}
+
 func TestSettingsQuarantineRowCountsSnapshotsAsParkedEntries(t *testing.T) {
 	var got string
 	for _, it := range settingsItems(Status{QuarantineEntries: 8, QuarantineSnapshots: 2}) {

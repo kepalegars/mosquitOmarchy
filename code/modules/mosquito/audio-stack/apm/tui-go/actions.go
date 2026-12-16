@@ -316,8 +316,11 @@ func fetchBackupList() tea.Cmd {
 	}
 }
 
-func fetchBackupEstimate(prefix, scope string) tea.Cmd {
+func fetchBackupEstimate(prefix, scope, label string) tea.Cmd {
 	return func() tea.Msg {
+		if _, err := runQuick("prefix-backup-label-check", prefix, label); err != nil {
+			return backupEstimateMsg{err: err}
+		}
 		out, err := runQuick("prefix-backup-estimate", prefix, scope)
 		if err != nil {
 			return backupEstimateMsg{err: err}

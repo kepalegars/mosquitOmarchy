@@ -2831,7 +2831,6 @@ _space_pkgs(){
     install:whatsapp-native) printf '%s\n' electron43 ;;
     install:live-mode)   printf '%s\n' qpwgraph ;;
     install:bitwig)      printf '%s\n' bitwig-studio ;;
-    install:mx-master)   printf '%s\n' logiops ;;
     install:davinci|install:davinci-resolve)
       printf '%s\n' gtk3 apr ocl-icd libxcrypt-compat librsvg libgudev glu clinfo unzip curl pciutils ffmpeg
       local opencl
@@ -2876,7 +2875,7 @@ _space_pkgs(){
     uninstall:remove-ai|uninstall:keybindings|\
     uninstall:battery|uninstall:battery-management|uninstall:better-pip|\
     uninstall:mega-caffeine|uninstall:achraf67|\
-    uninstall:touchpad|uninstall:mx-master|uninstall:mixbay|\
+    uninstall:touchpad|uninstall:mixbay|\
     uninstall:ableton-wires-wl|uninstall:ableton-native|uninstall:ableton-move-manager|\
     uninstall:windows-vm|uninstall:omarchy-vm|\
     uninstall:levels-guard|uninstall:mosquitomarchy-update|\

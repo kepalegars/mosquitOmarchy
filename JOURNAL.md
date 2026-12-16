@@ -573,17 +573,11 @@ under active work. The ones currently receiving attention:
   used for real. `setup-vst-manager.sh` has no top-level install/uninstall/status/quit
   menu (linear script) so it didn't get the setup-script-level "Switch interface" addition
   move-manager's setup script got.
-- **`mx-master`** — **new module** (this session): Logitech MX Master (any model) thumb
-  gesture button → **SUPER**, momentary, via **logiops** (`/etc/logid.cfg` with one device
-  block per known MX Master model name, marker `mosquitOmarchy-mx-master`, idempotent, user
-  config backed up to `.bak`). Registered in `setup-customarchy.sh` + both READMEs; sandbox-
-  tested (install/config/status/remove). Live check pending — tracked in `TODO.md`.
-  Also re-verified the earlier "No plugin found in … should be OK, not Yes/No" report: already
+- Also re-verified the earlier "No plugin found in … should be OK, not Yes/No" report: already
   satisfied in the deployed v0.4.0 `vst-manager` (L931 `ui_info`, `okOnly`).
 - **`power-management`** — the `custom.power` panel now couples **ultra-save** with the power
   profile: picking a plan (≠ power-saver) while ultra-save is on turns ultra-save **off** first,
-  then applies the plan (live plugin copy synced). The `mx-master` setup script's right-click
-  launch was also fixed (`chmod +x` — the repo script wasn't executable).
+  then applies the plan (live plugin copy synced).
 - **`audio-stack` (VST Manager) — this session's batch, all deployed:** (1) the plugin list
   still shows the **Readme** when the list is empty, with a precise "No plugin found in …"
   first line; (2) plugin list now updates after installs at any depth — `scan_plugins()`
@@ -1630,7 +1624,7 @@ ultra-save on AC (separate user request). Both re-deployed/hot-reloaded and veri
 
 ---
 
-### 2026-09-13 — VST Manager UX batch + power panel ultra-save coupling + mx-master right-click fix
+### 2026-09-13 — VST Manager UX batch + power panel ultra-save coupling
 
 Four user-reported `vst-manager` polish items, all edited in
 `scripts/apps/audio-stack/vst-manager`, `bash -n` clean, and **re-deployed** to
@@ -1656,46 +1650,7 @@ to another prefix:". Separately this session: **`custom.power` panel** — `setP
 `scripts/power-management/omarchy-plugins/custom.power/Panel.qml` now runs
 `power-helper ultrasave off; omarchy-powerprofiles-set ac|battery <profile>` (instead of only
 the profile set) when ultra-save is on and the chosen plan isn't power-saver; the live
-`~/.config/omarchy/plugins/custom.power/Panel.qml` was re-copied to match. And the
-**mx-master right-click launch** failed because `scripts/mx-master/setup-mx-master.sh` wasn't
-executable — `chmod +x` applied (it was `-rw-r--r--`, so the file manager's "Run as a program"
-refused).
-
-### 2026-09-12 — new `mx-master` module — Logitech MX Master (any model) thumb gesture button → SUPER via logiops
-
-New module `scripts/mx-master/` (registered in `setup-customarchy.sh`: `MODULES`,
-`st_mx_master`, `run_mx_master`, `un_mx_master`, `MXMASTER_DIR`, status dispatch ~L424,
-run dispatch ~L1892; `scripts/README.md` + root `README.md` module tables). What it does:
-installs `logiops` from the AUR if missing (`yay -S --noconfirm logiops`, user-level; root
-parts use `sudo` internally — `install` to `/etc/logid.cfg`, `systemctl enable --now logid`),
-then writes `/etc/logid.cfg` mapping the **thumb gesture button (cid 0xc3)** to
-`KEY_LEFTMETA` as a **momentary** `Keypress` (hold = SUPER held, tap = SUPER tap). Because
-logid only applies the device block whose `name` matches the connected device's HID++ name
-exactly (`Device::_getConfig`, `devices.count(name)`), the config writes **one block per
-known MX Master model name** (`MX Master 3S`, `Wireless Mouse MX Master 3`, `MX Master 3 for
-Mac`, `Wireless Mouse MX Master 2S`, `Wireless Mouse MX Master` — TESTED.md in upstream
-v0.3.5), so any model works with no detection needed; `MX_MASTER_NAME` overrides to a single
-block. The generated file carries the marker `mosquitOmarchy-mx-master` (idempotent:
-rerunning replaces the whole managed file), and a pre-existing user config is backed up once
-to `/etc/logid.cfg.bak` and restored by `--remove`. `--status` reports package/config/service
-plus which configured models are physically connected (proper case-based matching via
-`connected_mx()` reading `/sys/class/hidraw/*/device/uevent` HID_NAME — fixed from a first
-draft that substring-grepped and wrongly marked the base "Wireless Mouse MX Master" as
-connected when an MX Master 3 is present). Defaults are overridable through the environment
-(`MX_MASTER_BUTTON`=0xc3, `MX_MASTER_KEY`=KEY_LEFTMETA, `MX_MASTER_NAME`). Everything but the
-thumb button is left untouched (no smartshift/hires-scroll change). Fully function-tested in
-a sandbox (`/tmp/mxws`) with stubbed `install`/`systemctl`/`sudo`/`yay`: install → generated
-config with all 5 model blocks, rerun idempotent (still 5 blocks), `--status` correct
-(real machine's MX Master 3 marked ●, base model ○), `--remove` disables service + removes
-config. `bash -n` clean on script + orchestrator. Not deployed/built as a desktop entry (it's
-a system daemon; invoked via the orchestrator's module picker like `touchpad`); the user runs
-`setup-customarchy.sh` and picks `mx-master`, or `sudo bash scripts/mx-master/setup-mx-master.sh`.
-
-Also re-verified the separate report "the 'No plugin found in …' prompt should offer OK, not
-Yes/No": already satisfied in the deployed `~/.local/bin/vst-manager` (== repo `scripts/apps/
-audio-stack/vst-manager`): GUI path uses `ui_info` (mosquito.confirm with `okOnly:true`) at
-vst-manager L931, the `warn` at L889 is only the CLI one-shot `status_report` path. No change
-needed.
+`~/.config/omarchy/plugins/custom.power/Panel.qml` was re-copied to match.
 
 ---
 
@@ -2553,7 +2508,7 @@ Changes DEPLOYED to ~/.local/bin. Not committed/pushed yet (explicit request nee
 
 **Follow-up 14 (2026-09-18)**: Regression pass on the JOURNAL todo list (items 3.1–3.7, 3.10, 3.4, 3.5), with two script hardenings.
 
-1. **Orchestrator (3.1)** — `GUI_RUN_EXEC=1 ./setup-customarchy.sh --status`: 16 modules ✓, 3 genuinely absent (davinci, mx-master), 3 partial (apps, achraff, customarchy-update); all 22 `MODULES` have matching `st_*`/`un_*`; move-bin modules all present. Fixed `un_audio`'s purge resolving the REAL plugins root (env override → populated settings dir → legacy `~/VST`) and declared it before the if/else (`set -u` safe). Committed `f1cb21f`.
+1. **Orchestrator (3.1)** — `GUI_RUN_EXEC=1 ./setup-customarchy.sh --status`: 16 modules ✓, 3 genuinely absent (davinci and two others), 3 partial (apps, achraff, customarchy-update); all 22 `MODULES` have matching `st_*`/`un_*`; move-bin modules all present. Fixed `un_audio`'s purge resolving the REAL plugins root (env override → populated settings dir → legacy `~/VST`) and declared it before the if/else (`set -u` safe). Committed `f1cb21f`.
 
 2. **Archive (3.6)** — `archive-customarchy.sh --list-heavy` (Ableton zips 3–4 GB, `install-ableton-latest.run`, Guitar Pro .exe, no DaVinci zips) then `--type=release` to `/tmp` → 370 MB archive; `tar tzf` verified: no logs, backups, `.git`, `.venv` or heavy installers; only the legitimate git-ignored local Bitwig .deb carried. Cleaned up.
 
@@ -2571,13 +2526,13 @@ Changes DEPLOYED to ~/.local/bin. Not committed/pushed yet (explicit request nee
 
 **Follow-up 15 (2026-09-18)**: Interactive launcher menu on `setup-customarchy.sh` + type filter for the apps module + combined fixes README.
 
-1. **Launcher menu** — when you sit in a *terminal* without any flag, `setup-customarchy.sh` now opens a 6-entry menu loop (gum when available, numbered otherwise): `status` (module states with the existing ✓/!/✗ icons) / `update` (explains the update zone, checks GitHub, then re-applies + completes every module interactively) / `setup` (10 categories: Apps, TUIs, Webapps, Plugins, Quick fixes, mosquito, keybindings, LLM, Themes, VMs) / `remove` (per-module uninstall) / `backup/restore` / `quit`. BACKUP/RESTORE now states its function FIRST (where the dated archive lives, its contents incl. KeePassXC+note "never to the repo", GPG AES-256 option, restore = files not packages) before asking what to do — mirroring the update zone. The setup categories map: Apps=reaper audio ableton guitarpro davinci handbrake superfile zen; Plugins=jamjamjam-plugin battery brightness keyboard-backlight touchpad mx-master; LLM=ollama; VMs=windows-vm; TUIs/Webapps→apps module restricted by `--only`; Quick fixes→all FIXES; mosquito→audio-plugin-manager (setup-audio-stack.sh) + move converter; Themes→achraff + wallpaper theme creation; keybindings→its TUI. The step-by-step wizard remains reachable via `-y`/`--update`/the categories. launcher_pick renders menus to stderr so `$()` capture only returns the picked label (first pty test swallowed the item list). pty-tested: main menu, setup submenu, status, backup explanation + submenu, quit; headless `--status`/`--update-repo` unchanged.
+1. **Launcher menu** — when you sit in a *terminal* without any flag, `setup-customarchy.sh` now opens a 6-entry menu loop (gum when available, numbered otherwise): `status` (module states with the existing ✓/!/✗ icons) / `update` (explains the update zone, checks GitHub, then re-applies + completes every module interactively) / `setup` (10 categories: Apps, TUIs, Webapps, Plugins, Quick fixes, mosquito, keybindings, LLM, Themes, VMs) / `remove` (per-module uninstall) / `backup/restore` / `quit`. BACKUP/RESTORE now states its function FIRST (where the dated archive lives, its contents incl. KeePassXC+note "never to the repo", GPG AES-256 option, restore = files not packages) before asking what to do — mirroring the update zone. The setup categories map: Apps=reaper audio ableton guitarpro davinci handbrake superfile zen; Plugins=jamjamjam-plugin battery brightness keyboard-backlight touchpad; LLM=ollama; VMs=windows-vm; TUIs/Webapps→apps module restricted by `--only`; Quick fixes→all FIXES; mosquito→audio-plugin-manager (setup-audio-stack.sh) + move converter; Themes→achraff + wallpaper theme creation; keybindings→its TUI. The step-by-step wizard remains reachable via `-y`/`--update`/the categories. launcher_pick renders menus to stderr so `$()` capture only returns the picked label (first pty test swallowed the item list). pty-tested: main menu, setup submenu, status, backup explanation + submenu, quit; headless `--status`/`--update-repo` unchanged.
 
 2. **`--only=<gui|tui|webapps>`** in `setup-apps.sh` — restricts the selection to one catalog type (used by the TUIs/Webapps launcher categories) and seeds the selection from that type's catalog when the backup has none; `delegate_types` and the extra-candidates loop are scoped to the type. Bad values are rejected.
 
 3. **Module exec loop refactored** into `exec_modules()` (shared by the -y path, --update path and the launcher's update/setup) — no behavior change.
 
-4. **scripts/fixes/README.md** — combined documentation of every fix in the folder: the 5 quick fixes (FIXES array), the display/mx-master/touchpad modules (linking the three detailed .md), the optional Evince→Papers swap, and notes (backlight helper, ids ↔ FIXES mapping).
+4. **scripts/fixes/README.md** — combined documentation of every fix in the folder: the 5 quick fixes (FIXES array), the display/touchpad modules (linking the detailed .md files), the optional Evince→Papers swap, and notes (backlight helper, ids ↔ FIXES mapping).
 
 5. Deprecation answer for the follow-up: there is **no `gui-run.sh`** — only `scripts/gui-run.bash`, and it IS used by the orchestrator (sourced at setup-customarchy.sh:35) plus ~20 scripts; it re-opens a file-manager launch inside foot/xterm so output is visible and the window keeps the "press Enter" prompt. Not deletable.
 

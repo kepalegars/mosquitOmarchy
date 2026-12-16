@@ -485,6 +485,15 @@ case "$cmd" in
     jq -nc --arg archive "$archive" '{archive:$archive}'
     ;;
 
+  prefix-backup-label-check)
+    pfx="${1%/}"; label="${2:-}"
+    if prefix_backup_label_taken "$pfx" "$label"; then
+      printf 'a snapshot named "%s" already exists for %s — choose another name\n' \
+        "$label" "$(basename "$pfx")" >&2
+      exit 1
+    fi
+    ;;
+
   prefix-backup-estimate)
     prefix_backup_estimate "${1:-$(default_prefix)}" "${2:-plugins}"
     ;;
@@ -1107,6 +1116,10 @@ case "$cmd" in
   toggle-vst-hidden)
     new="$(toggle_vst_plugin_hidden "${1:?plugin path required}" | tail -1)"
     jq -nc --arg path "$new" '{path:$path}'
+    ;;
+
+  reaper-forget)
+    reaper_forget_json "$@"
     ;;
 
   *)
