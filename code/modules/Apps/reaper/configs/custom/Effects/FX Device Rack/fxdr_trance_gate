@@ -1,0 +1,42 @@
+desc:Trance Gate (FXDR)
+//tags: rhythmic gate FX Device Rack
+slider1:1<0,1,0.125>Step 1
+slider2:1<0,1,0.125>Step 2
+slider3:1<0,1,0.125>Step 3
+slider4:0<0,1,0.125>Step 4
+slider5:1<0,1,0.125>Step 5
+slider6:1<0,1,0.125>Step 6
+slider7:1<0,1,0.125>Step 7
+slider8:0<0,1,0.125>Step 8
+slider9:1<0,1,0.125>Step 9
+slider10:1<0,1,0.125>Step 10
+slider11:1<0,1,0.125>Step 11
+slider12:0<0,1,0.125>Step 12
+slider13:1<0,1,0.125>Step 13
+slider14:1<0,1,0.125>Step 14
+slider15:1<0,1,0.125>Step 15
+slider16:0<0,1,0.125>Step 16
+slider17:16<1,16,1>Steps
+slider18:2<0,8,1{1/64,1/32,1/16,1/8,1/4,1/2,1 Bar,2 Bars,4 Bars}>Step Length
+slider19:1<0,1,0.001>Depth
+slider20:5<0.1,100,0.1>Smooth (ms)
+slider21:1<0,1,0.0001>-Gate meter
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+g = 1;
+@block
+beat = beat_position;
+beat_step = tempo / (60 * srate);
+step_beats = 0.0625 * (2 ^ slider18);
+a = 1 - exp(-1 / (max(0.1, slider20) * 0.001 * srate));
+abs(g - slider21) > 0.0001 ? (slider21 = g; sliderchange(slider21));
+@sample
+step = floor(beat / step_beats) % max(1, floor(slider17));
+target = 1 - slider19 * (1 - slider(step + 1));
+g += (target - g) * a;
+spl0 *= g; spl1 *= g;
+beat += beat_step;

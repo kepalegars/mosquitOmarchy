@@ -1,0 +1,60 @@
+desc:FXDR Sidechain
+//tags: utility FX Device Rack
+// Sidechain input conditioning (gain, mix, EQ, listen) for MXS Chain,
+// placed right before the plug-in whose sidechain input it feeds.
+slider1:0<-36,24,0.1>Gain (dB)
+slider2:100<0,100,1>Mix (%)
+slider3:0<0,1,1{Off,On}>EQ
+slider4:4<0,5,1{Low Shelf,Peak,High Shelf,Low Pass,Band Pass,High Pass}>EQ Type
+slider5:0.233<0,1,0.001>EQ Frequency (log)
+slider6:0.377<0,1,0.001>EQ Q (log)
+slider7:0<-15,15,0.1>EQ Gain (dB)
+slider8:0<0,1,1{Off,On}>Listen
+slider9:2<2,62,2>-Sidechain Channel
+in_pin:main L
+in_pin:main R
+in_pin:sidechain L
+in_pin:sidechain R
+out_pin:main L
+out_pin:main R
+out_pin:sidechain L
+out_pin:sidechain R
+@init
+function coefs() local(A w0 cs sn al a0 f q) (
+  A = 10 ^ (slider7 / 40);
+  f = min(20 * 1000 ^ slider5, srate * 0.45);
+  q = 0.1 * 180 ^ slider6;
+  w0 = 2 * $pi * f / srate; cs = cos(w0); sn = sin(w0); al = sn / (2 * q);
+  slider4 < 0.5 ? (
+    b0 = A*((A+1)-(A-1)*cs+2*sqrt(A)*al); b1 = 2*A*((A-1)-(A+1)*cs); b2 = A*((A+1)-(A-1)*cs-2*sqrt(A)*al);
+    a0 = (A+1)+(A-1)*cs+2*sqrt(A)*al; a1 = -2*((A-1)+(A+1)*cs); a2 = (A+1)+(A-1)*cs-2*sqrt(A)*al;
+  ) : slider4 < 1.5 ? (
+    b0 = 1+al*A; b1 = -2*cs; b2 = 1-al*A; a0 = 1+al/A; a1 = -2*cs; a2 = 1-al/A;
+  ) : slider4 < 2.5 ? (
+    b0 = A*((A+1)+(A-1)*cs+2*sqrt(A)*al); b1 = -2*A*((A-1)+(A+1)*cs); b2 = A*((A+1)+(A-1)*cs-2*sqrt(A)*al);
+    a0 = (A+1)-(A-1)*cs+2*sqrt(A)*al; a1 = 2*((A-1)-(A+1)*cs); a2 = (A+1)-(A-1)*cs-2*sqrt(A)*al;
+  ) : slider4 < 3.5 ? (
+    b0 = (1-cs)/2; b1 = 1-cs; b2 = (1-cs)/2; a0 = 1+al; a1 = -2*cs; a2 = 1-al;
+  ) : slider4 < 4.5 ? (
+    b0 = al; b1 = 0; b2 = -al; a0 = 1+al; a1 = -2*cs; a2 = 1-al;
+  ) : (
+    b0 = (1+cs)/2; b1 = -(1+cs); b2 = (1+cs)/2; a0 = 1+al; a1 = -2*cs; a2 = 1-al;
+  );
+  b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
+);
+coefs();
+@slider
+coefs();
+g = slider1 <= -36 ? 0 : 10 ^ (slider1 / 20);
+mx = slider2 / 100;
+@sample
+sl = spl2 * g; sr = spl3 * g;
+slider3 >= 0.5 ? (
+  yl = b0*sl + b1*xl1 + b2*xl2 - a1*yl1 - a2*yl2; xl2 = xl1; xl1 = sl; yl2 = yl1; yl1 = yl; sl = yl;
+  yr = b0*sr + b1*xr1 + b2*xr2 - a1*yr1 - a2*yr2; xr2 = xr1; xr1 = sr; yr2 = yr1; yr1 = yr; sr = yr;
+);
+sl = sl * mx + spl0 * (1 - mx);
+sr = sr * mx + spl1 * (1 - mx);
+spl2 = sl; spl3 = sr;
+slider8 >= 0.5 ? (spl0 = sl; spl1 = sr);
+  

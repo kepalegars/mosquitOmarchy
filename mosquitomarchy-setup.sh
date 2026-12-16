@@ -896,7 +896,7 @@ st_apps(){
 
 MODULES=(
   "mosquitomarchy:mosquitomarchy-deployer — the manager interface itself (dispatcher + menu entry + float rule + post-boot update hook + mosquitomarchy-update watchdog) — installed automatically by the bootstrap"
-  "reaper:REAPER with the native Wayland libSwell — dialogs open on the main window's monitor, no Hyprland window rules and no launcher-time theme/scale sync; LSP plugins are an optional yes/no choice at the end of the install"
+  "reaper:REAPER on X11 by default (W in Setup applies the opt-in Wayland-Swell patch, W in Uninstall restores X11); no Hyprland window rules and no launcher-time theme/scale sync; LSP plugins are an optional yes/no choice at the end of the install"
   "audio:mosquito audio stack — yabridge/APM, Mixbay, Levels Guard, live mode, PipeWire (folder row installs all five)"
   "audio-plugin-manager:mosquito Audio Plugin Manager (TUI + actions) + shared audio core"
   "bitwig:Bitwig Studio 6.0 Beta 6 from the local .deb, its own module"

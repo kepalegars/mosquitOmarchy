@@ -1,0 +1,125 @@
+desc:M/S EQ (FXDR)
+//tags: equalizer EQ mid side FX Device Rack
+slider1:0<0,1,1{Off,On}>1 On
+slider2:0<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>1 Type
+slider3:30<20,20000,0:log>1 Freq
+slider4:0<-20,20,0>1 Gain
+slider5:1.9<0.01,8,0>1 Bandwidth
+slider6:0<0,4,1{Stereo,Left,Right,Mid,Side}>1 Channel
+slider7:1<0,1,1{Off,On}>2 On
+slider8:1<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>2 Type
+slider9:80<20,20000,0:log>2 Freq
+slider10:0<-20,20,0>2 Gain
+slider11:1.9<0.01,8,0>2 Bandwidth
+slider12:0<0,4,1{Stereo,Left,Right,Mid,Side}>2 Channel
+slider13:1<0,1,1{Off,On}>3 On
+slider14:2<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>3 Type
+slider15:200<20,20000,0:log>3 Freq
+slider16:0<-20,20,0>3 Gain
+slider17:1.9<0.01,8,0>3 Bandwidth
+slider18:0<0,4,1{Stereo,Left,Right,Mid,Side}>3 Channel
+slider19:1<0,1,1{Off,On}>4 On
+slider20:2<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>4 Type
+slider21:500<20,20000,0:log>4 Freq
+slider22:0<-20,20,0>4 Gain
+slider23:1.9<0.01,8,0>4 Bandwidth
+slider24:0<0,4,1{Stereo,Left,Right,Mid,Side}>4 Channel
+slider25:1<0,1,1{Off,On}>5 On
+slider26:2<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>5 Type
+slider27:1000<20,20000,0:log>5 Freq
+slider28:0<-20,20,0>5 Gain
+slider29:1.9<0.01,8,0>5 Bandwidth
+slider30:0<0,4,1{Stereo,Left,Right,Mid,Side}>5 Channel
+slider31:1<0,1,1{Off,On}>6 On
+slider32:2<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>6 Type
+slider33:2500<20,20000,0:log>6 Freq
+slider34:0<-20,20,0>6 Gain
+slider35:1.9<0.01,8,0>6 Bandwidth
+slider36:0<0,4,1{Stereo,Left,Right,Mid,Side}>6 Channel
+slider37:1<0,1,1{Off,On}>7 On
+slider38:4<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>7 Type
+slider39:6000<20,20000,0:log>7 Freq
+slider40:0<-20,20,0>7 Gain
+slider41:1.9<0.01,8,0>7 Bandwidth
+slider42:0<0,4,1{Stereo,Left,Right,Mid,Side}>7 Channel
+slider43:0<0,1,1{Off,On}>8 On
+slider44:5<0,6,1{Low Cut,Low Shelf,Bell,Notch,High Shelf,High Cut,Band Pass}>8 Type
+slider45:18000<20,20000,0:log>8 Freq
+slider46:0<-20,20,0>8 Gain
+slider47:1.9<0.01,8,0>8 Bandwidth
+slider48:0<0,4,1{Stereo,Left,Right,Mid,Side}>8 Channel
+slider49:0<-24,24,0>Output
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+CF = 0;     // per band: b0 b1 b2 a1 a2 (divided by a0)  (EEL names ignore case: no c, z or k may be these)
+ST = 100;   // per band: two states for each of two channels
+memset(ST, 0, 32);
+fs_ = 0;
+function coefs(k, bt, f, g, bw) local(w0, cs, sn, A, S, alpha, sq, X, y, b0, b1, b2, a0, a1, a2) (
+  f = max(10, min(f, srate * 0.499)); w0 = 2 * $pi * f / srate; cs = cos(w0); sn = sin(w0);
+  A = 10 ^ (g / 40); bw = max(0.01, min(8, bw));
+  (bt == 1 || bt == 4) ? (
+    S = min(1.2, 1 / (bw * bw));
+    alpha = sn / 2 * sqrt(max(0, (A + 1 / A) * (1 / S - 1) + 2)); sq = 2 * sqrt(A) * alpha;
+    bt == 1 ? (
+      b0 = A * ((A + 1) - (A - 1) * cs + sq); b1 = 2 * A * ((A - 1) - (A + 1) * cs); b2 = A * ((A + 1) - (A - 1) * cs - sq);
+      a0 = (A + 1) + (A - 1) * cs + sq; a1 = -2 * ((A - 1) + (A + 1) * cs); a2 = (A + 1) + (A - 1) * cs - sq;
+    ) : (
+      b0 = A * ((A + 1) + (A - 1) * cs + sq); b1 = -2 * A * ((A - 1) + (A + 1) * cs); b2 = A * ((A + 1) + (A - 1) * cs - sq);
+      a0 = (A + 1) - (A - 1) * cs + sq; a1 = 2 * ((A - 1) - (A + 1) * cs); a2 = (A + 1) - (A - 1) * cs - sq;
+    );
+  ) : (
+    X = w0 < $pi / 2 ? w0 / sn : $pi / 2;
+    y = log(2) / 2 * bw * X; alpha = sn * (exp(y) - exp(-y)) / 2;
+    bt == 2 ? ( b0 = 1 + alpha * A; b1 = -2 * cs; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cs; a2 = 1 - alpha / A; ) :
+    bt == 5 ? ( b0 = (1 - cs) / 2; b1 = 1 - cs; b2 = (1 - cs) / 2; a0 = 1 + alpha; a1 = -2 * cs; a2 = 1 - alpha; ) :
+    bt == 0 ? ( b0 = (1 + cs) / 2; b1 = -(1 + cs); b2 = (1 + cs) / 2; a0 = 1 + alpha; a1 = -2 * cs; a2 = 1 - alpha; ) :
+    bt == 3 ? ( b0 = 1; b1 = -2 * cs; b2 = 1; a0 = 1 + alpha; a1 = -2 * cs; a2 = 1 - alpha; ) :
+    ( b0 = alpha; b1 = 0; b2 = -alpha; a0 = 1 + alpha; a1 = -2 * cs; a2 = 1 - alpha; );
+  );
+  CF[k] = b0 / a0; CF[k + 1] = b1 / a0; CF[k + 2] = b2 / a0; CF[k + 3] = a1 / a0; CF[k + 4] = a2 / a0;
+);
+function setup() local(b, s, bt) (
+  b = 0;
+  loop(8,
+    s = b * 6;
+    ON[b] = slider(s + 1) >= 0.5;
+    bt = floor(slider(s + 2) + 0.5);
+    coefs(b * 5, bt, slider(s + 3), (bt == 1 || bt == 2 || bt == 4) ? slider(s + 4) : 0, slider(s + 5));
+    // (a band moved to another channel starts from silence there)
+    floor(slider(s + 6) + 0.5) != CH[b] ? memset(ST + b * 4, 0, 4);
+    CH[b] = floor(slider(s + 6) + 0.5);
+    b += 1;
+  );
+  og = 10 ^ (slider49 / 20);
+  fs_ = srate;
+);
+ON = 200; CH = 220;
+// one sample through the filter at coefficients ki, state si (transposed direct form II)
+function bq(x, ki, si) local(y) ( y = CF[ki] * x + ST[si]; ST[si] = CF[ki + 1] * x - CF[ki + 3] * y + ST[si + 1]; ST[si + 1] = CF[ki + 2] * x - CF[ki + 4] * y; y; );
+setup();
+@slider
+setup();
+@block
+srate != fs_ ? setup();
+@sample
+l = spl0; r = spl1;
+b = 0;
+loop(8,
+  ON[b] ? (
+    k = b * 5;
+    chn = CH[b];
+    chn == 0 ? ( l = bq(l, k, b * 4); r = bq(r, k, b * 4 + 2); ) :
+    chn == 1 ? ( l = bq(l, k, b * 4); ) :
+    chn == 2 ? ( r = bq(r, k, b * 4 + 2); ) :
+    ( m = (l + r) * 0.5; sd = (l - r) * 0.5;
+      chn == 3 ? (m = bq(m, k, b * 4)) : (sd = bq(sd, k, b * 4));
+      l = m + sd; r = m - sd; );
+  );
+  b += 1;
+);
+spl0 = l * og; spl1 = r * og;
+

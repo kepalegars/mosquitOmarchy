@@ -258,6 +258,7 @@ REPLACEMENTS = [
 ''',
         '''  function setOutputVolume(v) {
     if (!volumeSink || !volumeSink.audio || levelsGuardBlockOutput) return outputVolume
+    if (root.levelsGuardLiveActive && root.levelsGuardLiveLock) return outputVolume
 ''',
     ),
     (

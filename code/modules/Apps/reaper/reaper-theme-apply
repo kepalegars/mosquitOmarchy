@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Generates REAPER's Reapertips theme and libSwell colours ONCE, when the
-# custom config is installed. Never called at launch: the theme stays as applied.
-#
-# REAPER has no launch flag / global "accent" setting: theme colours are baked
-# into the .ReaperThemeZip. So the theme is generated here from the untouched
-# Reapertips zips kept in .mosquitomarchy/ (dark and light), with the theme's
-# own accents (#ff92af purple, #feb946 light) and the libSwell accent (#d1a660)
-# replaced by Omarchy's accent. The native Linux menus/dialogs read
-# libSwell-user.
+# Generates REAPER's Reapertips theme and libSwell colours once, when the
+# custom config is installed. Colours are baked into the .ReaperThemeZip, so
+# the accents are replaced with Omarchy's accent here.
 set -euo pipefail
 
 RES="${REAPER_RESOURCE_PATH:-$HOME/.config/REAPER}"

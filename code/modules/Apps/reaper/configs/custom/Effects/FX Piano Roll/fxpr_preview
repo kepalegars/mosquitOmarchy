@@ -1,0 +1,25 @@
+desc:Note Preview (FX Piano Roll)
+//tags: MIDI utility FX Piano Roll
+// Plays the MXS Piano Roll's note previews on this track only (sent through gmem, one slot per
+// track). Incoming MIDI passes through; the audio is untouched.
+options:gmem=FXPR
+slider1:0<0,999,1>-Slot
+in_pin:none
+out_pin:none
+@init
+ext_noinit = 1;
+base = slider1 * 256; rd = gmem[base];
+@slider
+base = slider1 * 256; rd = gmem[base];
+@block
+while (midirecv(ofs, m1, m2, m3)) ( midisend(ofs, m1, m2, m3); );
+slider1 >= 1 ? (
+  wr = gmem[base];
+  wr - rd > 80 ? rd = wr - 80;
+  wr < rd ? rd = wr;
+  while (rd < wr) (
+    i = base + 1 + (rd % 80) * 3;
+    midisend(0, gmem[i], gmem[i + 1], gmem[i + 2]);
+    rd += 1;
+  );
+);

@@ -1,0 +1,114 @@
+desc:Step FX (FXDR)
+//tags: rhythmic multi effect FX Device Rack
+slider1:0<0,1,1>-Gate 1
+slider2:0<0,1,1>-Gate 2
+slider3:0<0,1,1>-Gate 3
+slider4:0<0,1,1>-Gate 4
+slider5:0<0,1,1>-Gate 5
+slider6:0<0,1,1>-Gate 6
+slider7:0<0,1,1>-Gate 7
+slider8:0<0,1,1>-Gate 8
+slider9:0<0,1,1>-Gate 9
+slider10:0<0,1,1>-Gate 10
+slider11:0<0,1,1>-Gate 11
+slider12:0<0,1,1>-Gate 12
+slider13:0<0,1,1>-Gate 13
+slider14:0<0,1,1>-Gate 14
+slider15:0<0,1,1>-Gate 15
+slider16:0<0,1,1>-Gate 16
+slider17:0<0,1,1>-Repeat 1
+slider18:0<0,1,1>-Repeat 2
+slider19:0<0,1,1>-Repeat 3
+slider20:0<0,1,1>-Repeat 4
+slider21:0<0,1,1>-Repeat 5
+slider22:0<0,1,1>-Repeat 6
+slider23:0<0,1,1>-Repeat 7
+slider24:0<0,1,1>-Repeat 8
+slider25:0<0,1,1>-Repeat 9
+slider26:0<0,1,1>-Repeat 10
+slider27:0<0,1,1>-Repeat 11
+slider28:0<0,1,1>-Repeat 12
+slider29:0<0,1,1>-Repeat 13
+slider30:0<0,1,1>-Repeat 14
+slider31:0<0,1,1>-Repeat 15
+slider32:0<0,1,1>-Repeat 16
+slider33:0<0,1,1>-Filter 1
+slider34:0<0,1,1>-Filter 2
+slider35:0<0,1,1>-Filter 3
+slider36:0<0,1,1>-Filter 4
+slider37:0<0,1,1>-Filter 5
+slider38:0<0,1,1>-Filter 6
+slider39:0<0,1,1>-Filter 7
+slider40:0<0,1,1>-Filter 8
+slider41:0<0,1,1>-Filter 9
+slider42:0<0,1,1>-Filter 10
+slider43:0<0,1,1>-Filter 11
+slider44:0<0,1,1>-Filter 12
+slider45:0<0,1,1>-Filter 13
+slider46:0<0,1,1>-Filter 14
+slider47:0<0,1,1>-Filter 15
+slider48:0<0,1,1>-Filter 16
+slider49:0<0,1,1>-Crush 1
+slider50:0<0,1,1>-Crush 2
+slider51:0<0,1,1>-Crush 3
+slider52:0<0,1,1>-Crush 4
+slider53:0<0,1,1>-Crush 5
+slider54:0<0,1,1>-Crush 6
+slider55:0<0,1,1>-Crush 7
+slider56:0<0,1,1>-Crush 8
+slider57:0<0,1,1>-Crush 9
+slider58:0<0,1,1>-Crush 10
+slider59:0<0,1,1>-Crush 11
+slider60:0<0,1,1>-Crush 12
+slider61:0<0,1,1>-Crush 13
+slider62:0<0,1,1>-Crush 14
+slider63:0<0,1,1>-Crush 15
+slider64:0<0,1,1>-Crush 16
+slider65:16<1,16,1>Steps
+slider66:2<0,8,1{1/64,1/32,1/16,1/8,1/4,1/2,1 Bar,2 Bars,4 Bars}>Step Length
+slider67:1<0,1,0.001>Mix
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+writepos = 0;
+bufL = 100; bufR = 32900;
+fl = fr = 0;
+gate = 1;
+@block
+beat = beat_position;
+beat_step = tempo / (60 * srate);
+step_beats = 0.0625 * (2 ^ slider66);
+step_samples = max(8, min(32760, floor(step_beats * 60 * srate / tempo)));
+smooth = 1 - exp(-1 / (0.003 * srate));
+@sample
+step = floor(beat / step_beats) % max(1, floor(slider65));
+phase = beat / step_beats - floor(beat / step_beats);
+do_gate = slider(1 + step) >= 0.5;
+do_repeat = slider(17 + step) >= 0.5;
+do_filter = slider(33 + step) >= 0.5;
+do_crush = slider(49 + step) >= 0.5;
+left = spl0; right = spl1;
+bufL[writepos] = left; bufR[writepos] = right;
+do_repeat ? (
+  lag = max(1, floor(step_samples * 0.25));
+  readpos = (writepos - lag + 32768) % 32768;
+  left = bufL[readpos]; right = bufR[readpos];
+);
+do_filter ? (
+  coef = 1 - exp(-2 * $pi * 500 / srate);
+  fl += (left - fl) * coef; fr += (right - fr) * coef;
+  left = fl; right = fr;
+);
+do_crush ? (
+  left = floor(left * 16 + 0.5) / 16;
+  right = floor(right * 16 + 0.5) / 16;
+);
+gate += ((do_gate && phase >= 0.5 ? 0 : 1) - gate) * smooth;
+left *= gate; right *= gate;
+spl0 = spl0 * (1 - slider67) + left * slider67;
+spl1 = spl1 * (1 - slider67) + right * slider67;
+writepos = (writepos + 1) % 32768;
+beat += beat_step;

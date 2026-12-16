@@ -1,0 +1,153 @@
+desc:FXDR Choke Groups
+//tags: MIDI drum choke FX Device Rack
+// One slider per MIDI note: its choke group (0 = none). A note-on in a group sends note-offs to the
+// ringing notes of the group (itself too: a one-shot played again starts over, it doesn't stack); note-offs
+// of grouped notes are dropped, so one-shots ring until choked.
+slider1:0<0,16,1>-Note 0 choke group
+slider2:0<0,16,1>-Note 1 choke group
+slider3:0<0,16,1>-Note 2 choke group
+slider4:0<0,16,1>-Note 3 choke group
+slider5:0<0,16,1>-Note 4 choke group
+slider6:0<0,16,1>-Note 5 choke group
+slider7:0<0,16,1>-Note 6 choke group
+slider8:0<0,16,1>-Note 7 choke group
+slider9:0<0,16,1>-Note 8 choke group
+slider10:0<0,16,1>-Note 9 choke group
+slider11:0<0,16,1>-Note 10 choke group
+slider12:0<0,16,1>-Note 11 choke group
+slider13:0<0,16,1>-Note 12 choke group
+slider14:0<0,16,1>-Note 13 choke group
+slider15:0<0,16,1>-Note 14 choke group
+slider16:0<0,16,1>-Note 15 choke group
+slider17:0<0,16,1>-Note 16 choke group
+slider18:0<0,16,1>-Note 17 choke group
+slider19:0<0,16,1>-Note 18 choke group
+slider20:0<0,16,1>-Note 19 choke group
+slider21:0<0,16,1>-Note 20 choke group
+slider22:0<0,16,1>-Note 21 choke group
+slider23:0<0,16,1>-Note 22 choke group
+slider24:0<0,16,1>-Note 23 choke group
+slider25:0<0,16,1>-Note 24 choke group
+slider26:0<0,16,1>-Note 25 choke group
+slider27:0<0,16,1>-Note 26 choke group
+slider28:0<0,16,1>-Note 27 choke group
+slider29:0<0,16,1>-Note 28 choke group
+slider30:0<0,16,1>-Note 29 choke group
+slider31:0<0,16,1>-Note 30 choke group
+slider32:0<0,16,1>-Note 31 choke group
+slider33:0<0,16,1>-Note 32 choke group
+slider34:0<0,16,1>-Note 33 choke group
+slider35:0<0,16,1>-Note 34 choke group
+slider36:0<0,16,1>-Note 35 choke group
+slider37:0<0,16,1>-Note 36 choke group
+slider38:0<0,16,1>-Note 37 choke group
+slider39:0<0,16,1>-Note 38 choke group
+slider40:0<0,16,1>-Note 39 choke group
+slider41:0<0,16,1>-Note 40 choke group
+slider42:0<0,16,1>-Note 41 choke group
+slider43:0<0,16,1>-Note 42 choke group
+slider44:0<0,16,1>-Note 43 choke group
+slider45:0<0,16,1>-Note 44 choke group
+slider46:0<0,16,1>-Note 45 choke group
+slider47:0<0,16,1>-Note 46 choke group
+slider48:0<0,16,1>-Note 47 choke group
+slider49:0<0,16,1>-Note 48 choke group
+slider50:0<0,16,1>-Note 49 choke group
+slider51:0<0,16,1>-Note 50 choke group
+slider52:0<0,16,1>-Note 51 choke group
+slider53:0<0,16,1>-Note 52 choke group
+slider54:0<0,16,1>-Note 53 choke group
+slider55:0<0,16,1>-Note 54 choke group
+slider56:0<0,16,1>-Note 55 choke group
+slider57:0<0,16,1>-Note 56 choke group
+slider58:0<0,16,1>-Note 57 choke group
+slider59:0<0,16,1>-Note 58 choke group
+slider60:0<0,16,1>-Note 59 choke group
+slider61:0<0,16,1>-Note 60 choke group
+slider62:0<0,16,1>-Note 61 choke group
+slider63:0<0,16,1>-Note 62 choke group
+slider64:0<0,16,1>-Note 63 choke group
+slider65:0<0,16,1>-Note 64 choke group
+slider66:0<0,16,1>-Note 65 choke group
+slider67:0<0,16,1>-Note 66 choke group
+slider68:0<0,16,1>-Note 67 choke group
+slider69:0<0,16,1>-Note 68 choke group
+slider70:0<0,16,1>-Note 69 choke group
+slider71:0<0,16,1>-Note 70 choke group
+slider72:0<0,16,1>-Note 71 choke group
+slider73:0<0,16,1>-Note 72 choke group
+slider74:0<0,16,1>-Note 73 choke group
+slider75:0<0,16,1>-Note 74 choke group
+slider76:0<0,16,1>-Note 75 choke group
+slider77:0<0,16,1>-Note 76 choke group
+slider78:0<0,16,1>-Note 77 choke group
+slider79:0<0,16,1>-Note 78 choke group
+slider80:0<0,16,1>-Note 79 choke group
+slider81:0<0,16,1>-Note 80 choke group
+slider82:0<0,16,1>-Note 81 choke group
+slider83:0<0,16,1>-Note 82 choke group
+slider84:0<0,16,1>-Note 83 choke group
+slider85:0<0,16,1>-Note 84 choke group
+slider86:0<0,16,1>-Note 85 choke group
+slider87:0<0,16,1>-Note 86 choke group
+slider88:0<0,16,1>-Note 87 choke group
+slider89:0<0,16,1>-Note 88 choke group
+slider90:0<0,16,1>-Note 89 choke group
+slider91:0<0,16,1>-Note 90 choke group
+slider92:0<0,16,1>-Note 91 choke group
+slider93:0<0,16,1>-Note 92 choke group
+slider94:0<0,16,1>-Note 93 choke group
+slider95:0<0,16,1>-Note 94 choke group
+slider96:0<0,16,1>-Note 95 choke group
+slider97:0<0,16,1>-Note 96 choke group
+slider98:0<0,16,1>-Note 97 choke group
+slider99:0<0,16,1>-Note 98 choke group
+slider100:0<0,16,1>-Note 99 choke group
+slider101:0<0,16,1>-Note 100 choke group
+slider102:0<0,16,1>-Note 101 choke group
+slider103:0<0,16,1>-Note 102 choke group
+slider104:0<0,16,1>-Note 103 choke group
+slider105:0<0,16,1>-Note 104 choke group
+slider106:0<0,16,1>-Note 105 choke group
+slider107:0<0,16,1>-Note 106 choke group
+slider108:0<0,16,1>-Note 107 choke group
+slider109:0<0,16,1>-Note 108 choke group
+slider110:0<0,16,1>-Note 109 choke group
+slider111:0<0,16,1>-Note 110 choke group
+slider112:0<0,16,1>-Note 111 choke group
+slider113:0<0,16,1>-Note 112 choke group
+slider114:0<0,16,1>-Note 113 choke group
+slider115:0<0,16,1>-Note 114 choke group
+slider116:0<0,16,1>-Note 115 choke group
+slider117:0<0,16,1>-Note 116 choke group
+slider118:0<0,16,1>-Note 117 choke group
+slider119:0<0,16,1>-Note 118 choke group
+slider120:0<0,16,1>-Note 119 choke group
+slider121:0<0,16,1>-Note 120 choke group
+slider122:0<0,16,1>-Note 121 choke group
+slider123:0<0,16,1>-Note 122 choke group
+slider124:0<0,16,1>-Note 123 choke group
+slider125:0<0,16,1>-Note 124 choke group
+slider126:0<0,16,1>-Note 125 choke group
+slider127:0<0,16,1>-Note 126 choke group
+slider128:0<0,16,1>-Note 127 choke group
+in_pin:none
+out_pin:none
+@init
+ext_noinit = 1;
+ring = 0;
+@block
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 0xF0; ch = m1 & 0x0F;
+  st == 0x90 && m3 > 0 ? (
+    g = slider(m2 + 1);
+    g > 0 ? (
+      i = 0;
+      loop(128, ring[i] && slider(i + 1) == g ? ( midisend(ofs, 0x80 | ch, i, 0); ring[i] = 0; ); i += 1; );
+      ring[m2] = 1;
+    );
+    midisend(ofs, m1, m2, m3);
+  ) : (st == 0x80 || st == 0x90) && slider(m2 + 1) > 0 ? (
+    0;
+  ) : midisend(ofs, m1, m2, m3);
+);

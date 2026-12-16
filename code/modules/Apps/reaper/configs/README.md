@@ -40,7 +40,7 @@ account tokens, huge samples) does not belong here.
 `configs/update-custom-config.sh` resnapshots the settings/layout `.ini` files,
 `reaper-kb.ini` (custom actions), `reapack.ini` (repositories), the
 `Scripts/` / `Effects/` trees, and the binary extensions named in
-`configs/extra-user-plugins.list` (currently ReaSmoothPlayhead) into
+`configs/extra-user-plugins.list` (currently ReaScriptAPI) into
 `custom/UserPlugins/`. Paths under the current `$HOME` are stored as `~/...`
 (and machine-only paths are dropped), so the shipped ini names no user; the
 installer expands `~` back to `$HOME` on the target machine. Extensions managed

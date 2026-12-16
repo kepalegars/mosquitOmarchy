@@ -1,5 +1,5 @@
 -- @description MXS Browser
--- @version 1.0.19
+-- @version 1.0.21
 -- @author Max.Studio and my friend Claude
 -- @license GPL-3.0-only
 -- @about
@@ -22,7 +22,8 @@
 --           drag onto a track / the arrange / the MXS Chain = insert there
 --   Waveform: click = play from there, drag = take a part out, right-drag = select a part,
 --           wheel / Ctrl+Left/Right = move the selection along (and play it), Ctrl+wheel = zoom
---   Keys:   up/down = select, left/right = fold/unfold or jump between transients,
+--   Keys:   up/down = select, Enter on a folder = open / close it, Alt+up/down = the sidebar's entries,
+--           left/right = fold/unfold or jump between transients,
 --           Ctrl+Left = skip one transient backward during preview, Enter = load,
 --           type anywhere to search, Esc = clear search, space = preview
 
@@ -4189,6 +4190,8 @@ local function draw_side(x, y, w, h)
     local plug = UI.active and UI.active.drag and UI.active.row
     plug = plug and plug.kind == "fx" and plug.item and Data.folder_item(plug.item) and plug or nil
     for _, entry in ipairs(sec.entries) do
+      -- (where the entry Alt+Up / Down chose is, on screen or not)
+      if Side.reveal == entry then Side.reveal_top = yy - (y + px(4) - Side.scroll) end
       local movable = entry.folder and entry.icon ~= "favorite"
       if drag and movable and not before then
         if M.y < yy + rh / 2 then before = entry end
@@ -4240,6 +4243,19 @@ local function draw_side(x, y, w, h)
   end
   if inrect(M.x, M.y, x, y, w, h) and M.wheel ~= 0 then
     Side.scroll = clamp(Side.scroll - M.wheel / 120 * rh * 3, 0, max(0, total - h + px(10)))
+  end
+  -- the entry Alt+Up / Down chose, scrolled into view
+  if Side.reveal then
+    local top = Side.reveal_top
+    if top then
+      if top < Side.scroll then
+        Side.scroll = top
+      elseif top + rh > Side.scroll + h - px(8) then
+        Side.scroll = top + rh - h + px(8)
+      end
+      Side.scroll = clamp(Side.scroll, 0, max(0, total - h + px(10)))
+    end
+    Side.reveal, Side.reveal_top = nil, nil
   end
 end
 
@@ -5456,6 +5472,26 @@ local function move_selection(rows, dir)
   if rows[List.sel] then List.on_select(rows[List.sel]) end
 end
 
+-- Alt+Up / Down: the sidebar's entry above or below, through Collections, Categories and Places
+-- (not "Add Folder...", which asks for one).
+local function step_side(dir)
+  local all, at = {}, 0
+  for _, sec in ipairs(Side.sections or {}) do
+    for _, entry in ipairs(sec.entries) do
+      if entry.kind ~= "action" then
+        all[#all + 1] = entry
+        if entry == Side.sel then at = #all end
+      end
+    end
+  end
+  if #all == 0 then return end
+  local to = all[clamp(at == 0 and 1 or at + dir, 1, #all)]
+  if to ~= Side.sel then
+    select_side(to)
+    Side.reveal = to
+  end
+end
+
 local function focus_search()
   -- Ctrl+F while focused switches to all results.
   if List.focus then
@@ -5505,6 +5541,8 @@ local function handle_key(c)
   end
   if (c == 30064 or c == 1685026670) and pitch_item and (M.ctrl or M.shift) and not M.alt then
     Pv.set_pitch(cfg.pitch + (c == 30064 and 1 or -1) * (M.shift and 12 or 1))
+  elseif (c == 30064 or c == 1685026670) and M.alt and not M.ctrl and not M.shift then
+    step_side(c == 30064 and -1 or 1)
   elseif c == 30064 then          -- up
     move_selection(rows, -1)
   elseif c == 1685026670 then -- down
@@ -5532,6 +5570,11 @@ local function handle_key(c)
     end
   elseif c == 32 and M.shift then
     Pv.replay(pv_item)
+  elseif c == 13 and cur and (cur.kind == "dir" or cur.kind == "group") then
+    -- (a folder: Enter opens or closes it, as a click does; the arrows only move)
+    local k = cur.path or cur.key
+    List.open[k] = not List.open[k] or nil
+    if not List.results then List.build_tree() end
   elseif c == 13 then
     Load.row(rows[List.sel])
   elseif c == 27 then

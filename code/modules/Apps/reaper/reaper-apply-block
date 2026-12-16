@@ -1,23 +1,11 @@
 #!/usr/bin/env bash
-#     cat >> "$CONF" <<'EOF'
-#     -- >>> reaper-setup >>> ...
-#     -- <<< reaper-setup <<<
-#     EOF
+# Injects reaper-hyprland-block.lua between its markers. Take the file's body,
+# never a sed range: the setup script's own sed line contains the end marker,
+# and that once put shell code into hyprland.lua. Refuse a block that does not
+# parse.
 #
-# so the block is the heredoc's BODY, and the file also contains the heredoc
-# scaffolding itself. Extracting with a range whose end pattern is
-# `-- <<< reaper-setup` matches the END MARKER inside the setup script's own
-# `sed -i '/-- >>> reaper-setup >>>/,/-- <<< reaper-setup <<</d'` line as well
-# — that line contains the same text, and `p` prints whatever it matches. The
-# result was a hyprland.lua containing `cat >> "$CONF" <<'EOF'`, which is a
-# Lua syntax error near '>>' and which stops every later rule from loading.
-#
-# So: take the body between the heredoc opener and its terminator, never a
-# pattern match. And verify the result parses before letting it near a live
-# session.
-#
-#   reaper-apply-block                 inject (and roll back if it does not parse)
-#   reaper-apply-block --print         print the block, change nothing
+#   reaper-apply-block          inject (roll back if it does not parse)
+#   reaper-apply-block --print  print the block, change nothing
 
 set -uo pipefail
 

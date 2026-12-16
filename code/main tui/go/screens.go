@@ -1291,6 +1291,24 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			return m.startWorking("Installing the Reaper config",
 				workingArgs("reaper-custom-config", []string{fonts})...)
 		}
+		if m.pendingAction == "reaper-wayland-revert" {
+			if msg.Canceled || !msg.Yes {
+				m.pendingAction = ""
+				return m, nil
+			}
+			m.pendingAction = ""
+			return m.startWorking("Restoring the X11 libSwell",
+				workingArgs("reaper-wayland-revert", nil)...)
+		}
+		if m.pendingAction == "reaper-wayland-patch" {
+			if msg.Canceled || !msg.Yes {
+				m.pendingAction = ""
+				return m, nil
+			}
+			m.pendingAction = ""
+			return m.startWorking("Applying the Wayland-Swell patch",
+				workingArgs("reaper-wayland-patch", nil)...)
+		}
 		if msg.Canceled || !msg.Yes {
 			if m.pendingAction == "kb-add" {
 				m.pendingAction = ""
@@ -1947,6 +1965,14 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			}
 			return m, fetchPatchSecretCmd(m.treeMode == "uninstall", keys)
 		}
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "W" || km.String() == "shift+w") {
+			if _, key := splitSetupValue(m.setupPicker.SelectedValue()); key == "reaper" {
+				if m.treeMode == "uninstall" {
+					return m.confirmReaperWaylandRevert()
+				}
+				return m.confirmReaperWayland()
+			}
+		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "P" || km.String() == "shift+p") {
 			_, key := splitSetupValue(m.setupPicker.SelectedValue())
 			switch key {
@@ -2005,6 +2031,14 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		}
 		m.setupPicker, cmd = m.setupPicker.Update(msg)
 	case scrSetupCat:
+		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "W" || km.String() == "shift+w") {
+			if _, key := splitSetupValue(m.setupCatPicker.SelectedValue()); key == "reaper" {
+				if m.treeMode == "uninstall" {
+					return m.confirmReaperWaylandRevert()
+				}
+				return m.confirmReaperWayland()
+			}
+		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "P" || km.String() == "shift+p") {
 			_, key := splitSetupValue(m.setupCatPicker.SelectedValue())
 			switch key {
@@ -3538,6 +3572,44 @@ func (m model) confirmReaperRevert() (model, tea.Cmd) {
 	return m, fetchReaperRunningCmd()
 }
 
+func reaperWaylandPrompt() string {
+	return "Apply the Wayland-Swell patch to REAPER?\n\n" +
+		"WHAT IT DOES\n" +
+		" • replaces REAPER's libSwell.so with the native Wayland build (Wayland-Swell);\n" +
+		" • installs the matching Wayland ReaImGui in ~/.config/REAPER/UserPlugins/;\n" +
+		" • keeps the libSwell and ReaImGui in place before the patch, so Uninstall ▸ W\n" +
+		"   can put them back.\n\n" +
+		"Restart REAPER to use it. X11 stays the default for a fresh install."
+}
+
+func (m model) confirmReaperWayland() (model, tea.Cmd) {
+	m.pendingAction = "reaper-wayland-patch"
+	m.pendingMsg = reaperWaylandPrompt()
+	m.pendingNo = "Cancel"
+	m.pendingYes = "Apply patch"
+	m.push(scrConfirm)
+	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).FocusYes()
+	return m, nil
+}
+
+func reaperWaylandRevertPrompt() string {
+	return "Remove the Wayland-Swell patch?\n\n" +
+		"WHAT IT DOES\n" +
+		" • puts the system (X11) libSwell.so back;\n" +
+		" • restores the ReaImGui that was installed before the patch.\n\n" +
+		"REAPER goes back to X11 on its next launch."
+}
+
+func (m model) confirmReaperWaylandRevert() (model, tea.Cmd) {
+	m.pendingAction = "reaper-wayland-revert"
+	m.pendingMsg = reaperWaylandRevertPrompt()
+	m.pendingNo = "Cancel"
+	m.pendingYes = "Restore X11"
+	m.push(scrConfirm)
+	m.confirm = tuikit.NewConfirm(m.pendingMsg, m.pendingNo, m.pendingYes).FocusYes()
+	return m, nil
+}
+
 func (m model) closeConfirm() (model, tea.Cmd) {
 	m.pendingAction = "close"
 	m.pendingMsg = "Close mosquitomarchy?\n\nNothing is changed — you can reopen it from the Omarchy menu at any time."
@@ -3608,6 +3680,10 @@ func operationName(sub string) string {
 		return "REAPER config"
 	case "reaper-custom-config-revert":
 		return "REAPER restore"
+	case "reaper-wayland-patch":
+		return "REAPER Wayland patch"
+	case "reaper-wayland-revert":
+		return "REAPER X11 restore"
 	case "tweaks-run":
 		return "Tweaks"
 	case "fixes-run":

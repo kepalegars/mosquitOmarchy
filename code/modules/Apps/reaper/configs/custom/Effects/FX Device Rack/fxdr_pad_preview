@@ -1,0 +1,55 @@
+desc:FXDR Pad Preview
+//tags: MIDI utility FX Device Rack
+// Plays the MXS Chain's pad previews into this track (a drum rack's MIDI bus). MIDI passes through.
+options:gmem=FXDR
+slider1:0<0,999,1>-Slot
+in_pin:none
+out_pin:none
+@init
+ext_noinit = 1;
+base = 500000 + slider1 * 256; rd = gmem[base];
+@slider
+base = 500000 + slider1 * 256; rd = gmem[base];
+// Also plays what the drum rack's own track forwards (FXDR MIDI Forward, "track as MIDI bus"; from 2000000
+// on, 1024 a slot: a ring of 80 x message + its time on the timeline), each at its time while playing (the
+// forwarding track may be processed ahead of time), and counts every note-on it passes per note at +768 (the
+// Rack lights the pads by them, empty ones too).
+fb = 2000000 + slider1 * 1024; frd = gmem[fb]; npend = 0; PEND = 10000;
+@block
+fb = 2000000 + slider1 * 1024;
+function act(st, nn, vel) ( (st & 0xF0) == 0x90 && vel > 0 && slider1 >= 1 ? gmem[fb + 768 + (nn & 127)] += 1; );
+while (midirecv(ofs, m1, m2, m3)) ( act(m1, m2, m3); midisend(ofs, m1, m2, m3); );
+slider1 >= 1 ? (
+  wr = gmem[base];
+  wr - rd > 80 ? rd = wr - 80;
+  wr < rd ? rd = wr;
+  while (rd < wr) (
+    i = base + 1 + (rd % 80) * 3;
+    act(gmem[i], gmem[i + 1], gmem[i + 2]);
+    midisend(0, gmem[i], gmem[i + 1], gmem[i + 2]);
+    rd += 1;
+  );
+  fwr = gmem[fb];
+  fwr - frd > 80 ? frd = fwr - 80;
+  fwr < frd ? frd = fwr;
+  while (frd < fwr) (
+    i = fb + 1 + (frd % 80) * 4;
+    npend < 256 ? ( j = PEND + npend * 4; j[0] = gmem[i]; j[1] = gmem[i + 1]; j[2] = gmem[i + 2]; j[3] = gmem[i + 3]; npend += 1; );
+    frd += 1;
+  );
+  // due now (or no time: live, stopped): out at its offset in this block; later ones wait
+  playing = play_state & 1;
+  k = 0; keep = 0;
+  while (k < npend) (
+    j = PEND + k * 4;
+    off = (playing && j[3] >= 0) ? floor((j[3] - play_position) * srate + 0.5) : 0;
+    off < samplesblock || !playing || off > srate * 2 ? (
+      act(j[0], j[1], j[2]);
+      midisend(max(0, min(samplesblock - 1, off)), j[0], j[1], j[2]);
+    ) : (
+      q = PEND + keep * 4; q[0] = j[0]; q[1] = j[1]; q[2] = j[2]; q[3] = j[3]; keep += 1;
+    );
+    k += 1;
+  );
+  npend = keep;
+);

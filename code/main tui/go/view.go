@@ -26,9 +26,9 @@ func (m model) setupRowHint(v string) string {
 		return patch + "P 780M drivers · "
 	case "reaper":
 		if m.treeMode == "uninstall" {
-			return patch + "P restore config · "
+			return patch + "P restore config · W restore X11 · "
 		}
-		return patch + "P custom config · "
+		return patch + "P custom config · W wayland patch · "
 	case "ableton-wires-wl", "ableton-wires-x11":
 		if it.MovePatch {
 			if m.treeMode == "uninstall" {

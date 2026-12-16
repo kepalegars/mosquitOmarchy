@@ -1,13 +1,17 @@
 # REAPER
 
-REAPER can run with the native Wayland `libSwell` from
-[GoranKovac/Wayland-Swell](https://github.com/GoranKovac/Wayland-Swell): its
-dialogs are real child toplevels and follow the main window's monitor, so no
-Hyprland window rules are needed.
+REAPER installs on X11 by default (the stock `libSwell`): predictable window
+management and no native-Wayland quirks.
 
-If the Wayland build misbehaves, run `setup-reaper.sh --x11`: it restores the
-X11 fallback behaviour by keeping the system `libSwell` (the old binary was
-saved manually under `backups/`). `setup-reaper.sh --wayland` re-enables it.
+The native Wayland `libSwell` from
+[GoranKovac/Wayland-Swell](https://github.com/GoranKovac/Wayland-Swell) is an
+opt-in patch: **W** on the REAPER row in **Setup** (`W wayland patch`) installs
+it, and the same key in **Uninstall** (`W restore X11`) puts the system
+`libSwell` back. On Wayland its dialogs are real child toplevels and follow the
+main window's monitor, so no Hyprland window rules are needed. The patch keeps
+the previous `libSwell.so` and ReaImGui under
+`~/.config/REAPER/.mosquitomarchy/wayland-backup/` so the restore needs no
+download; `setup-reaper.sh --wayland` / `--x11` do the same from a shell.
 
 There is no `reaper-ui-scale`, no launcher-time theme sync and no Hyprland rule
 managed by this module. The gdk-pixbuf 2.42 `.cur` decoder from `fix-reaper-cursors.sh` is loaded by

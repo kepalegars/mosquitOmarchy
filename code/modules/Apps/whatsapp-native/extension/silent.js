@@ -1,9 +1,5 @@
-// Force every WhatsApp Web notification to be silent.
-//
-// WhatsApp asks for notification permission and plays its own chime only while
-// the window is not focused. The tray supervisor mutes the Chromium audio
-// stream while WhatsApp is hidden; this content script removes the other sound
-// source, the desktop notification itself.
+// Force every WhatsApp Web notification to be silent, so only the tray
+// supervisor controls its audio while the window is hidden.
 (() => {
   const Orig = window.Notification;
   if (typeof Orig !== 'function') return;

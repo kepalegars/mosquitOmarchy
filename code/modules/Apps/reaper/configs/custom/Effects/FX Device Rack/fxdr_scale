@@ -1,0 +1,96 @@
+desc:Scale (FXDR)
+//tags: MIDI scale FX Device Rack
+slider1:0<0,11,1{C,C#,D,D#,E,F,F#,G,G#,A,A#,B}>Base
+slider2:0<0,14,1{Major,Minor,Dorian,Phrygian,Lydian,Mixolydian,Locrian,Harmonic Minor,Melodic Minor,Major Pentatonic,Minor Pentatonic,Blues,Whole Tone,Chromatic,User}>Scale
+slider3:0<-36,36,1>Transpose
+slider4:0<0,1,1{Off,On}>Fold
+slider5:0<0,127,1>Lowest
+slider6:128<1,128,1>Range
+slider7:0<-1,11,1>-User 1
+slider8:1<-1,11,1>-User 2
+slider9:2<-1,11,1>-User 3
+slider10:3<-1,11,1>-User 4
+slider11:4<-1,11,1>-User 5
+slider12:5<-1,11,1>-User 6
+slider13:6<-1,11,1>-User 7
+slider14:7<-1,11,1>-User 8
+slider15:8<-1,11,1>-User 9
+slider16:9<-1,11,1>-User 10
+slider17:10<-1,11,1>-User 11
+slider18:11<-1,11,1>-User 12
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+SC = 1000; MAP = 2000; OUT = 3000; CNT = 6000;
+i = 0; loop(2048, OUT[i] = -2; CNT[i] = 0; i += 1);
+SC[0] = 1; SC[1] = 0; SC[2] = 1; SC[3] = 0; SC[4] = 1; SC[5] = 1; SC[6] = 0; SC[7] = 1; SC[8] = 0; SC[9] = 1; SC[10] = 0; SC[11] = 1;
+SC[12] = 1; SC[13] = 0; SC[14] = 1; SC[15] = 1; SC[16] = 0; SC[17] = 1; SC[18] = 0; SC[19] = 1; SC[20] = 1; SC[21] = 0; SC[22] = 1; SC[23] = 0;
+SC[24] = 1; SC[25] = 0; SC[26] = 1; SC[27] = 1; SC[28] = 0; SC[29] = 1; SC[30] = 0; SC[31] = 1; SC[32] = 0; SC[33] = 1; SC[34] = 1; SC[35] = 0;
+SC[36] = 1; SC[37] = 1; SC[38] = 0; SC[39] = 1; SC[40] = 0; SC[41] = 1; SC[42] = 0; SC[43] = 1; SC[44] = 1; SC[45] = 0; SC[46] = 1; SC[47] = 0;
+SC[48] = 1; SC[49] = 0; SC[50] = 1; SC[51] = 0; SC[52] = 1; SC[53] = 0; SC[54] = 1; SC[55] = 1; SC[56] = 0; SC[57] = 1; SC[58] = 0; SC[59] = 1;
+SC[60] = 1; SC[61] = 0; SC[62] = 1; SC[63] = 0; SC[64] = 1; SC[65] = 1; SC[66] = 0; SC[67] = 1; SC[68] = 0; SC[69] = 1; SC[70] = 1; SC[71] = 0;
+SC[72] = 1; SC[73] = 1; SC[74] = 0; SC[75] = 1; SC[76] = 0; SC[77] = 1; SC[78] = 1; SC[79] = 0; SC[80] = 1; SC[81] = 0; SC[82] = 1; SC[83] = 0;
+SC[84] = 1; SC[85] = 0; SC[86] = 1; SC[87] = 1; SC[88] = 0; SC[89] = 1; SC[90] = 0; SC[91] = 1; SC[92] = 1; SC[93] = 0; SC[94] = 0; SC[95] = 1;
+SC[96] = 1; SC[97] = 0; SC[98] = 1; SC[99] = 1; SC[100] = 0; SC[101] = 1; SC[102] = 0; SC[103] = 1; SC[104] = 0; SC[105] = 1; SC[106] = 0; SC[107] = 1;
+SC[108] = 1; SC[109] = 0; SC[110] = 1; SC[111] = 0; SC[112] = 1; SC[113] = 0; SC[114] = 0; SC[115] = 1; SC[116] = 0; SC[117] = 1; SC[118] = 0; SC[119] = 0;
+SC[120] = 1; SC[121] = 0; SC[122] = 0; SC[123] = 1; SC[124] = 0; SC[125] = 1; SC[126] = 0; SC[127] = 1; SC[128] = 0; SC[129] = 0; SC[130] = 1; SC[131] = 0;
+SC[132] = 1; SC[133] = 0; SC[134] = 0; SC[135] = 1; SC[136] = 0; SC[137] = 1; SC[138] = 1; SC[139] = 1; SC[140] = 0; SC[141] = 0; SC[142] = 1; SC[143] = 0;
+SC[144] = 1; SC[145] = 0; SC[146] = 1; SC[147] = 0; SC[148] = 1; SC[149] = 0; SC[150] = 1; SC[151] = 0; SC[152] = 1; SC[153] = 0; SC[154] = 1; SC[155] = 0;
+SC[156] = 1; SC[157] = 1; SC[158] = 1; SC[159] = 1; SC[160] = 1; SC[161] = 1; SC[162] = 1; SC[163] = 1; SC[164] = 1; SC[165] = 1; SC[166] = 1; SC[167] = 1;
+function build() local(i, o, d, found) (
+  base = floor(slider1 + 0.5); scl = floor(slider2 + 0.5);   // (EEL names ignore case: not sc, that is SC)
+  i = 0;
+  loop(12,
+    scl >= 14 ? (
+      o = floor(slider(7 + i) + 0.5);
+      o < 0 ? (MAP[i] = -100) : (
+        slider4 >= 0.5 ? ( o - i > 6 ? (o -= 12) : i - o > 6 ? (o += 12); );
+        MAP[i] = o;
+      );
+    ) : (
+      SC[scl * 12 + i] ? (MAP[i] = i) : (
+        d = 1; found = 0;
+        while (!found && d <= 6) (
+          SC[scl * 12 + (i - d + 12) % 12] ? (MAP[i] = i - d; found = 1) :
+          SC[scl * 12 + (i + d) % 12] ? (MAP[i] = i + d; found = 1);
+          d += 1;
+        );
+      );
+    );
+    i += 1;
+  );
+);
+function mapnote(p) local(rel, o) (
+  p < slider5 || p >= slider5 + slider6 ? p : (
+    rel = (p - base + 120) % 12;
+    o = MAP[rel];
+    o < -50 ? -1 : (
+      o = p - rel + o + floor(slider3 + 0.5);
+      o < 0 || o > 127 ? -1 : o;
+    );
+  );
+);
+build();
+@slider
+build();
+@block
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 240; k = (m1 & 15) * 128 + m2;
+  st == 144 && m3 > 0 ? (
+    o = mapnote(m2); OUT[k] = o;
+    o >= 0 ? ( CNT[(m1 & 15) * 128 + o] += 1; midisend(ofs, m1, o, m3); );
+  ) : st == 128 || st == 144 ? (
+    o = OUT[k]; o == -2 ? o = mapnote(m2);
+    OUT[k] = -2;
+    o >= 0 ? (
+      CNT[(m1 & 15) * 128 + o] = max(0, CNT[(m1 & 15) * 128 + o] - 1);
+      CNT[(m1 & 15) * 128 + o] == 0 ? midisend(ofs, m1, o, m3);
+    );
+  ) : st == 160 ? (
+    o = OUT[k]; o == -2 ? o = mapnote(m2);
+    o >= 0 ? midisend(ofs, m1, o, m3);
+  ) : midisend(ofs, m1, m2, m3);
+);

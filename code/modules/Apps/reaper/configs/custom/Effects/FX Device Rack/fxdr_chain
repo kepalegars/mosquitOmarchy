@@ -1,0 +1,36 @@
+desc:FXDR Chain Mixer
+//tags: utility FX Device Rack
+// Chain volume / pan / activator / solo / chain-select zone for FX Device Rack racks.
+slider1:0<-70,6,0.1>Volume (dB)
+slider2:0<-50,50,1>Pan
+slider3:1<0,1,1{Off,On}>Chain Activator
+slider4:0<0,1,1{Off,On}>Solo
+slider5:0<0,1,1{No,Yes}>-Muted by Solo
+slider6:0<0,127,1>-Chain Selector
+slider7:0<0,127,1>-Zone Low
+slider8:127<0,127,1>-Zone High
+slider9:0<0,127,1>-Fade Low
+slider10:0<0,127,1>-Fade High
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+gl = gr = 1;
+@block
+g = slider1 <= -70 ? 0 : 10 ^ (slider1 / 20);
+(slider3 < 0.5 || slider5 >= 0.5) ? g = 0;
+s = slider6; lo = slider7; hi = slider8;
+z = 1;
+s < lo || s > hi ? z = 0 : (
+  slider9 > 0 && s < lo + slider9 ? z = (s - lo + 1) / (slider9 + 1);
+  slider10 > 0 && s > hi - slider10 ? z = min(z, (hi - s + 1) / (slider10 + 1));
+);
+tgl = g * z * (slider2 > 0 ? 1 - slider2 / 50 : 1);
+tgr = g * z * (slider2 < 0 ? 1 + slider2 / 50 : 1);
+k = 1 - exp(-1 / (0.005 * srate));
+@sample
+gl += (tgl - gl) * k;
+gr += (tgr - gr) * k;
+spl0 *= gl;
+spl1 *= gr;

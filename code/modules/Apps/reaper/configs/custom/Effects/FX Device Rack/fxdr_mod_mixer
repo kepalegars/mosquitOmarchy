@@ -1,0 +1,45 @@
+desc:FXDR Modulation Mixer
+//tags: utility FX Device Rack
+// Hidden per-destination mixer. Audio and MIDI pass through unchanged.
+slider1:0<0,1,0.0001>-Input 1
+slider2:0<0,1,0.0001>-Input 2
+slider3:0<0,1,0.0001>-Input 3
+slider4:0<0,1,0.0001>-Input 4
+slider5:0<0,1,0.0001>-Input 5
+slider6:0<0,1,0.0001>-Input 6
+slider7:0<0,1,0.0001>-Input 7
+slider8:0<0,1,0.0001>-Input 8
+slider9:0<-1,1,0.0001>-Amount 1
+slider10:0<-1,1,0.0001>-Amount 2
+slider11:0<-1,1,0.0001>-Amount 3
+slider12:0<-1,1,0.0001>-Amount 4
+slider13:0<-1,1,0.0001>-Amount 5
+slider14:0<-1,1,0.0001>-Amount 6
+slider15:0<-1,1,0.0001>-Amount 7
+slider16:0<-1,1,0.0001>-Amount 8
+slider17:0.5<0,1,0.0001>-Anchor 1
+slider18:0.5<0,1,0.0001>-Anchor 2
+slider19:0.5<0,1,0.0001>-Anchor 3
+slider20:0.5<0,1,0.0001>-Anchor 4
+slider21:0.5<0,1,0.0001>-Anchor 5
+slider22:0.5<0,1,0.0001>-Anchor 6
+slider23:0.5<0,1,0.0001>-Anchor 7
+slider24:0.5<0,1,0.0001>-Anchor 8
+slider25:0.5<0,1,0.0001>-Base
+slider26:0<0,8,1>-Total Slot
+slider27:0<-1,1,0.0001>-Total Minimum
+slider28:1<-1,1,0.0001>-Total Maximum
+slider29:0.5<0,1,0.0001>-Output
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+@block
+while (midirecv(ofs, m1, m2, m3)) ( midisend(ofs, m1, m2, m3); );
+v = slider26 >= 1 ? slider27 + slider(floor(slider26 + 0.5)) * (slider28 - slider27) : slider25;
+i = 0;
+loop(8, v += (slider(i + 1) - slider(i + 17)) * slider(i + 9); i += 1;);
+v = min(1, max(0, v));
+abs(v - slider29) > 0.00001 ? ( slider29 = v; sliderchange(slider29); );

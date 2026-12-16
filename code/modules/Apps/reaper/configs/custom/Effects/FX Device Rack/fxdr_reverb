@@ -1,0 +1,182 @@
+desc:Reverb (FXDR)
+//tags: reverb FX Device Rack
+// Reverb controls include: input Lo / Hi Cut, predelay, early reflections (Shape, Spin),
+// a diffusion network (8-line feedback delay network after input diffusers: Size, Decay, Density,
+// Scale, Hi / Lo shelf damping, Chorus, Freeze / Flat / Cut), Stereo width, Reflect / Diffuse levels,
+// Dry/Wet and Quality (Eco: no modulation; Normal: Spin and Chorus; High: the Chorus at full depth).
+slider1:2.5<0.5,250,0.01>Predelay (ms)
+slider2:1<0,1,1{Off,On}>Lo Cut
+slider3:90<20,18000,1>Lo Cut Freq (Hz)
+slider4:1<0,1,1{Off,On}>Hi Cut
+slider5:7500<20,20000,1>Hi Cut Freq (Hz)
+slider6:1<0,1,1{Off,On}>Spin
+slider7:0.3<0.07,1.3,0.001>Spin Rate (Hz)
+slider8:2<0,55,0.01>Spin Amount
+slider9:0.5<0,1,0.001>Shape
+slider10:100<0.22,500,0.01>Size
+slider11:100<0,120,0.1>Stereo
+slider12:2000<200,60000,1>Decay Time (ms)
+slider13:1<0,1,1{Off,On}>Hi Shelf
+slider14:4500<20,16000,1>Hi Shelf Freq (Hz)
+slider15:0.7<0.2,1,0.001>Hi Shelf Gain
+slider16:1<0,1,1{Off,On}>Lo Shelf
+slider17:90<20,15000,1>Lo Shelf Freq (Hz)
+slider18:0.75<0.2,1,0.001>Lo Shelf Gain
+slider19:0<0,1,1{Off,On}>Freeze
+slider20:1<0,1,1{Off,On}>Flat
+slider21:1<0,1,1{Off,On}>Cut
+slider22:60<0.1,96,0.1>Density (%)
+slider23:50<5,100,0.1>Scale (%)
+slider24:1<0,1,1{Off,On}>Chorus
+slider25:0.02<0.01,8,0.001>Chorus Rate (Hz)
+slider26:0.5<0.01,4,0.001>Chorus Amount
+slider27:0<-30,6,0.1>Reflect (dB)
+slider28:0<-30,6,0.1>Diffuse (dB)
+slider29:50<0,100,0.1>Dry/Wet (%)
+slider30:1<0,2,1{Eco,Normal,High}>Quality
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+// memory: predelay + early reflections (stereo), 8 input allpasses, 8 delay lines
+PDN = ceil(0.9 * srate) + 8;
+APN = ceil(0.025 * srate) + 4;
+LN = ceil(0.42 * srate) + 8;
+pdL = 0; pdR = PDN;
+ap0 = 2 * PDN;
+fdn0 = ap0 + 8 * APN;
+memset(0, 0, fdn0 + 8 * LN);
+pdw = 0; apw = 0; fw = 0;
+// tap times (ms at size 100) and line lengths (ms at size 100)
+ert = fdn0 + 8 * LN + 16; ert[0] = 3.1; ert[1] = 7.3; ert[2] = 11.9; ert[3] = 17.3; ert[4] = 23.9; ert[5] = 31.1; ert[6] = 39.7; ert[7] = 49.3;
+lnm = ert + 8; lnm[0] = 31.7; lnm[1] = 37.3; lnm[2] = 41.9; lnm[3] = 47.3; lnm[4] = 53.9; lnm[5] = 59.1; lnm[6] = 67.7; lnm[7] = 73.3;
+apm = lnm + 8; apm[0] = 4.77; apm[1] = 3.59; apm[2] = 12.73; apm[3] = 9.31; apm[4] = 5.13; apm[5] = 3.97; apm[6] = 11.87; apm[7] = 8.63;
+len = apm + 8; gl = len + 8; hs = gl + 8; ls = hs + 8; o = ls + 8; apl = o + 8; ergain = apl + 8;
+memset(len, 0, 64);
+lcL = lcR = hcL = hcR = lcL2 = lcR2 = hcL2 = hcR2 = 0;
+cph = 0; sph = 0;
+hh = ergain + 8;
+// read with linear interpolation, d samples back
+function rd(base, n, w, d) local(pos, i0, fr, va, vb) (
+  pos = w - d; pos < 0 ? (pos += n);
+  i0 = floor(pos); fr = pos - i0;
+  va = base[i0]; vb = base[(i0 + 1) % n];
+  va + (vb - va) * fr;
+);
+@slider
+pd = max(1, slider1 * 0.001 * srate);
+sz = slider10 / 100;
+i = 0; loop(8,
+  len[i] = max(2, min(LN - 8, lnm[i] * sz * 0.001 * srate));
+  apl[i] = max(1, min(APN - 2, apm[i] * slider23 / 50 * 0.001 * srate));
+  i += 1;
+);
+t60 = slider12 * 0.001 * 1.16;   // (calibrated: the measured RT60 matches the Decay Time)
+i = 0; loop(8, gl[i] = 10 ^ (-3 * len[i] / (t60 * srate)); i += 1; );
+apg = slider22 / 100 * 0.72;
+// one-pole coefficients
+a_lc = 1 - exp(-2 * $pi * slider3 / srate);
+a_hc = 1 - exp(-2 * $pi * min(slider5, srate * 0.45) / srate);
+a_hs = 1 - exp(-2 * $pi * min(slider14, srate * 0.45) / srate);
+a_ls = 1 - exp(-2 * $pi * slider17 / srate);
+// early reflections: gains fall faster with Shape
+i = 0; loop(8, ergain[i] = exp(-i * (0.08 + slider9 * 0.55)) * 0.35; i += 1; );
+er_sz = 0.35 + 0.65 * min(sz, 3.7);
+refl = 10 ^ (slider27 / 20);
+diff = 10 ^ (slider28 / 20);
+wet = slider29 / 100;
+st = slider11 / 100;
+frz = slider19 >= 0.5;
+flat_ = frz && slider20 >= 0.5;
+cutin = frz && slider21 >= 0.5;
+q = floor(slider30 + 0.5);
+cho = slider24 >= 0.5 && q > 0;
+spin = slider6 >= 0.5 && q > 0;
+ch_d = slider26 * 0.001 * srate;
+ch_w = 2 * $pi * slider25 / srate;
+sp_d = slider8 * 0.0004 * srate;
+sp_w = 2 * $pi * slider7 / srate;
+@sample
+xl = spl0; xr = spl1;
+// input filters (12 dB / oct: two one-poles)
+slider2 >= 0.5 ? (
+  lcL += a_lc * (xl - lcL); xl -= lcL; lcL2 += a_lc * (xl - lcL2); xl -= lcL2;
+  lcR += a_lc * (xr - lcR); xr -= lcR; lcR2 += a_lc * (xr - lcR2); xr -= lcR2;
+);
+slider4 >= 0.5 ? (
+  hcL += a_hc * (xl - hcL); hcL2 += a_hc * (hcL - hcL2); xl = hcL2;
+  hcR += a_hc * (xr - hcR); hcR2 += a_hc * (hcR - hcR2); xr = hcR2;
+);
+cutin ? ( xl = 0; xr = 0; );
+// predelay buffer (the early reflections tap it too)
+pdL[pdw] = xl; pdR[pdw] = xr;
+pl = rd(pdL, PDN, pdw, pd); pr = rd(pdR, PDN, pdw, pd);
+// early reflections
+sph += sp_w; sph > 2 * $pi ? (sph -= 2 * $pi);
+erl = 0; err = 0;
+i = 0; loop(8,
+  dt = pd + ert[i] * er_sz * 0.001 * srate;
+  spin ? (dt += sp_d * (1 + sin(sph + i * 0.785)));
+  dt = min(dt, PDN - 4);
+  (i & 1) ? (
+    erl += ergain[i] * rd(pdR, PDN, pdw, dt) * 0.6; err += ergain[i] * rd(pdL, PDN, pdw, dt);
+  ) : (
+    erl += ergain[i] * rd(pdL, PDN, pdw, dt); err += ergain[i] * rd(pdR, PDN, pdw, dt) * 0.6;
+  );
+  i += 1;
+);
+pdw += 1; pdw >= PDN ? (pdw = 0);
+// input diffusion: 4 allpasses per side (Density = their feedback, Scale = their lengths)
+tl = pl + erl * (1 - slider9) * 0.5; tr_ = pr + err * (1 - slider9) * 0.5;
+i = 0; loop(4,
+  b = ap0 + i * APN;
+  pos = apw - apl[i]; pos < 0 ? (pos += APN);
+  dly = b[pos];
+  v = tl - apg * dly; tl = dly + apg * v; b[apw] = v;
+  b = ap0 + (i + 4) * APN;
+  pos = apw - apl[i + 4]; pos < 0 ? (pos += APN);
+  dly = b[pos];
+  v = tr_ - apg * dly; tr_ = dly + apg * v; b[apw] = v;
+  i += 1;
+);
+apw += 1; apw >= APN ? (apw = 0);
+// the delay network: read (chorus modulates the lengths), damp, mix (Hadamard), feed back
+cph += ch_w; cph > 2 * $pi ? (cph -= 2 * $pi);
+i = 0; loop(8,
+  d = len[i];
+  // (frozen: whole-sample, unmodulated lengths - nothing is lost, the sound holds)
+  frz ? (d = floor(d)) : cho ? (d += ch_d * (1 + sin(cph + i * 0.785)) * (q == 2 ? 1 : 0.6));
+  v = rd(fdn0 + i * LN, LN, fw, d);
+  !flat_ ? (
+    slider13 >= 0.5 ? ( hs[i] += a_hs * (v - hs[i]); v = hs[i] + slider15 * (v - hs[i]); );
+    slider16 >= 0.5 ? ( ls[i] += a_ls * (v - ls[i]); v = (v - ls[i]) + slider18 * ls[i]; );
+  );
+  o[i] = v;
+  i += 1;
+);
+// 8-point Hadamard (butterflies), normalized
+a0 = o[0] + o[1]; a1 = o[0] - o[1]; a2 = o[2] + o[3]; a3 = o[2] - o[3];
+a4 = o[4] + o[5]; a5 = o[4] - o[5]; a6 = o[6] + o[7]; a7 = o[6] - o[7];
+b0 = a0 + a2; b1 = a1 + a3; b2 = a0 - a2; b3 = a1 - a3;
+b4 = a4 + a6; b5 = a5 + a7; b6 = a4 - a6; b7 = a5 - a7;
+h0 = b0 + b4; h1 = b1 + b5; h2 = b2 + b6; h3 = b3 + b7;
+h4 = b0 - b4; h5 = b1 - b5; h6 = b2 - b6; h7 = b3 - b7;
+hh[0] = h0; hh[1] = h1; hh[2] = h2; hh[3] = h3; hh[4] = h4; hh[5] = h5; hh[6] = h6; hh[7] = h7;
+k = 0.35355339;
+inl = tl * 0.5; inr = tr_ * 0.5;
+i = 0; loop(8,
+  hv = hh[i] * k;
+  g = (frz ? 1 : gl[i]);
+  (fdn0 + i * LN)[fw] = hv * g + ((i & 1) ? inr : inl);
+  i += 1;
+);
+fw += 1; fw >= LN ? (fw = 0);
+dl = (o[0] - o[3] + o[4] - o[7]) * 0.5;
+dr = (o[1] - o[2] + o[5] - o[6]) * 0.5;
+// output: stereo width, levels, dry / wet
+wl = erl * refl + dl * diff; wr = err * refl + dr * diff;
+m = (wl + wr) * 0.5; sd = (wl - wr) * 0.5 * st;
+wl = m + sd; wr = m - sd;
+spl0 = spl0 * (1 - wet) + wl * wet;
+spl1 = spl1 * (1 - wet) + wr * wet;

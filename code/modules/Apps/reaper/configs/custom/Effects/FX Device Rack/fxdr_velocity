@@ -1,0 +1,57 @@
+desc:Velocity (FXDR)
+//tags: MIDI velocity FX Device Rack
+slider1:0<-64,64,1>Drive
+slider2:0<-64,64,1>Comp
+slider3:127<1,127,1>Out Hi
+slider4:1<1,127,1>Out Low
+slider5:127<1,127,1>Range
+slider6:1<1,127,1>Lowest
+slider7:0<0,64,1>Random
+slider8:0<0,2,1{Clip,Gate,Fixed}>Mode
+slider9:0<0,2,1{Velocity,Rel. Vel,Both}>Operation
+slider10:0<0,127,1>-Last In
+slider11:0<0,127,1>-Last Out
+slider12:0<0,1000000,1>-Played
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+GATED = 0; i = 0; loop(2048, GATED[i] = 0; i += 1);
+// the velocity sent for v, with Random (gate: set when the note isn't sent)
+function vcurve(vin) local(lo, top, x, y, t, e, o) (
+  gate = 0;
+  mode == 2 ? ( o = floor(slider3 + 0.5); ) : (
+    lo = slider6; top = min(127, lo + slider5);
+    (vin < lo || vin > top) ? ( mode == 1 ? gate = 1; vin = max(lo, min(top, vin)); );
+    x = top > lo ? (vin - lo) / (top - lo) : 1;
+    y = x ^ (4 ^ (-slider1 / 64));
+    t = 2 * y - 1;
+    e = slider2 >= 0 ? 1 + 3 * slider2 / 64 : 1 / (1 - 3 * slider2 / 64);
+    y = 0.5 + 0.5 * (t < 0 ? -1 : 1) * abs(t) ^ e;
+    o = floor(slider4 + y * (slider3 - slider4) + 0.5);
+  );
+  slider7 > 0 ? o += floor(rand(2 * slider7 + 1)) - floor(slider7 + 0.5);
+  max(1, min(127, o));
+);
+@slider
+mode = floor(slider8 + 0.5); op = floor(slider9 + 0.5);
+@block
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 240; k = (m1 & 15) * 128 + m2;
+  (st == 144 && m3 > 0) ? (
+    op != 1 ? (
+      o = vcurve(m3);
+      gate ? GATED[k] = 1 : (
+        GATED[k] = 0; midisend(ofs, m1, m2, o);
+        slider10 = m3; slider11 = o; slider12 += 1;
+      );
+    ) : ( GATED[k] = 0; midisend(ofs, m1, m2, m3); );
+  ) : (st == 128 || st == 144) ? (
+    // a gated note's release isn't sent either
+    GATED[k] ? GATED[k] = 0 : (
+      (st == 128 && op != 0 && m3 > 0) ? ( o = vcurve(m3); midisend(ofs, m1, m2, o); ) : midisend(ofs, m1, m2, m3);
+    );
+  ) : midisend(ofs, m1, m2, m3);
+);

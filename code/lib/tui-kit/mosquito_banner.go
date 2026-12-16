@@ -83,11 +83,7 @@ var subtitleArt = map[string]string{
 	}, "\n"),
 }
 
-// subtitleArtTiny is the final fallback for the subtitles when both the
-// ansi_shadow (subtitleArt) and Small (subtitleArtSmall below) art would
-// overflow the panel. Rendered in the smallest practical variant — a
-// single one-line label — so the subtitle is never clipped even on
-// extremely narrow terminals.
+// subtitleArtTiny is the last fallback when even the Small art would clip.
 var subtitleArtTiny = map[string]string{
 	"audio plugin manager": "a u d i o   p l u g i n   m a n a g e r",
 	"vst manager":          "v s t   m a n a g e r",
@@ -99,40 +95,18 @@ var subtitleArtTiny = map[string]string{
 	"setup":                "s e t u p",
 }
 
-// accentForeground returns "white" when the current accent is dark and
-// "black" when it is light, so the boxed "mosquito" label always has the
-// strongest possible contrast. ColorAccent is a lipgloss.Color parsed from
-// the active Omarchy theme (init() in theme.go).
 // accentForeground is the text colour to put on top of the theme's accent fill.
-//
-// This used to compute it here with BT.601 weights and a threshold at 128, and
-// it FAILED for any accent that is not hex: an Omarchy theme whose accent is a
-// bare ANSI index ("212") did not parse, so the code fell through to white
-// every single time — which is why the highlighted row looked wrong on some
-// themes and right on others. The decision now lives in BestContrastOn, which
-// understands both forms and ranks black against white by WCAG contrast ratio
-// instead of guessing from a luma threshold.
+// BestContrastOn ranks black and white by WCAG contrast; a luma threshold here
+// used to fail for bare ANSI accents such as "212".
 func accentForeground() lipgloss.Color { return BestContrastOn(ColorAccent) }
 
-// BoxedMosquito renders the "mosquito" label in the active theme's accent
-// color. The label text is black or white depending on what gives the
-// strongest contrast against the accent background (so the same banner
-// reads correctly on a dark accent AND a light accent theme). A solid
-// accent-colored strip is added above and below the art so the framed
-// title block reads as a clear, slightly taller visual anchor at the top
-// of every manager. The strip width matches the rendered art's total width
-// (art + horizontal padding) so the framing is a clean rectangle.
-//
-// The box ends with a single trailing newline (so callers can append the
-// subtitle directly below the bottom strip with no blank gap between
-// them — universal layout rule: title and subtitle read as one block).
+// BoxedMosquito renders the "mosquito" wordmark in the theme accent with a
+// contrasting black or white label, framed by a strip top and bottom.
 func BoxedMosquito() string {
 	return boxedArt(mosquitoBoxArt)
 }
 
-// BoxedMosquitOmarchy renders the full "mosquitomarchy" wordmark box — a NEW
-// value reserved for the mosquitOmarchy setup TUI. Every other manager keeps
-// the shared BoxedMosquito() ("mosquito") unchanged.
+// BoxedMosquitOmarchy renders the full wordmark for the setup TUI.
 func BoxedMosquitOmarchy() string {
 	return boxedArt(mosquitOmarchyBoxArt)
 }
@@ -146,8 +120,6 @@ func boxedArt(wordArt string) string {
 			artW = w
 		}
 	}
-	// Total rendered width of the framed art, accounting for the 1-space
-	// horizontal padding on each side.
 	frameW := artW + 2
 	strip := strings.Repeat(" ", frameW)
 	stripStyle := lipgloss.NewStyle().Bold(true).Foreground(fg).Background(ColorAccent)
@@ -158,21 +130,13 @@ func boxedArt(wordArt string) string {
 		Background(ColorAccent).
 		Padding(0, 1).
 		Render(wordArt)
-	// Top strip + art + bottom strip, no extra trailing blank. Callers
-	// that want a blank gap append "\n" themselves (header() does this so
-	// the subtitle still has visual breathing room).
+	// Top strip + art + bottom strip, no extra trailing blank.
 	return stripLine + art + "\n" + stripLine
 }
 
-// MosquitoSubtitle renders the module subtitle ("vst manager",
-// "move manager", "live mode manager") below the boxed "mosquito" label.
-// The subtitle tries the "Small" figlet font (patorjk TAAG: f=Small,
-// same shadow family as the boxed mosquito label so the title reads as
-// one cohesive block) first; if that art would overflow the available
-// panel width it falls back to subtitleArtTiny (a one-line label, the
-// smallest practical variant), then to a plain accent-color label so
-// the subtitle is always legible and never clipped. maxWidth <= 0 skips
-// the fit check (art is rendered as-is, callers control the width).
+// MosquitoSubtitle renders the module subtitle below the wordmark, falling
+// back to tiny art and then plain text when the panel is too narrow.
+// maxW <= 0 skips the fit check.
 func MosquitoSubtitle(s string, maxW int) string {
 	if art, ok := subtitleArt[s]; ok && (maxW <= 0 || artWidth(art) <= maxW) {
 		return lipgloss.NewStyle().

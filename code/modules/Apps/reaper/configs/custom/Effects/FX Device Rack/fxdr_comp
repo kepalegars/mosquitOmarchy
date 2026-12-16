@@ -1,0 +1,115 @@
+desc:Compressor (FXDR)
+//tags: dynamics compressor FX Device Rack
+// Compressor controls include: Peak / RMS / Expand, Lin / Log envelope, soft knee,
+// look-ahead (0 / 1 / 10 ms, latency reported to REAPER), auto release, makeup, dry/wet, and a
+// sidechain input on pins 3/4 (fed by the MXS Chain's sidechain panel: source, gain, mix, EQ,
+// listen). Stereo-linked. Meters go to the MXS Chain through gmem.
+options:gmem=FXDR
+slider1:0<-70,0,0.01>Threshold (dB)
+slider2:4<1,100,0.01>Ratio
+slider3:2<0.01,1000,0.01>Attack (ms)
+slider4:50<1,3000,0.1>Release (ms)
+slider5:0<0,1,1{Off,On}>Auto Release
+slider6:6<0,18,0.1>Knee (dB)
+slider7:1<0,2,1{0 ms,1 ms,10 ms}>Look Ahead
+slider8:0<0,2,1{Peak,RMS,Expand}>Mode
+slider9:1<0,1,1{Lin,Log}>Envelope
+slider10:0<-36,36,0.01>Output (dB)
+slider11:0<0,1,1{Off,On}>Makeup
+slider12:100<0,100,0.1>Dry/Wet (%)
+slider13:0<0,1,1{Off,On}>Sidechain
+slider14:0<0,4000,1>-Meter Slot
+slider15:1<0,2,1{Collapsed,Transfer Curve,Activity}>-Display
+slider16:0<0,1,1{GR,Output}>-Activity Shows
+in_pin:left input
+in_pin:right input
+in_pin:sidechain left
+in_pin:sidechain right
+out_pin:left output
+out_pin:right output
+@init
+slider14 < 1 ? ( slider14 = floor(rand(3998)) + 1; sliderchange(slider14); );
+slot_owner = floor(rand(1000000000)) + 1;
+slot_owner_base = 80000; slot_heartbeat_base = 84000;
+BUF = 8192; bufl = 0; bufr = BUF; wp = 0;
+e1 = e2 = 0; ms = 0; lastenv = -1;
+// the static curve: the gain change (dB) for a level x (dB) - soft knee: a quadratic over thr +- knee/2
+function gc(x) local(over, g) (
+  over = x - thr;
+  g = 0;
+  knee > 0 && abs(over) <= knee / 2 ? (
+    g = slope * (over + knee / 2) * (over + knee / 2) / (2 * knee);
+  ) : over > 0 ? (
+    g = slope * over;
+  );
+  g;
+);
+// one envelope step towards t: attack while moving away from neutral n, else release
+function sm(v, t, n, att, rel) ( abs(t - n) > abs(v - n) ? t + att * (v - t) : t + rel * (v - t); );
+@slider
+thr = slider1;
+ra = slider2 >= 99.99 ? 1000000000 : max(1, slider2);   // (inf : 1 - EEL2 has no 1e9 notation)
+// Expand: 1 : 1 .. 1 : 2 (every dB above the threshold comes out as up to 2 dB)
+slope = slider8 >= 1.5 ? (1 - 1 / ra) : (1 / ra - 1);
+knee = slider6;
+aA = exp(-1 / (max(slider3, 0.01) * 0.001 * srate));
+aR = exp(-1 / (max(slider4, 1) * 0.001 * srate));
+// auto release: a fast stage for short peaks and a slow one that builds up under sustained compression
+aRF = exp(-1 / (0.04 * srate)); aSA = exp(-1 / (0.2 * srate)); aSR = exp(-1 / (1.2 * srate));
+aRMS = exp(-1 / (0.01 * srate));
+logenv = slider9 >= 0.5;
+logenv != lastenv ? ( neu = logenv ? 1 : 0; e1 = e2 = neu; lastenv = logenv; );
+L = slider7 < 0.5 ? 0 : slider7 < 1.5 ? floor(0.001 * srate + 0.5) : floor(0.01 * srate + 0.5);
+pdc_delay = L; pdc_bot_ch = 0; pdc_top_ch = 2;
+mk = slider11 >= 0.5 ? -gc(0) : 0;
+og = 10 ^ ((slider10 + mk) / 20);
+wet = slider12 / 100;
+@block
+slot_now = time_precise();
+slot = floor(slider14 + 0.5);
+(slot < 1 || slot > 3998 || (gmem[slot_owner_base + slot] != slot_owner && gmem[slot_heartbeat_base + slot] > slot_now - 1)) ? (
+  slot = floor(rand(3998)) + 1;
+  attempts = 0;
+  while (gmem[slot_heartbeat_base + slot] > slot_now - 1 && attempts < 3998) ( slot = slot % 3998 + 1; attempts += 1; );
+  slider14 = slot; sliderchange(slider14);
+);
+gmem[slot_owner_base + slot] = slot_owner;
+gmem[slot_heartbeat_base + slot] = slot_now;
+base = 20000 + slider14 * 8;
+gmem[base + 5] += 1;
+@sample
+sc = slider13 >= 0.5;
+dl = sc ? spl2 : spl0; dr = sc ? spl3 : spl1;
+slider8 >= 0.5 && slider8 < 1.5 ? (
+  ms = (dl * dl + dr * dr) * 0.5 * (1 - aRMS) + ms * aRMS;
+  lv = sqrt(ms);
+) : (
+  lv = max(abs(dl), abs(dr));
+);
+xdb = 20 * log10(max(lv, 0.0000001));
+g = gc(xdb);
+t = logenv ? 10 ^ (g / 20) : g;
+slider5 >= 0.5 ? (
+  e1 = sm(e1, t, neu, aA, aRF);
+  e2 = sm(e2, e1, neu, aSA, aSR);
+  e = abs(e1 - neu) > abs(e2 - neu) ? e1 : e2;
+) : (
+  e1 = sm(e1, t, neu, aA, aR);
+  e = e1;
+);
+gdb = logenv ? 20 * log10(max(e, 0.0000001)) : e;
+// the audio, delayed by the look-ahead (the detector sees it coming)
+bufl[wp] = spl0; bufr[wp] = spl1;
+rp = wp - L; rp < 0 ? rp += BUF;
+xl = bufl[rp]; xr = bufr[rp];
+wp += 1; wp >= BUF ? wp = 0;
+gl = 10 ^ (gdb / 20) * og;
+spl0 = xl * (1 - wet) + xl * gl * wet;
+spl1 = xr * (1 - wet) + xr * gl * wet;
+// meters (the rack reads and clears them): detector level, output, reduction, boost, input, now
+lv > gmem[base] ? gmem[base] = lv;
+a = max(abs(spl0), abs(spl1)); a > gmem[base + 1] ? gmem[base + 1] = a;
+-gdb > gmem[base + 2] ? gmem[base + 2] = -gdb;
+gdb > gmem[base + 3] ? gmem[base + 3] = gdb;
+gmem[base + 4] = gdb;
+a = max(abs(xl), abs(xr)); a > gmem[base + 6] ? gmem[base + 6] = a;

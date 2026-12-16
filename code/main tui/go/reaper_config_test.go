@@ -45,6 +45,60 @@ func TestPOnReaperOpensConfigPrompt(t *testing.T) {
 	}
 }
 
+func TestWOnReaperTogglesTheWaylandPatch(t *testing.T) {
+	m := flatSetup()
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
+
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "W wayland patch") {
+		t.Fatalf("Setup legend does not advertise the W key on the reaper row:\n%s", view)
+	}
+
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("W")})
+	if m.top() != scrConfirm || m.pendingAction != "reaper-wayland-patch" {
+		t.Fatalf("W on reaper did not open the Wayland confirm: top=%v action=%q", m.top(), m.pendingAction)
+	}
+	for _, want := range []string{"Wayland-Swell", "libSwell.so", "Restart REAPER"} {
+		if !strings.Contains(m.pendingMsg, want) {
+			t.Fatalf("Wayland prompt is missing %q: %q", want, m.pendingMsg)
+		}
+	}
+
+	_, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Enter on the Wayland confirm returned no answer")
+	}
+	res, ok := cmd().(tuikit.ConfirmResultMsg)
+	if !ok || res.Canceled || !res.Yes {
+		t.Fatalf("default Wayland answer = %+v, want Yes", res)
+	}
+	m, _ = m.update(res)
+	if m.top() != scrWorking || m.workOp != "REAPER Wayland patch" {
+		t.Fatalf("Wayland confirm did not start the patch: top=%v op=%q", m.top(), m.workOp)
+	}
+
+	m = flatSetup()
+	m.treeMode = "uninstall"
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "reaper"))
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "W restore X11") || strings.Contains(view, "W wayland patch") {
+		t.Fatalf("Uninstall legend does not advertise the X11 restore key:\n%s", view)
+	}
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("W")})
+	if m.top() != scrConfirm || m.pendingAction != "reaper-wayland-revert" {
+		t.Fatalf("W on reaper in Uninstall did not open the X11 confirm: top=%v action=%q", m.top(), m.pendingAction)
+	}
+	if !strings.Contains(m.pendingMsg, "X11") {
+		t.Fatalf("restore prompt does not mention X11: %q", m.pendingMsg)
+	}
+
+	m = flatSetup()
+	m.setupPicker = m.setupPicker.SelectValue(setupValue("apps", "extracto"))
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("W")})
+	if m.top() != scrSetup || m.pendingAction == "reaper-wayland-patch" {
+		t.Fatalf("W on another row must be inert: top=%v action=%q", m.top(), m.pendingAction)
+	}
+}
+
 func TestPOnReaperInUninstallRestores(t *testing.T) {
 	m := flatSetup()
 	m.treeMode = "uninstall"

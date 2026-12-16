@@ -1,0 +1,29 @@
+desc:FXDR Meter
+//tags: utility FX Device Rack
+// The level between two devices (MXS Chain): passes the audio unchanged and publishes its
+// peaks through gmem.
+options:gmem=FXDR
+slider1:0<0,4000,1>-Meter Slot
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+slider1 < 1 ? ( slider1 = floor(rand(3998)) + 1; sliderchange(slider1); );
+slot_owner = floor(rand(1000000000)) + 1;
+slot_owner_base = 70000; slot_heartbeat_base = 74000;
+@block
+slot_now = time_precise();
+slot = floor(slider1 + 0.5);
+(slot < 1 || slot > 3998 || (gmem[slot_owner_base + slot] != slot_owner && gmem[slot_heartbeat_base + slot] > slot_now - 1)) ? (
+  slot = floor(rand(3998)) + 1;
+  attempts = 0;
+  while (gmem[slot_heartbeat_base + slot] > slot_now - 1 && attempts < 3998) ( slot = slot % 3998 + 1; attempts += 1; );
+  slider1 = slot; sliderchange(slider1);
+);
+gmem[slot_owner_base + slot] = slot_owner;
+gmem[slot_heartbeat_base + slot] = slot_now;
+base = 1000 + slider1 * 2;
+@sample
+a = abs(spl0); a > gmem[base] ? gmem[base] = a;
+a = abs(spl1); a > gmem[base + 1] ? gmem[base + 1] = a;

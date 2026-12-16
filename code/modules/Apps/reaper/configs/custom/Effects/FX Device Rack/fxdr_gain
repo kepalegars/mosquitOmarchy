@@ -1,0 +1,56 @@
+desc:Gain (FXDR)
+//tags: utility gain FX Device Rack
+// Clean, smoothed gain (-inf..+24 dB) with phase invert, stereo width (0..200 %) or mid/side
+// balance, and an output meter.
+// "%" shows the gain as linear amplitude (100 % = 0 dB).
+options:gmem=FXDR
+slider1:0<0,1,1{Off,On}>Phase
+slider2:0<-72,24,0.01>Gain
+slider3:0<0,1,1{dB,%}>mode
+slider4:0<0,4000,1>-Meter Slot
+slider5:100<0,200,1>Width
+slider6:0<0,1,1{Width,Mid/Side}>-Width mode
+slider7:0<-100,100,1>Mid/Side
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+slider4 < 1 ? ( slider4 = floor(rand(3998)) + 1; sliderchange(slider4); );
+slot_owner = floor(rand(1000000000)) + 1;
+slot_owner_base = 70000; slot_heartbeat_base = 74000;
+g = tg;
+mg = 1; sg = 1;
+@slider
+tg = slider2 <= -72 ? 0 : 10 ^ (slider2 / 20);
+slider1 >= 0.5 ? tg = -tg;
+slider6 < 0.5 ? (
+  tmg = 1; tsg = slider5 / 100;
+) : (
+  v = slider7 / 100;                 // (left: the mid alone at -100, right: the side alone at +100)
+  tsg = v < 0 ? 1 + v : 1;
+  tmg = v > 0 ? 1 - v : 1;
+);
+@block
+k = 1 - exp(-1 / (0.005 * srate));
+slot_now = time_precise();
+slot = floor(slider4 + 0.5);
+(slot < 1 || slot > 3998 || (gmem[slot_owner_base + slot] != slot_owner && gmem[slot_heartbeat_base + slot] > slot_now - 1)) ? (
+  slot = floor(rand(3998)) + 1;
+  attempts = 0;
+  while (gmem[slot_heartbeat_base + slot] > slot_now - 1 && attempts < 3998) ( slot = slot % 3998 + 1; attempts += 1; );
+  slider4 = slot; sliderchange(slider4);
+);
+gmem[slot_owner_base + slot] = slot_owner;
+gmem[slot_heartbeat_base + slot] = slot_now;
+base = 1000 + slider4 * 2;
+@sample
+g += (tg - g) * k;
+mg += (tmg - mg) * k;
+sg += (tsg - sg) * k;
+mid = (spl0 + spl1) * 0.5 * mg;
+side = (spl0 - spl1) * 0.5 * sg;
+spl0 = (mid + side) * g;
+spl1 = (mid - side) * g;
+a = abs(spl0); a > gmem[base] ? gmem[base] = a;
+a = abs(spl1); a > gmem[base + 1] ? gmem[base + 1] = a;

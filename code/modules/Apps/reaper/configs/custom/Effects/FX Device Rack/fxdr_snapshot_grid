@@ -1,0 +1,163 @@
+desc:Snapshot Grid (FXDR)
+//tags: modulation snapshots FX Device Rack
+slider1:0<0,281474976710655,1>-Cell 1 data 1
+slider2:0<0,281474976710655,1>-Cell 1 data 2
+slider3:0<0,281474976710655,1>-Cell 2 data 1
+slider4:0<0,281474976710655,1>-Cell 2 data 2
+slider5:0<0,281474976710655,1>-Cell 3 data 1
+slider6:0<0,281474976710655,1>-Cell 3 data 2
+slider7:0<0,281474976710655,1>-Cell 4 data 1
+slider8:0<0,281474976710655,1>-Cell 4 data 2
+slider9:0<0,281474976710655,1>-Cell 5 data 1
+slider10:0<0,281474976710655,1>-Cell 5 data 2
+slider11:0<0,281474976710655,1>-Cell 6 data 1
+slider12:0<0,281474976710655,1>-Cell 6 data 2
+slider13:0<0,281474976710655,1>-Cell 7 data 1
+slider14:0<0,281474976710655,1>-Cell 7 data 2
+slider15:0<0,281474976710655,1>-Cell 8 data 1
+slider16:0<0,281474976710655,1>-Cell 8 data 2
+slider17:0<0,281474976710655,1>-Cell 9 data 1
+slider18:0<0,281474976710655,1>-Cell 9 data 2
+slider19:0<0,281474976710655,1>-Cell 10 data 1
+slider20:0<0,281474976710655,1>-Cell 10 data 2
+slider21:0<0,281474976710655,1>-Cell 11 data 1
+slider22:0<0,281474976710655,1>-Cell 11 data 2
+slider23:0<0,281474976710655,1>-Cell 12 data 1
+slider24:0<0,281474976710655,1>-Cell 12 data 2
+slider25:0<0,281474976710655,1>-Cell 13 data 1
+slider26:0<0,281474976710655,1>-Cell 13 data 2
+slider27:0<0,281474976710655,1>-Cell 14 data 1
+slider28:0<0,281474976710655,1>-Cell 14 data 2
+slider29:0<0,281474976710655,1>-Cell 15 data 1
+slider30:0<0,281474976710655,1>-Cell 15 data 2
+slider31:0<0,281474976710655,1>-Cell 16 data 1
+slider32:0<0,281474976710655,1>-Cell 16 data 2
+slider33:0<0,281474976710655,1>-Cell 17 data 1
+slider34:0<0,281474976710655,1>-Cell 17 data 2
+slider35:0<0,281474976710655,1>-Cell 18 data 1
+slider36:0<0,281474976710655,1>-Cell 18 data 2
+slider37:0<0,281474976710655,1>-Cell 19 data 1
+slider38:0<0,281474976710655,1>-Cell 19 data 2
+slider39:0<0,281474976710655,1>-Cell 20 data 1
+slider40:0<0,281474976710655,1>-Cell 20 data 2
+slider41:0<0,281474976710655,1>-Cell 21 data 1
+slider42:0<0,281474976710655,1>-Cell 21 data 2
+slider43:0<0,281474976710655,1>-Cell 22 data 1
+slider44:0<0,281474976710655,1>-Cell 22 data 2
+slider45:0<0,281474976710655,1>-Cell 23 data 1
+slider46:0<0,281474976710655,1>-Cell 23 data 2
+slider47:0<0,281474976710655,1>-Cell 24 data 1
+slider48:0<0,281474976710655,1>-Cell 24 data 2
+slider49:0<0,281474976710655,1>-Cell 25 data 1
+slider50:0<0,281474976710655,1>-Cell 25 data 2
+slider51:0<0,281474976710655,1>-Cell 26 data 1
+slider52:0<0,281474976710655,1>-Cell 26 data 2
+slider53:0<0,281474976710655,1>-Cell 27 data 1
+slider54:0<0,281474976710655,1>-Cell 27 data 2
+slider55:0<0,281474976710655,1>-Cell 28 data 1
+slider56:0<0,281474976710655,1>-Cell 28 data 2
+slider57:0<0,281474976710655,1>-Cell 29 data 1
+slider58:0<0,281474976710655,1>-Cell 29 data 2
+slider59:0<0,281474976710655,1>-Cell 30 data 1
+slider60:0<0,281474976710655,1>-Cell 30 data 2
+slider61:0<0,281474976710655,1>-Cell 31 data 1
+slider62:0<0,281474976710655,1>-Cell 31 data 2
+slider63:0<0,281474976710655,1>-Cell 32 data 1
+slider64:0<0,281474976710655,1>-Cell 32 data 2
+slider65:0<0,281474976710655,1>-Cell 33 data 1
+slider66:0<0,281474976710655,1>-Cell 33 data 2
+slider67:0<0,281474976710655,1>-Cell 34 data 1
+slider68:0<0,281474976710655,1>-Cell 34 data 2
+slider69:0<0,281474976710655,1>-Cell 35 data 1
+slider70:0<0,281474976710655,1>-Cell 35 data 2
+slider71:0<0,281474976710655,1>-Cell 36 data 1
+slider72:0<0,281474976710655,1>-Cell 36 data 2
+slider73:0<0,281474976710655,1>-Cell 37 data 1
+slider74:0<0,281474976710655,1>-Cell 37 data 2
+slider75:0<0,281474976710655,1>-Cell 38 data 1
+slider76:0<0,281474976710655,1>-Cell 38 data 2
+slider77:0<0,281474976710655,1>-Cell 39 data 1
+slider78:0<0,281474976710655,1>-Cell 39 data 2
+slider79:0<0,281474976710655,1>-Cell 40 data 1
+slider80:0<0,281474976710655,1>-Cell 40 data 2
+slider81:0<0,281474976710655,1>-Cell 41 data 1
+slider82:0<0,281474976710655,1>-Cell 41 data 2
+slider83:0<0,281474976710655,1>-Cell 42 data 1
+slider84:0<0,281474976710655,1>-Cell 42 data 2
+slider85:0<0,281474976710655,1>-Cell 43 data 1
+slider86:0<0,281474976710655,1>-Cell 43 data 2
+slider87:0<0,281474976710655,1>-Cell 44 data 1
+slider88:0<0,281474976710655,1>-Cell 44 data 2
+slider89:0<0,281474976710655,1>-Cell 45 data 1
+slider90:0<0,281474976710655,1>-Cell 45 data 2
+slider91:0<0,281474976710655,1>-Cell 46 data 1
+slider92:0<0,281474976710655,1>-Cell 46 data 2
+slider93:0<0,281474976710655,1>-Cell 47 data 1
+slider94:0<0,281474976710655,1>-Cell 47 data 2
+slider95:0<0,281474976710655,1>-Cell 48 data 1
+slider96:0<0,281474976710655,1>-Cell 48 data 2
+slider97:0<0,281474976710655,1>-Cell 49 data 1
+slider98:0<0,281474976710655,1>-Cell 49 data 2
+slider99:0<0,281474976710655,1>-Cell 50 data 1
+slider100:0<0,281474976710655,1>-Cell 50 data 2
+slider101:0<0,281474976710655,1>-Cell 51 data 1
+slider102:0<0,281474976710655,1>-Cell 51 data 2
+slider103:0<0,281474976710655,1>-Cell 52 data 1
+slider104:0<0,281474976710655,1>-Cell 52 data 2
+slider105:0<0,281474976710655,1>-Cell 53 data 1
+slider106:0<0,281474976710655,1>-Cell 53 data 2
+slider107:0<0,281474976710655,1>-Cell 54 data 1
+slider108:0<0,281474976710655,1>-Cell 54 data 2
+slider109:0<0,281474976710655,1>-Cell 55 data 1
+slider110:0<0,281474976710655,1>-Cell 55 data 2
+slider111:0<0,281474976710655,1>-Cell 56 data 1
+slider112:0<0,281474976710655,1>-Cell 56 data 2
+slider113:0<0,281474976710655,1>-Cell 57 data 1
+slider114:0<0,281474976710655,1>-Cell 57 data 2
+slider115:0<0,281474976710655,1>-Cell 58 data 1
+slider116:0<0,281474976710655,1>-Cell 58 data 2
+slider117:0<0,281474976710655,1>-Cell 59 data 1
+slider118:0<0,281474976710655,1>-Cell 59 data 2
+slider119:0<0,281474976710655,1>-Cell 60 data 1
+slider120:0<0,281474976710655,1>-Cell 60 data 2
+slider121:0<0,281474976710655,1>-Cell 61 data 1
+slider122:0<0,281474976710655,1>-Cell 61 data 2
+slider123:0<0,281474976710655,1>-Cell 62 data 1
+slider124:0<0,281474976710655,1>-Cell 62 data 2
+slider125:0<0,281474976710655,1>-Cell 63 data 1
+slider126:0<0,281474976710655,1>-Cell 63 data 2
+slider127:0<0,281474976710655,1>-Cell 64 data 1
+slider128:0<0,281474976710655,1>-Cell 64 data 2
+slider129:0<0,63,1>Snapshot
+slider130:0<0,1,0.0001>-Output 1
+slider131:0<0,1,0.0001>-Output 2
+slider132:0<0,1,0.0001>-Output 3
+slider133:0<0,1,0.0001>-Output 4
+slider134:0<0,1,0.0001>-Output 5
+slider135:0<0,1,0.0001>-Output 6
+slider136:0<0,1,0.0001>-Output 7
+slider137:0<0,1,0.0001>-Output 8
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+@block
+slot = min(63, max(0, floor(slider129 + 0.5)));
+v = floor(slider(1 + slot * 2) / 1) % 4096 / 4095;
+abs(v - slider130) > 0.0001 ? (slider130 = v; sliderchange(slider130));
+v = floor(slider(1 + slot * 2) / 4096) % 4096 / 4095;
+abs(v - slider131) > 0.0001 ? (slider131 = v; sliderchange(slider131));
+v = floor(slider(1 + slot * 2) / 16777216) % 4096 / 4095;
+abs(v - slider132) > 0.0001 ? (slider132 = v; sliderchange(slider132));
+v = floor(slider(1 + slot * 2) / 68719476736) % 4096 / 4095;
+abs(v - slider133) > 0.0001 ? (slider133 = v; sliderchange(slider133));
+v = floor(slider(2 + slot * 2) / 1) % 4096 / 4095;
+abs(v - slider134) > 0.0001 ? (slider134 = v; sliderchange(slider134));
+v = floor(slider(2 + slot * 2) / 4096) % 4096 / 4095;
+abs(v - slider135) > 0.0001 ? (slider135 = v; sliderchange(slider135));
+v = floor(slider(2 + slot * 2) / 16777216) % 4096 / 4095;
+abs(v - slider136) > 0.0001 ? (slider136 = v; sliderchange(slider136));
+v = floor(slider(2 + slot * 2) / 68719476736) % 4096 / 4095;
+abs(v - slider137) > 0.0001 ? (slider137 = v; sliderchange(slider137));

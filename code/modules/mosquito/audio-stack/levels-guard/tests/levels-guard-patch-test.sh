@@ -20,7 +20,7 @@ grep -qF 'name.indexOf("bluez_output.") === 0' "$tmp/Panel.qml" \
   || { echo "Bluetooth hardware fast path lost"; exit 1; }
 grep -qF '/^evo[0-9]_/.test(name)' "$tmp/Panel.qml" \
   || { echo "Mixbay split sink is not kept as its own volume sink"; exit 1; }
-[[ $(grep -cF 'levelsGuardLiveActive && root.levelsGuardLiveLock) return' "$tmp/Panel.qml") -ge 3 ]] \
+[[ $(grep -cF 'levelsGuardLiveActive && root.levelsGuardLiveLock) return' "$tmp/Panel.qml") -ge 4 ]] \
   || { echo "live lock no longer blocks the mute/scroll paths"; exit 1; }
 python3 "$patch" "$tmp/Panel.qml" 2>/dev/null && { echo "second patch did not refuse"; exit 1; }
 

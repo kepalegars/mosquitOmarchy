@@ -129,6 +129,21 @@ inside `Contents/x86_64-win/` and loads it there; the manager links such a sibli
 the file yabridge loads so the PE import table resolves. Plugins that import only Wine builtins
 are untouched.
 
+### Local patches on top of upstream yabridge
+
+The runtime is built from upstream `master`, so any fix we need before it lands lives in
+`patches/*.patch`. Every build resets the clone, applies each patch that still applies (one that
+doesn't is skipped with a warning rather than failing the build), and records a hash of the patch
+set in `yabridge-driver.json` — so editing or adding a patch triggers a rebuild on the next
+`yabridge-ensure`, and a machine that already has the patched build is left alone.
+
+`patches/yabridge-popup-menus.patch` is upstream PR #544: a `WH_CBT` hook clears `WS_SYSMENU`
+from captionless, non-resizable popup windows so Wine maps them as override-redirect instead of
+letting the window manager grab them. Without it, plugin preset/context menus (Valhalla, JUCE,
+Toontrack) open as managed windows on Hyprland and KWin: the menu loses its mouse grab, so
+hovering no longer moves the selection and only the arrow keys work. `YABRIDGE_NO_POPUP_FIX=1`
+disables the hook for one host. Drop the patch file once the PR is merged and released.
+
 ## The manager
 
 Renamed from "VST Manager" when it started handling both plugin universes. `Installed

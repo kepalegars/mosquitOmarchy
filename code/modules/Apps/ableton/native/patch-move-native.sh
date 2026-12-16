@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # patch-move-native.sh — Ableton Move USB access for Live 12 (Native).
-#
-# Native counterpart of wires/patch-move-wires.sh. Only the udev part is
-# portable: the Wine patch's DllOverride of libusb-1.0 has no meaning for a
-# Linux ELF, so this script never touches a Wine prefix or a Windows DLL.
-# Whether Move itself works depends on the support compiled into this Push 3
-# based build; the rule only makes the USB devices accessible to your user.
+# Native counterpart of wires/patch-move-wires.sh: only the udev rule is
+# portable, so no Wine prefix or Windows DLL is touched.
 #
 # Usage:
 #   patch-move-native.sh              # apply (default)
@@ -42,7 +38,7 @@ case ${1:-} in
   --check) MODE=check ;;
   --revert) MODE=revert ;;
   --reapply) MODE=reapply ;;
-  -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
   *) err "unknown option: $1 (see --help)"; exit 2 ;;
 esac
 

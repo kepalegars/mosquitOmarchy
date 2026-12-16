@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# uninstall-davinci.sh — Removes DaVinci Resolve
+# uninstall-davinci.sh — Removes DaVinci Resolve (projects/LUTs/prefs kept).
 #
-# Removes /opt/resolve (sudo required), the launcher, the menu shortcut, the
-# Hyprland tiling rule and the optional AAC patch (back to the stock
-# binary/libs). The SpektraFilm OFX belongs to its own module and is untouched.
-# The DATA (projects, LUTs, preferences) in ~/.local/share and
-# ~/.config/Blackmagic Design are kept by default.
-#
-# Usage :
+# Usage:
 #   ./uninstall-davinci.sh            # interactive
 #   ./uninstall-davinci.sh -y         # remove everything without confirmation
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
@@ -23,7 +17,7 @@ HYPR="$HOME/.config/hypr/hyprland.lua"
 YES=0
 while (( $# )); do a="$1"; case "$a" in
   -y|--yes) YES=1 ;;
-  -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
   *) echo "Unknown option: $a" >&2; exit 1 ;;
 esac; shift; done
 

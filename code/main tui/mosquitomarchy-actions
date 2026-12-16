@@ -3923,6 +3923,8 @@ case "$sub" in
   davinci-alt-drivers-revert) bash "$DAVINCI_DIR/setup-davinci.sh" --alt-drivers-revert ;;
   reaper-custom-config) bash "$REAPER_DIR/setup-reaper-config.sh" "--fonts=${1:-system}" ;;
   reaper-custom-config-revert) bash "$REAPER_DIR/setup-reaper-config.sh" --revert ;;
+  reaper-wayland-patch) bash "$REAPER_DIR/setup-reaper.sh" --wayland --swell-only ;;
+  reaper-wayland-revert) bash "$REAPER_DIR/setup-reaper.sh" --x11 --swell-only ;;
   reaper-addons-status) bash "$REAPER_DIR/reaper-addons.bash" status ;;
   reaper-running) pgrep -x reaper >/dev/null 2>&1 && echo yes || echo no ;;
   theme-images)              cmd_theme_images "${1:-}" ;;

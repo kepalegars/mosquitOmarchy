@@ -1,0 +1,30 @@
+desc:FXDR MIDI Forward
+//tags: MIDI utility FX Device Rack
+// On a drum rack's track: the MIDI it gets (the keyboard, its clips) goes on to the drum rack's MIDI bus,
+// to its FXDR Pad Preview (gmem, the same slot). MIDI passes through.
+options:gmem=FXDR
+slider1:0<0,999,1>-Slot
+in_pin:none
+out_pin:none
+// What the bus plays comes back up to this track (a folder hears its children's MIDI, the pads pass it on):
+// a message this track forwarded that comes back within four blocks (20 ms at least) is that echo, not forwarded again.
+// Each goes with its time on the timeline while playing (this track may be processed ahead of the bus).
+@init
+now = 0;
+@block
+fb = 2000000 + slider1 * 1024;
+while (midirecv(ofs, m1, m2, m3)) (
+  k = 1000 + (m1 & 127) * 128 + (m2 & 127);
+  t = now + ofs;
+  // (k[0]: the time it was last forwarded, + 1 -- 0 is "never")
+  slider1 >= 1 && !(k[0] > 0 && t + 1 - k[0] <= max(samplesblock * 4, srate * 0.02)) ? (
+    w = gmem[fb];
+    i = fb + 1 + (w % 80) * 4;
+    gmem[i] = m1; gmem[i + 1] = m2; gmem[i + 2] = m3;
+    gmem[i + 3] = (play_state & 1) ? play_position + ofs / srate : -1;
+    gmem[fb] = w + 1;
+    k[0] = t + 1;
+  );
+  midisend(ofs, m1, m2, m3);
+);
+now += samplesblock;

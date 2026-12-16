@@ -1,0 +1,30 @@
+desc:FXDR Macros
+//tags: utility FX Device Rack
+// Macro controls for FX Device Rack racks.
+slider1:0<0,127,0.01>Macro 1
+slider2:0<0,127,0.01>Macro 2
+slider3:0<0,127,0.01>Macro 3
+slider4:0<0,127,0.01>Macro 4
+slider5:0<0,127,0.01>Macro 5
+slider6:0<0,127,0.01>Macro 6
+slider7:0<0,127,0.01>Macro 7
+slider8:0<0,127,0.01>Macro 8
+slider9:0<0,127,0.01>Macro 9
+slider10:0<0,127,0.01>Macro 10
+slider11:0<0,127,0.01>Macro 11
+slider12:0<0,127,0.01>Macro 12
+slider13:0<0,127,0.01>Macro 13
+slider14:0<0,127,0.01>Macro 14
+slider15:0<0,127,0.01>Macro 15
+slider16:0<0,127,0.01>Macro 16
+slider17:0<0,127,1>Chain Selector
+slider18:0<0,16,1>-Chain Selector Macro
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@init
+ext_noinit = 1;
+@block
+// chain selector mapped to a macro: follow it
+slider18 >= 1 ? ( v = floor(slider(slider18) + 0.5); v != slider17 ? ( slider17 = v; sliderchange(slider17); ); );

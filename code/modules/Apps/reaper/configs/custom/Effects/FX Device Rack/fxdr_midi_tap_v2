@@ -1,0 +1,32 @@
+desc:FXDR MIDI Tap v2
+//tags: utility MIDI FX Device Rack
+// Pass-through MIDI tap used by MXS Chain's per-track MIDI listener.
+options:gmem=FXDR
+slider1:1<1,2048,1>-MIDI tap slot
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+@block
+base = 100000 + floor(slider1 + 0.5) * 162;
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 0xF0;
+  typ = 0;
+  number = value = 0;
+  // Keep note and velocity separate so the rack can map either dimension.
+  st == 0x90 && m3 > 0 ? ( typ = 1; number = m2; value = m3; ) :
+  (st == 0x80 || st == 0x90) ? ( typ = 3; number = m2; value = m3; ) :
+  st == 0xB0 ? ( typ = 2; number = m2; value = m3; );
+  typ > 0 ? (
+    event_seq = floor(gmem[base]) + 1;
+    event_slot = base + 1 + ((event_seq - 1) % 32) * 5;
+    gmem[event_slot] = event_seq * 2 + 1; // odd marker means this queue entry is being written
+    gmem[event_slot + 1] = typ;
+    gmem[event_slot + 2] = number;
+    gmem[event_slot + 3] = value;
+    gmem[event_slot + 4] = (m1 & 0x0F) + 1;
+    gmem[event_slot] = event_seq * 2 + 2;
+    gmem[base] = event_seq;
+  );
+  midisend(ofs, m1, m2, m3);
+);

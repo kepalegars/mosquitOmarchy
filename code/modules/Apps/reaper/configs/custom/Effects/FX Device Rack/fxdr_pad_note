@@ -1,0 +1,16 @@
+desc:FXDR Pad Note
+//tags: MIDI drum utility FX Device Rack
+// Only the pad's note reaches the instrument, sent on as "Play as". Other MIDI (CC, pitch bend) passes.
+slider1:36<0,127,1>Pad note
+slider2:60<0,127,1>Play as
+in_pin:none
+out_pin:none
+@init
+ext_noinit = 1;
+@block
+while (midirecv(ofs, m1, m2, m3)) (
+  st = m1 & 0xF0;
+  (st == 0x80 || st == 0x90 || st == 0xA0) ? (
+    m2 == slider1 ? midisend(ofs, m1, slider2, m3);
+  ) : midisend(ofs, m1, m2, m3);
+);
