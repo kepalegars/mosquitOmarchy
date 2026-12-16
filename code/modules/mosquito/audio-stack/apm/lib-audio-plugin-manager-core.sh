@@ -1432,6 +1432,54 @@ prefix_backup_create() { # <prefix> [label] [scope] -> prints the archive path
   printf '%s\n' "$archive"
 }
 
+prefix_backup_uninstall_plugin_name() { # <pick> -> plugin name used in the label
+  local pick="$1" kind="${1%%:*}" target="${1#*:}" name
+  if [[ $kind == win ]]; then
+    name="$(basename "$target")"
+  else
+    name="$(basename "${target%.hidden}")"
+    name="${name%.*}"
+  fi
+  printf '%s\n' "${name:-plugin}"
+}
+
+prefix_backup_uninstall_stamp_file() {
+  printf '%s\n' "$(dirname "$(prefix_backup_dir)")/before-uninstall.stamp"
+}
+
+# A multi-plugin suite runs several targets back to back: one snapshot protects
+# the whole prefix until the short window expires.
+prefix_backup_recent_uninstall() { # <prefix> -> 0 when a recent snapshot covers it
+  local prefix="${1%/}" window="${APM_BEFORE_UNINSTALL_WINDOW:-60}" stamp last_ts last_prefix now
+  case "$window" in ''|*[!0-9]*) window=60 ;; esac
+  (( window > 0 )) || return 1
+  stamp="$(prefix_backup_uninstall_stamp_file)"
+  [[ -f $stamp ]] || return 1
+  IFS=$'\t' read -r last_ts last_prefix < "$stamp" || return 1
+  [[ ${last_prefix%/} == "$prefix" && $last_ts =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  (( now >= last_ts && now - last_ts < window ))
+}
+
+prefix_backup_before_uninstall() { # <prefix> <plugin name>
+  local prefix="${1%/}" plugin="${2:-plugin}" label base n=2 archive stamp
+  prefix_backup_recent_uninstall "$prefix" && return 0
+  label="before-uninstall-$plugin"
+  base="$label"
+  while prefix_backup_label_taken "$prefix" "$label"; do
+    label="$base-$n"
+    n=$((n + 1))
+  done
+  msg "Snapshotting $(basename "$prefix") before uninstalling $plugin…" >&2
+  if archive="$(APM_BACKUP_FORCE=1 prefix_backup_create "$prefix" "$label")"; then
+    msg "snapshot kept: $(basename "$archive")" >&2
+    stamp="$(prefix_backup_uninstall_stamp_file)"
+    mkdir -p "$(dirname "$stamp")" && printf '%s\t%s\n' "$(date +%s)" "$prefix" > "$stamp"
+  else
+    warn "could not snapshot the prefix before uninstalling $plugin — continuing" >&2
+  fi
+}
+
 prefix_backup_entries() { # JSON per backup, newest first
   local dir archive sidecar
   dir="$(prefix_backup_dir)"
@@ -3288,6 +3336,16 @@ uninstall_target() {
   fi
   if [[ -n $unins ]]; then
     if [[ -z ${APM_SEEN_UNINSTALLERS:-} || $APM_SEEN_UNINSTALLERS != *"|$unins|"* ]]; then
+      if [[ ${BACKUP_BEFORE_UNINSTALL:-no} == yes && -n $winedir ]]; then
+        local wine_prefix="" p
+        for p in "${WINE_PREFIXES[@]:-}"; do
+          [[ -n $p && $winedir == "$p"/drive_c/* ]] && { wine_prefix="$p"; break; }
+        done
+        [[ -n $wine_prefix ]] || wine_prefix="$(wine_owner_prefix_of "$winedir" 2>/dev/null || true)"
+        if [[ -n $wine_prefix && -d $wine_prefix/drive_c ]]; then
+          prefix_backup_before_uninstall "$wine_prefix" "$(prefix_backup_uninstall_plugin_name "$pick")"
+        fi
+      fi
       msg "Running uninstaller: $(basename "$unins")"
       wine "$unins" /VERYSILENT /NORESTART >/dev/null 2>&1 || warn "(uninstaller exit code ignored)"
       APM_SEEN_UNINSTALLERS="${APM_SEEN_UNINSTALLERS:-}|$unins|"
@@ -4368,6 +4426,7 @@ load_prefs() {
   BACKUP_COMPRESSION="fastest"   # fastest | smallest
   BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
   BACKUP_BEFORE_INSTALL="yes"   # yes | no — snapshot the prefix before a wine install
+  BACKUP_BEFORE_UNINSTALL="no"   # yes | no — snapshot the prefix before a wine uninstall
   CRASH_LOG="on"   # on | off — yabridge debug log for the DAW launchers
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
@@ -4382,6 +4441,7 @@ load_prefs() {
   esac
   case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
   case "${BACKUP_BEFORE_INSTALL:-}" in yes|no) ;; *) BACKUP_BEFORE_INSTALL="yes" ;; esac
+  case "${BACKUP_BEFORE_UNINSTALL:-}" in yes|no) ;; *) BACKUP_BEFORE_UNINSTALL="no" ;; esac
   case "${CRASH_LOG:-on}" in off) CRASH_LOG="off" ;; *) CRASH_LOG="on" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""
@@ -4408,6 +4468,7 @@ BACKUP_KEEP="$BACKUP_KEEP"
 BACKUP_COMPRESSION="$BACKUP_COMPRESSION"
 BACKUP_SCOPE="$BACKUP_SCOPE"
 BACKUP_BEFORE_INSTALL="$BACKUP_BEFORE_INSTALL"
+BACKUP_BEFORE_UNINSTALL="$BACKUP_BEFORE_UNINSTALL"
 CRASH_LOG="$CRASH_LOG"
 WIZARD_DONE="$WIZARD_DONE"
 EOF

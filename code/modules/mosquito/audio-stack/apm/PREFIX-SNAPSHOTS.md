@@ -245,6 +245,7 @@ Prefix snapshots
   Compression: fastest                          (←/→ or Enter: fastest, smallest)
   What to back up: the plugins and user data  (←/→ or Enter: plugins / full)
   Snapshot before each install: On              (←/→ or Enter: On / Off)
+  Snapshot before each uninstall: Off           (←/→ or Enter: On / Off)
 ```
 
 Every Settings/Wine-menu row whose value can change responds to `←`/`→` as
@@ -259,16 +260,18 @@ on the page, after a confirmation, and both show a toast naming what was reset.
 The help bar only lists `r` while the cursor is on a resettable row; `R` is
 always listed on these two pages.
 
-Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` / `BACKUP_BEFORE_INSTALL` in
-the shared `prefs` file, and reported by `status-json` (`backup_keep`,
-`backup_compression`, `backup_scope`, `backup_before_install`, plus
+Persisted as `BACKUP_KEEP` / `BACKUP_COMPRESSION` /
+`BACKUP_BEFORE_INSTALL` / `BACKUP_BEFORE_UNINSTALL` in the shared `prefs`
+file, and reported by `status-json` (`backup_keep`, `backup_compression`,
+`backup_scope`, `backup_before_install`, `backup_before_uninstall`, plus
 `state_prefixes`), set by `set-backup-keep <n>` /
 `set-backup-compression <level>` / `set-backup-scope plugins|full` /
-`set-backup-before-install yes|no`. `status-json` also reports
+`set-backup-before-install yes|no` / `set-backup-before-uninstall yes|no`.
+`status-json` also reports
 `prefix_backup_count` and `prefix_has_drive_c`, which gate the two menu rows;
 the count is refreshed from the real list whenever the list screen loads.
 
-### Snapshot before each install
+### Snapshot before each install or uninstall
 
 When `Snapshot before each install` is on (default), `install_plugin` takes a
 snapshot labelled `before-install` right before it runs a Windows installer —
@@ -276,6 +279,13 @@ the same step that goes through yabridge. Native plugins never reach that
 function, so they are never snapshotted. A failed snapshot (prefix busy, no
 space, zstd missing) logs a warning and the install continues; the scope,
 compression and keep-N rules are the same as a manual snapshot.
+
+When `Snapshot before each uninstall` is on (default off),
+`uninstall_target` takes a snapshot right before it runs the vendor
+uninstaller, with the plugin name in the label and archive filename
+(`before-uninstall-<plugin>`). A 60 s skip window prevents a multi-plugin
+suite from taking one archive per plugin; the first label wins for the suite.
+A failed snapshot warns and the uninstall continues.
 
 ## Remaining work
 
@@ -286,8 +296,8 @@ compression and keep-N rules are the same as a manual snapshot.
 4. Done: `prefix-backup-log` action, plus `prefix-backup-estimate`.
 5. Done: the two menu rows, the list screen (`scrPrefixBackups`, `r` restore /
    `d` delete / `enter` log), the prefix picker and the label prompt.
-6. Done: auto snapshot before each Windows install (setting, `before-install`
-   label, same retention). Auto snapshot before uninstall is still open.
+6. Done: auto snapshot before each Windows install and uninstall (settings,
+   plugin-named uninstall archive, shared suite skip window, same retention).
 
 ## Review of the first slice
 

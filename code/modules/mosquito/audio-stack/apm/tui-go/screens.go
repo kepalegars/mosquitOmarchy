@@ -3239,6 +3239,10 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		return m.cycleLoadedSetting(1)
 	case "backup_scope":
 		return m.cycleLoadedSetting(1)
+	case "toggle_backup_before_install":
+		return m.cycleLoadedSetting(1)
+	case "toggle_backup_before_uninstall":
+		return m.cycleLoadedSetting(1)
 	case "toggle_crash_log":
 		return m.cycleLoadedSetting(1)
 	case "clear_crash_log":

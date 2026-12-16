@@ -112,12 +112,30 @@ func TestBackupBeforeInstallRow(t *testing.T) {
 	}
 }
 
+func TestBackupBeforeUninstallRow(t *testing.T) {
+	row := func(st Status) string {
+		for _, it := range settingsItems(st) {
+			if it.Value == "toggle_backup_before_uninstall" {
+				return it.Display
+			}
+		}
+		return ""
+	}
+	if got := row(Status{BackupBeforeUninstall: true}); got != "Snapshot before each uninstall: On" {
+		t.Fatalf("enabled row = %q", got)
+	}
+	if got := row(Status{}); got != "Snapshot before each uninstall: Off" {
+		t.Fatalf("default row = %q, want Off", got)
+	}
+}
+
 func TestBackupDefaultsAreTheOnesShipped(t *testing.T) {
 	for row, want := range map[string]string{
-		"backup_keep":                  "3",
-		"backup_compression":           "fastest",
-		"backup_scope":                 "plugins",
-		"toggle_backup_before_install": "on",
+		"backup_keep":                    "3",
+		"backup_compression":             "fastest",
+		"backup_scope":                   "plugins",
+		"toggle_backup_before_install":   "on",
+		"toggle_backup_before_uninstall": "off",
 	} {
 		got, ok := defaultSettingValue(row)
 		if !ok || got != want {

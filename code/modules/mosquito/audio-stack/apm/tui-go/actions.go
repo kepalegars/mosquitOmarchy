@@ -183,6 +183,7 @@ type Status struct {
 	BackupCompression      string   `json:"backup_compression"`
 	BackupScope            string   `json:"backup_scope"`
 	BackupBeforeInstall    bool     `json:"backup_before_install"`
+	BackupBeforeUninstall  bool     `json:"backup_before_uninstall"`
 	CrashLogOn             bool     `json:"crash_log_on"`
 	CrashLogSize           int64    `json:"crash_log_size"`
 	StatePrefixes          []string `json:"state_prefixes"`

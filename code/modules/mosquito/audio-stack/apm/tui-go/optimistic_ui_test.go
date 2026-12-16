@@ -52,6 +52,32 @@ func TestArrowShowsTheNewValueBeforeWritingIt(t *testing.T) {
 	_ = m2
 }
 
+func TestBackupBeforeUninstallSettingStagesFromArrowAndEnter(t *testing.T) {
+	m := settingsModel(t, Status{BackupBeforeUninstall: false})
+	m.picker = m.picker.SelectValue("toggle_backup_before_uninstall")
+	next, _ := m.Update(tuikit.PickerSortMsg{Dir: 1})
+	mm := next.(model)
+	if got := mm.settingsPending["toggle_backup_before_uninstall"]; got != "on" {
+		t.Fatalf("arrow pending = %q, want on", got)
+	}
+	if got := rowDisplay(mm, "toggle_backup_before_uninstall"); got != "Snapshot before each uninstall: On" {
+		t.Fatalf("row after arrow = %q", got)
+	}
+	reset, _ := mm.resetSetting("toggle_backup_before_uninstall")
+	rm := reset.(model)
+	if got := rm.settingsPending["toggle_backup_before_uninstall"]; got != "off" {
+		t.Fatalf("reset pending = %q, want off", got)
+	}
+
+	enter := settingsModel(t, Status{BackupBeforeUninstall: false})
+	enter.picker = enter.picker.SelectValue("toggle_backup_before_uninstall")
+	next, _ = enter.Update(tuikit.PickerResultMsg{Value: "toggle_backup_before_uninstall"})
+	em := next.(model)
+	if got := em.settingsPending["toggle_backup_before_uninstall"]; got != "on" {
+		t.Fatalf("enter pending = %q, want on", got)
+	}
+}
+
 func TestScopeAndKeepShowInstantly(t *testing.T) {
 	m := settingsModel(t, Status{BackupKeep: 3, BackupCompression: "smallest", BackupScope: "plugins"})
 

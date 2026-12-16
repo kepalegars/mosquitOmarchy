@@ -56,16 +56,17 @@ Last reviewed: 2026-11-03.
       log (backup picker, drive-letter cleanup, temp cleanup, move targets), so
       unrelated `~/.wine-*` prefixes and wires `environment` prefixes stay out.
       Reference: OmaVST `backend/wine_tools.py` (297 lines).
-- [x] **APM — auto prefix snapshot before install** (depends on the item
-      above). Settings row **Snapshot before each install: On**, default On.
+- [x] **APM — auto prefix snapshot before install and uninstall** (depends on
+      the item above). Settings rows **Snapshot before each install: On**
+      (default On) and **Snapshot before each uninstall: Off** (default Off).
       `install_plugin` takes a `before-install` snapshot right before it runs
-      a Windows installer, i.e. exactly the yabridge path; native plugins never
-      reach that function. A failed snapshot warns and the install continues;
-      scope, compression and keep-N apply. Still open: the same snapshot before
-      `uninstall_target()` runs the vendor uninstaller (the plugin quarantine
-      alone does not cover registry/`ProgramData`), a short skip window for a
-      multi-plugin suite, and naming the archive after the plugin. The manual
-      menu row works with the toggle off.
+      a Windows installer; `uninstall_target` takes a
+      `before-uninstall-<plugin>` snapshot right before it runs the vendor
+      uninstaller, shares one snapshot across a multi-plugin suite for 60 s,
+      and names the archive after the plugin. Native plugins never reach
+      either path. A failed snapshot warns and the install/uninstall
+      continues; scope, compression and keep-N apply. The manual menu row
+      works with the toggles off.
 
 ## Audio plugin manager
 
@@ -269,8 +270,12 @@ Last reviewed: 2026-11-03.
       tone reaches `evo8_loopback_capture` at full level, and a 6-channel
       capture with an AUX map shows CH1-4 live. The EU51 enable write stays
       best-effort (effect unconfirmed).
-- [ ] APM: re-verify the normal single-file install success path after removing
-      the abandoned batch work.
+- [x] APM: re-verify the normal single-file install success path after removing
+      the abandoned batch work (verified 2026-12-16:
+      `code/tests/test-apm-single-install.sh` drives `install FILE PREFIX` with
+      faked wine/git/hyprctl/yabridgectl: prefix created, pre-install snapshot,
+      plugin tracked in the state log, one `yabridgectl sync`, `installed-plugin`
+      reported, and `install-many` stays unknown).
 - [ ] 1j2: re-verify `setup-audio-stack.sh` `step_vst_menu` against the current
       repo state (entry name now matches; read-through left for a later pass).
 - [x] **APM — crash watch: name the bridged plugin that killed its Wine host**
