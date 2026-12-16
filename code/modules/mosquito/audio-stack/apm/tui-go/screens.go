@@ -2618,7 +2618,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 						"No", "Yes, restore")
 					m.push(scrPrefixBackupActionConfirm)
 					return m, m.enterCmd()
-				case "d":
+				case "d", "D":
 					m.backupArchive = archive
 					m.backupAction = "delete"
 					m.confirm = tuikit.NewConfirm(

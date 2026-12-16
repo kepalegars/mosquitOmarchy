@@ -69,22 +69,14 @@ Last reviewed: 2026-11-03.
 
 ## Audio plugin manager
 
-- [ ] **Page-scoped search on every mosquito TUI page, opened with `ctrl+k`**
-      (replaces `F`/`shift+F`, keeps `/` as the alias; see the shortcut audit
-      below). The search filters only the rows of the page it is opened on —
-      never its child pages: `ctrl+k` on the home page filters the home rows,
-      not the whole tree. It matches the row label and its current value,
-      `esc` clears it, the cursor jumps to the first match, the footer shows
-      `n/m`, and no value is ever changed by searching. One shared widget in
-      `code/lib/tui-kit`; every page that owns a list gets it, settings pages
-      included. Never intercept `ctrl+k` while a text input has focus (it is
-      "delete after cursor" in `bubbles/textinput`), and leave it out of
-      pages without a list (log/info, runner, confirm, wizard prompts, the
-      EVO card editor, the tuner). Audit: `F`/`shift+F` is today the search key
-      on the main TUI's Setup, Setup-category, Addons and Backup-apps pages,
-      on the APM plugin list, uninstall picker, fix-plugin picker and
-      standalone picker, and on mixbay's library; `/` also works in the main
-      TUI and mixbay. No TUI binds `ctrl+k` outside text inputs.
+- [x] **Page-scoped search on every mosquito TUI page, opened with `ctrl+k`**
+      (done 2026-12-16). `tui-kit.Picker` owns search (`WithSearchItems`,
+      `WithSearchState`); every list page hosts wire `ctrl+k` + `/` with
+      `WithSearchItems` and `carrySearch`, matching label and value, `esc`
+      clears, cursor jumps to first match, footer `n/m`, legend always shown
+      when searchable, text inputs keep `ctrl+k`. `F`/`shift+F` removed.
+      Mixbay EVO preset load picker has its own search (save picker has the
+      name field; the EVO card editor and aggregate matrix stay unsearched).
 - [ ] **Audio plugin manager — architecture review** (whole feature): map
       every boundary (`backend/`, TUI screens, install/uninstall, wine prefix
       handling, quarantine, backup/restore, state files), look for duplication

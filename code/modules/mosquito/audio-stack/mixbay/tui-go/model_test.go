@@ -478,6 +478,49 @@ func TestEvoProtectedDefaultConfig(t *testing.T) {
 	}
 }
 
+func TestEvoPresetSearchFiltersAndClears(t *testing.T) {
+	m := evoModel(t, drivers.DevEVO8, 0)
+	m.evo.mode = 2
+	m.evo.fileList = []string{"alpha.json", "beta.json", "gamma.json"}
+	m.evo.fileCursor = 1
+
+	m.evoPickerKey("ctrl+k")
+	if !m.evo.fileSearch {
+		t.Fatal("ctrl+k did not open the picker search")
+	}
+	m.evoPickerKey("a")
+	if got := m.evo.pickerCount(); got != 3 {
+		t.Fatalf("query \"a\" should keep 3 rows, got %d", got)
+	}
+	m.evoPickerKey("m")
+	if got := m.evo.pickerCount(); got != 1 {
+		t.Fatalf("query \"am\" should keep 1 row, got %d", got)
+	}
+	if m.evo.fileCursor != 2 {
+		t.Fatalf("a query should jump to the first match, cursor=%d", m.evo.fileCursor)
+	}
+	if cmd := m.evoPickerKey("d"); cmd != nil || m.evo.fileQuery != "amd" {
+		t.Fatalf("d while searching must type, query=%q cmd=%v", m.evo.fileQuery, cmd)
+	}
+	m.evoPickerKey("esc")
+	if m.evo.fileSearch || m.evo.fileQuery != "" {
+		t.Fatal("esc did not clear the search")
+	}
+	if m.evo.pickerCount() != 3 {
+		t.Fatal("clearing the search should restore every preset")
+	}
+	m.evo.fileCursor = 0
+	m.evoPickerKey("D")
+	if m.top() != scrConfirm {
+		t.Fatalf("D on a preset should ask for confirmation, top=%v", m.top())
+	}
+	m.evo.mode = 1
+	m.evoPickerKey("ctrl+k")
+	if m.evo.fileSearch {
+		t.Fatal("ctrl+k must not steal keys from the save name field")
+	}
+}
+
 func TestEvoMixArrowsAligned(t *testing.T) {
 	m := evoModel(t, drivers.DevEVO8, 1)
 	m.evo.artistMix = false

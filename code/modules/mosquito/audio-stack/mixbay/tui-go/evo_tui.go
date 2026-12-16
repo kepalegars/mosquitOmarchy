@@ -211,6 +211,8 @@ type evoUI struct {
 	fileList   []string
 	fileCursor int
 	fileScroll int
+	fileQuery  string
+	fileSearch bool
 	fileInput  string
 	renaming   bool
 	renameFrom string
@@ -221,12 +223,123 @@ func (u *evoUI) setWindow(w int) {
 	u.window = w
 }
 
-func (u *evoUI) pickerCount() int {
-	n := len(u.fileList)
-	if u.mode == 1 {
-		n++
+// pickerVisible lists the rows the picker shows: fileList indexes matching the
+// search, then the "new preset" row (len(fileList)) in save mode.
+func (u *evoUI) pickerVisible() []int {
+	out := make([]int, 0, len(u.fileList)+1)
+	q := strings.ToLower(u.fileQuery)
+	for i, f := range u.fileList {
+		if q == "" || strings.Contains(strings.ToLower(f), q) {
+			out = append(out, i)
+		}
 	}
-	return n
+	if u.mode == 1 {
+		out = append(out, len(u.fileList))
+	}
+	return out
+}
+
+func (u *evoUI) pickerCount() int { return len(u.pickerVisible()) }
+
+func (u *evoUI) pickerSelPos() int {
+	for pos, idx := range u.pickerVisible() {
+		if idx == u.fileCursor {
+			return pos
+		}
+	}
+	return 0
+}
+
+func (u *evoUI) pickerScrollTo(pos, n int) {
+	if pos < u.fileScroll {
+		u.fileScroll = pos
+	} else if pos >= u.fileScroll+evoPickerListH {
+		u.fileScroll = pos - evoPickerListH + 1
+	}
+	if u.fileScroll > n-evoPickerListH {
+		u.fileScroll = n - evoPickerListH
+	}
+	if u.fileScroll < 0 {
+		u.fileScroll = 0
+	}
+}
+
+func (u *evoUI) pickerLast() {
+	vis := u.pickerVisible()
+	if len(vis) == 0 {
+		return
+	}
+	u.fileCursor = vis[len(vis)-1]
+	u.pickerScrollTo(len(vis)-1, len(vis))
+}
+
+// pickerFirst matches the shared search: every query change jumps to the
+// first row that still matches.
+func (u *evoUI) pickerFirst() {
+	vis := u.pickerVisible()
+	if len(vis) == 0 {
+		return
+	}
+	u.fileCursor = vis[0]
+	u.fileScroll = 0
+}
+
+func (u *evoUI) pickerCloseSearch() {
+	u.fileSearch, u.fileQuery = false, ""
+	if len(u.fileList) == 0 {
+		u.fileCursor, u.fileScroll = 0, 0
+		return
+	}
+	if u.fileCursor >= len(u.fileList) {
+		u.fileCursor = len(u.fileList) - 1
+	}
+	u.pickerScrollTo(u.pickerSelPos(), u.pickerCount())
+}
+
+// pickerSearchable: only the load picker has no text field of its own, so
+// ctrl+k never steals a keystroke from the save/rename name input.
+func (u *evoUI) pickerSearchable() bool { return u.mode == 2 && !u.renaming }
+
+// evoSearchKey mirrors the shared Picker: letters type into the query, arrows
+// and paging still move, esc closes and restores the previous row.
+func (m *model) evoSearchKey(k string) tea.Cmd {
+	u := &m.evo
+	if k == "ctrl+k" || (k == "/" && !u.fileSearch) {
+		if u.fileSearch {
+			u.pickerCloseSearch()
+		} else {
+			u.fileSearch, u.fileQuery = true, ""
+			u.pickerFirst()
+		}
+		return nil
+	}
+	switch k {
+	case "esc":
+		u.pickerCloseSearch()
+	case "backspace":
+		if r := []rune(u.fileQuery); len(r) > 0 {
+			u.fileQuery = string(r[:len(r)-1])
+			u.pickerFirst()
+		}
+	case "up":
+		u.pickerMove(-1, false)
+	case "down":
+		u.pickerMove(1, false)
+	case "pgup":
+		u.pickerMove(-evoPickerListH, false)
+	case "pgdn":
+		u.pickerMove(evoPickerListH, false)
+	case "home":
+		u.pickerFirst()
+	case "end":
+		u.pickerLast()
+	default:
+		if len(k) == 1 && k[0] >= 32 && k[0] <= 126 {
+			u.fileQuery += k
+			u.pickerFirst()
+		}
+	}
+	return nil
 }
 
 type evoPresetDeletedMsg struct {
@@ -1433,6 +1546,9 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 	if u.mode == 1 || u.renaming {
 		totalH += 2
 	}
+	if u.fileSearch {
+		totalH++
+	}
 	row := (h - totalH) / 2
 	if row < 0 {
 		row = 0
@@ -1461,14 +1577,16 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 	r.boxSide(row, cx, evoBoxIW)
 	row++
 	total := u.pickerCount()
+	vis := u.pickerVisible()
 	for i := 0; i < evoPickerListH; i++ {
 		r.boxSide(row, cx, evoBoxIW)
-		abs := u.fileScroll + i
+		pos := u.fileScroll + i
 		if total == 0 && i == 0 {
 			c.put(cx+evoSliderOff, row, "(no configs found)", evoDim)
-		} else if abs < total {
-			sentinel := u.mode == 1 && abs == len(u.fileList)
-			sel := abs == u.fileCursor
+		} else if pos < total {
+			idx := vis[pos]
+			sentinel := idx == len(u.fileList)
+			sel := idx == u.fileCursor
 			pre := "  "
 			if sel {
 				if sentinel {
@@ -1485,7 +1603,7 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 			if sentinel {
 				text += "new preset…"
 			} else {
-				f := u.fileList[abs]
+				f := u.fileList[idx]
 				text += f
 				if f == drivers.ProtectedConfigName+".json" {
 					text += "  (read-only)"
@@ -1495,6 +1613,31 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 				text = string(rr[:evoBoxIW-2])
 			}
 			c.put(cx+evoSliderOff, row, text, attr)
+		}
+		row++
+	}
+	if u.fileSearch {
+		r.boxSide(row, cx, evoBoxIW)
+		x := cx + evoSliderOff
+		c.put(x, row, "Search ", evoVal)
+		x += len([]rune("Search "))
+		if u.fileQuery == "" {
+			c.put(x, row, "type to filter…", evoDim)
+			x += len([]rune("type to filter…"))
+		} else {
+			c.put(x, row, u.fileQuery, evoBold)
+			x += len([]rune(u.fileQuery))
+		}
+		if u.caretOn {
+			c.put(x, row, " ", evoStyle{col: cWhite, rev: true})
+			x++
+		}
+		count := fmt.Sprintf("%d/%d", u.pickerSelPos()+1, total)
+		if total == 0 {
+			count = "0/0"
+		}
+		if x+1+len(count) <= cx+evoBoxIW {
+			c.put(cx+evoBoxIW-len(count), row, count, evoDim)
 		}
 		row++
 	}
@@ -1578,6 +1721,13 @@ func (m model) evoFilePicker(w, h int, pal [10]lipgloss.Color) string {
 	}
 	if u.mode == 2 {
 		hints = append(hints, evoHint{key: "r", desc: " rename"}, evoHint{key: "d", desc: " delete"})
+	}
+	if u.pickerSearchable() {
+		if u.fileSearch {
+			hints = append(hints, evoHint{key: "esc", desc: " clear"})
+		} else {
+			hints = append(hints, evoHint{key: "ctrl+k", desc: " search"})
+		}
 	}
 	contentW := len([]rune(evoHsep)) * (len(hints) - 1)
 	for _, hh := range hints {
@@ -1769,6 +1919,7 @@ func (m *model) evoKey(k string) tea.Cmd {
 		return m.evoCloseCard()
 	case "s":
 		u.mode, u.fileInput = 1, ""
+		u.fileSearch, u.fileQuery = false, ""
 		u.renaming, u.renameFrom = false, ""
 		u.caretPos = 0
 		u.statusMsg = ""
@@ -1781,6 +1932,7 @@ func (m *model) evoKey(k string) tea.Cmd {
 			return m.evo.evoStatus("No configs in "+m.evoConfigDir(), true)
 		}
 		u.mode, u.fileList, u.fileCursor, u.fileScroll = 2, files, 0, 0
+		u.fileSearch, u.fileQuery = false, ""
 		return nil
 	case "tab":
 		m.cyclePage()
@@ -2501,30 +2653,32 @@ func (m *model) evoApplyModePair(pair int, isInput bool, what string) tea.Cmd {
 }
 
 func (u *evoUI) pickerMove(delta int, wrap bool) {
-	n := u.pickerCount()
+	vis := u.pickerVisible()
+	n := len(vis)
 	if n == 0 {
 		return
 	}
+	pos := u.pickerSelPos()
 	if wrap {
-		u.fileCursor = (u.fileCursor + delta + n) % n
+		pos = (pos + delta%n + n) % n
 	} else {
-		u.fileCursor += delta
-		if u.fileCursor < 0 {
-			u.fileCursor = 0
+		pos += delta
+		if pos < 0 {
+			pos = 0
 		}
-		if u.fileCursor > n-1 {
-			u.fileCursor = n - 1
+		if pos > n-1 {
+			pos = n - 1
 		}
 	}
-	if u.fileCursor < u.fileScroll {
-		u.fileScroll = u.fileCursor
-	} else if u.fileCursor >= u.fileScroll+evoPickerListH {
-		u.fileScroll = u.fileCursor - evoPickerListH + 1
-	}
+	u.fileCursor = vis[pos]
+	u.pickerScrollTo(pos, n)
 }
 
 func (m *model) evoPickerKey(k string) tea.Cmd {
 	u := &m.evo
+	if u.pickerSearchable() && (u.fileSearch || k == "ctrl+k" || k == "/") {
+		return m.evoSearchKey(k)
+	}
 	if (u.mode == 1 || u.renaming) && u.pickerEditable() {
 		switch k {
 		case "h", "j", "k", "l", "q":
@@ -2552,6 +2706,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 			return nil
 		}
 		u.mode = 0
+		u.fileSearch, u.fileQuery = false, ""
 		return nil
 	case "r":
 		if u.mode != 1 && u.mode != 2 {
@@ -2599,10 +2754,12 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 		}
 	case "h":
 		u.mode = 0
+		u.fileSearch, u.fileQuery = false, ""
 		return nil
 	case "q":
 		u.mode = 0
 		u.renaming = false
+		u.fileSearch, u.fileQuery = false, ""
 		return nil
 	case "up", "k":
 		u.pickerMove(-1, false)
@@ -2616,7 +2773,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 	case "tab":
 		u.pickerMove(1, true)
 		moved = true
-	case "d":
+	case "d", "D":
 		if u.mode != 2 || u.renaming {
 			return nil
 		}
@@ -2646,6 +2803,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 			if len(u.fileList) > 0 && u.fileCursor < len(u.fileList) {
 				picked := u.fileList[u.fileCursor]
 				u.mode = 0
+				u.fileSearch, u.fileQuery = false, ""
 				if picked == drivers.ProtectedConfigName+".json" {
 					return m.evoLoadDefault()
 				}
@@ -2656,6 +2814,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 				)
 			}
 			u.mode = 0
+			u.fileSearch, u.fileQuery = false, ""
 			return nil
 		}
 		if name == "" {
