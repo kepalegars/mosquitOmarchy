@@ -2,6 +2,7 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/./code/lib/gui-run.bash"  # gui-run: reopen in a terminal when launched from a file manager
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/keybindings.bash"  # kb_*: SUPER keybindings managed block in bindings.lua
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/file-manager-defaults.bash"  # Folio restore when all file-manager modules are gone
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/go-build-env.bash"
 set -euo pipefail
 
@@ -3780,6 +3781,7 @@ un_luciole(){
   else
     warn "$LUCIOLE_DIR/setup-luciole.sh not found — nothing to revert."
   fi
+  restore_omarchy_folio_file_manager
 }
 un_strata(){
   info "Uninstalling Strata (integrations + per-user binary)"
@@ -3789,6 +3791,7 @@ un_strata(){
   else
     warn "$STRATA_DIR/setup-strata.sh not found — nothing to remove."
   fi
+  restore_omarchy_folio_file_manager
 }
 un_flea(){
   info "Uninstalling Flea (defaults + package)"
@@ -3797,6 +3800,7 @@ un_flea(){
   else
     warn "$FLEA_DIR/setup-flea.sh not found — nothing to remove."
   fi
+  restore_omarchy_folio_file_manager
 }
 un_zen(){
   info "Uninstalling Zen (module files + browser package; profile data kept)"

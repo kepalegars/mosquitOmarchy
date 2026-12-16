@@ -273,9 +273,6 @@ Last reviewed: 2026-11-03.
       the abandoned batch work.
 - [ ] 1j2: re-verify `setup-audio-stack.sh` `step_vst_menu` against the current
       repo state (entry name now matches; read-through left for a later pass).
-- [ ] `ScaleFinder.vst3`: decide whether to restore it from
-      `~/.cache/vst-quarantine/` or remove it (lost via the old CrispyTuner
-      uninstaller; awaiting the user's word).
 - [x] **APM — crash watch: name the bridged plugin that killed its Wine host**
       (idea from OmaVST, done). APM already owns the DAW launchers
       (`code/lib/wine-runtime-daw.bash` generates the REAPER, Bitwig and native
@@ -311,9 +308,9 @@ Last reviewed: 2026-11-03.
       Do not promise a version for iLok/PACE-wrapped plugins; OmaVST documents
       the same limit. Tests: loose `.dll` vs `.vst3` bundle, PACE-only binary,
       moduleinfo with trailing commas, missing file.
-- [ ] **APM — drop disabled/removed plugins from REAPER's cache** (idea from
-      OmaVST, not started). APM writes `reaper.ini` paths but leaves stale
-      entries in `~/.config/REAPER/reaper-vstplugins64.ini` (and
+- [x] **APM — drop disabled/removed plugins from REAPER's cache** (idea from
+      OmaVST, done). APM writes `reaper.ini` paths but leaves stale entries in
+      `~/.config/REAPER/reaper-vstplugins64.ini` (and
       `reaper-clap-linux-x86_64.ini`), so REAPER keeps listing a hidden or
       removed plugin.
       - new `reaper_forget_json` action called after uninstall, hide
