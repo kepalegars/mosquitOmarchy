@@ -1045,6 +1045,25 @@ prefix_backup_bundle_rel() {
   dirname -- "$rel"
 }
 
+# <prefix> -> relative Program Files directories holding standalone apps,
+# tracked or not, one per line, plugin format roots excluded.
+prefix_backup_standalone_apps() {
+  local prefix="${1%/}" p rel root skip
+  while IFS= read -r p; do
+    [[ -n $p ]] || continue
+    is_uninstaller "$(basename "$p")" && continue
+    is_native_win_app "$(basename "$p")" && continue
+    rel="${p#"$prefix"/}"
+    skip=false
+    while IFS= read -r root; do
+      [[ $rel == "$root"/* ]] && { skip=true; break; }
+    done < <(prefix_backup_plugin_roots)
+    $skip && continue
+    dirname -- "$rel"
+  done < <(find "$prefix/drive_c/Program Files" "$prefix/drive_c/Program Files (x86)" \
+             -type f -iname '*.exe' 2>/dev/null) | sort -u
+}
+
 # <prefix> -> JSON [{key,vendor,name,formats:[...]}] for every plugin inside the
 # prefix plus the host-native plugins, formats merged per plugin.
 prefix_backup_plugin_inventory() {
@@ -1087,16 +1106,20 @@ prefix_backup_plugin_inventory() {
 # <prefix> [scope] -> manifest JSON on stdout
 prefix_backup_manifest() {
   local prefix="${1%/}" scope="${2:-plugins}"
-  local prefix_bytes selected_bytes plugins
+  local prefix_bytes selected_bytes plugins standalone_apps standalone_json
   prefix_bytes="$(du -sb -- "$prefix" 2>/dev/null | cut -f1)"
   prefix_bytes="${prefix_bytes:-0}"
   plugins="$(prefix_backup_plugin_inventory "$prefix")"
+  standalone_apps="$(prefix_backup_standalone_apps "$prefix")"
+  standalone_json="$(printf '%s\n' "$standalone_apps" | jq -R -s 'split("\n") | map(select(length > 0))')"
   if [[ $scope == full ]]; then
     jq -nc --arg prefix "$prefix" --arg scope "$scope" --arg created "$(date -Iseconds)" \
       --argjson prefix_bytes "$prefix_bytes" --argjson plugins "$plugins" \
+      --argjson standalone_apps "$standalone_json" \
       '{schema:2,kind:"prefix-backup",created:$created,prefix:$prefix,scope:$scope,
         entries:[{path:".",bytes:$prefix_bytes}],selected_bytes:$prefix_bytes,
-        prefix_bytes:$prefix_bytes,excluded_bytes:0,plugins:$plugins}'
+        prefix_bytes:$prefix_bytes,excluded_bytes:0,plugins:$plugins,
+        standalone_apps:$standalone_apps}'
     return 0
   fi
 
@@ -1114,19 +1137,7 @@ prefix_backup_manifest() {
       done < <(jq -r '.plugins[] | (.files[]?, .standalones[]?)' "$STATE_FILE" 2>/dev/null || true)
     fi
     # every standalone app executable in Program Files (tracked or not)
-    while IFS= read -r p; do
-      [[ -n $p ]] || continue
-      is_uninstaller "$(basename "$p")" && continue
-      is_native_win_app "$(basename "$p")" && continue
-      rel="${p#"$prefix"/}"
-      skip=false
-      while IFS= read -r root; do
-        [[ $rel == "$root"/* ]] && { skip=true; break; }
-      done < <(prefix_backup_plugin_roots)
-      $skip && continue
-      dirname -- "$rel"
-    done < <(find "$prefix/drive_c/Program Files" "$prefix/drive_c/Program Files (x86)" \
-               -type f -iname '*.exe' 2>/dev/null)
+    [[ -n $standalone_apps ]] && printf '%s\n' "$standalone_apps"
     # presets / plugin state (globs must resolve against the prefix)
     for b in "$prefix"/drive_c/users/*; do
       [[ -d $b ]] || continue
@@ -1179,12 +1190,12 @@ prefix_backup_manifest() {
   printf '%s\n' "${rows[@]:-}" | jq -R -s \
     --arg prefix "$prefix" --arg scope "$scope" --arg created "$(date -Iseconds)" \
     --argjson prefix_bytes "$prefix_bytes" --argjson selected "$selected_bytes" \
-    --argjson plugins "$plugins" '
+    --argjson plugins "$plugins" --argjson standalone_apps "$standalone_json" '
     split("\n") | map(select(length > 0)) | map(split("\t") | {path:.[0], bytes:(.[1]|tonumber)}) as $e |
     {schema:2, kind:"prefix-backup", created:$created, prefix:$prefix, scope:$scope,
      entries:$e, selected_bytes:$selected, prefix_bytes:$prefix_bytes,
      excluded_bytes: (($prefix_bytes - $selected) | if . < 0 then 0 else . end),
-     plugins:$plugins}'
+     plugins:$plugins, standalone_apps:$standalone_apps}'
 }
 
 prefix_backup_human() { # bytes -> "1.2 GB", same units as the TUI recap
@@ -1201,7 +1212,8 @@ prefix_backup_scope_label() {
 }
 
 prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
-  local manifest="$1" note="${2:-}" archive_bytes="${3:-}" created name scope when rows key label disp
+  local manifest="$1" note="${2:-}" archive_bytes="${3:-}" created name scope when
+  local win_rows native_rows standalone_rows rows key label disp
   IFS=$'\t' read -r created name scope < <(
     jq -r '[.created, (.prefix | split("/") | last | ltrimstr(".")), .scope] | @tsv' <<<"$manifest")
   when="$(date -d "$created" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' "$created")"
@@ -1213,21 +1225,48 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
     printf -- '- Compressed: %s\n' "$(prefix_backup_human "$archive_bytes")"
   fi
 
-  # One row per plugin, formats merged, the way the installed page reads when
-  # every vendor is expanded. Same section in both scopes; plugins with no
-  # vendor come last, and vendor groups sit directly under one another.
+  # One row per Windows plugin, formats merged, vendor groups directly under
+  # the header (no "Plugins" heading). Plugins with no vendor come last, and
+  # vendor groups sit directly under one another with no blank line between.
   if jq -e '.plugins | type == "array"' <<<"$manifest" >/dev/null 2>&1; then
-    printf '\n## Plugins (%s)\n' "$(jq -r '.plugins | length' <<<"$manifest")"
-    jq -r '.plugins | sort_by(.vendor == "", .vendor, .name)
-      | group_by(.vendor)[]
-      | (if .[0].vendor != "" then "### \(.[0].vendor)" else empty end),
+    win_rows="$(jq -r '
+      .plugins
+      | map(select(((.vendor // "") != "Native") and (((.key // "") | startswith("Native/")) | not)))
+      | sort_by((.vendor // "") == "", (.vendor // ""), .name)
+      | group_by(.vendor // "")[]
+      | (if (.[0].vendor // "") != "" then "### \(.[0].vendor)" else empty end),
         (.[] | "- \(.name) [\([.formats[] |
-          if . == "vst3" then "v3" elif . == "vst2" then "v2" else . end] | join(" "))]")' <<<"$manifest"
+          if . == "vst3" then "v3" elif . == "vst2" then "v2" else . end] | join(" "))]")' <<<"$manifest")"
+    if [[ -n $win_rows ]]; then
+      printf '\n%s\n' "$win_rows"
+    fi
+    native_rows="$(jq -r '
+      .plugins
+      | map(select(((.vendor // "") == "Native") or ((.key // "") | startswith("Native/"))))
+      | sort_by(.name)
+      | .[] | "- \(.name) [\([.formats[] |
+          if . == "vst3" then "v3" elif . == "vst2" then "v2" else . end] | join(" "))]"' <<<"$manifest")"
+    if [[ -n $native_rows ]]; then
+      printf '\n## Native plugins\n%s\n' "$native_rows"
+    fi
   fi
 
-  # Only the filtered scope needs the rest spelled out: a full snapshot is the
-  # whole prefix, so those entries are already inside it.
-  if [[ $scope != full ]]; then
+  if [[ $scope == full ]]; then
+    # The full snapshot keeps the whole prefix: show the same standalone apps
+    # section as a filtered snapshot, then one short sentence for the rest.
+    standalone_rows="$(jq -r '
+      def short:
+        if startswith("drive_c/Program Files (x86)/") then sub("^drive_c/Program Files \\(x86\\)/"; "(x86)/")
+        elif startswith("drive_c/Program Files/") then sub("^drive_c/Program Files/"; "")
+        elif startswith("drive_c/") then sub("^drive_c/"; "")
+        else . end;
+      ((.standalone_apps // []) | map(short) | unique | sort)[]
+      | "- \(.)"' <<<"$manifest")"
+    if [[ -n $standalone_rows ]]; then
+      printf '\n## Standalone apps\n%s\n' "$standalone_rows"
+    fi
+    printf '\nAll presets and user data, licences and registry present in this prefix are kept in this snapshot, along with every other entry it contains.\n'
+  else
     rows="$(jq -r '
       def in_plugin_root:
         startswith("drive_c/Program Files/Steinberg/VSTPlugins")
@@ -1239,8 +1278,10 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
         if in_plugin_root then empty
         elif startswith("drive_c/Program Files/")
           or startswith("drive_c/Program Files (x86)/") then ["1", "Standalone apps"]
-        elif startswith("drive_c/ProgramData/") then ["2", "Plugin data and licences"]
-        elif startswith("drive_c/users/") then ["3", "Presets and user data"]
+        elif startswith("drive_c/ProgramData/iLok")
+          or startswith("drive_c/ProgramData/PACE Anti-Piracy") then ["3", "Licences"]
+        elif startswith("drive_c/ProgramData/")
+          or startswith("drive_c/users/") then ["2", "Presets and user data"]
         elif test("\\.reg$") then ["4", "Registry"]
         else ["5", "Other files in the prefix"] end;
       def short:
@@ -1250,7 +1291,7 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
         elif startswith("drive_c/users/") then sub("^drive_c/users/"; "")
         elif startswith("drive_c/") then sub("^drive_c/"; "")
         else . end;
-      .entries[] | (.path | group) as $g
+      (.entries // [])[] | (.path | group) as $g
         | [$g[0], $g[1], (.path | short)] | @tsv' <<<"$manifest")"
     while IFS= read -r key; do
       [[ -n $key ]] || continue
@@ -1267,6 +1308,7 @@ prefix_backup_log_text() { # <manifest json> [note] [archive bytes]
   fi
   return 0
 }
+
 prefix_backup_prune() { # <archive just written>
   local keep_path="${1:-}" keep="${BACKUP_KEEP:-3}" cap_gb="${BACKUP_CAP_GB:-20}"
   local dir a i=0 used cap_kb
@@ -4057,7 +4099,8 @@ empty_quarantine() {
     fi
     rm -rf "$d"/* 2>/dev/null
     rm -rf "$d"/.[!.]* "$d"/..?* 2>/dev/null
-    ok "quarantine emptied: $d ($remains entr(y/ies) permanently deleted, ${bytes:-0} bytes)"
+    local word=entries; (( remains == 1 )) && word=entry
+    ok "quarantine emptied: $d ($remains $word permanently deleted, ${bytes:-0} bytes)"
     reports+=("$(jq -nc --arg dir "$d" --argjson removed "$remains" --argjson bytes "${bytes:-0}" '{dir:$dir,removed:'"$remains"',bytes:'"${bytes:-0}"'}')")
   done
   if [[ ! -t 1 ]]; then

@@ -218,3 +218,48 @@ func TestSearchMatchIgnoresCaseAndPunctuation(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyPickerCentersNoItemsIncludingWhileSearching(t *testing.T) {
+	for _, searching := range []bool{false, true} {
+		items := []PickerItem(nil)
+		if searching {
+			items = []PickerItem{{Display: "alpha", Value: "alpha"}}
+		}
+		p := NewPicker("", items).SetSize(80, 12)
+		if searching {
+			p = p.WithSearchState(true, "zzz")
+		}
+		var line string
+		for _, l := range strings.Split(ansi.Strip(p.View()), "\n") {
+			if strings.Contains(l, "No items.") {
+				line = l
+				break
+			}
+		}
+		if line == "" {
+			t.Fatalf("searching=%v: empty picker has no No items. line:\n%s", searching, ansi.Strip(p.View()))
+		}
+		left := len(line) - len(strings.TrimLeft(line, " "))
+		right := len(line) - len(strings.TrimRight(line, " "))
+		if left < 20 || right < 20 || left-right > 4 || right-left > 4 {
+			t.Fatalf("searching=%v: No items. is not centered (left=%d right=%d):\n%q",
+				searching, left, right, line)
+		}
+	}
+}
+
+func TestBottomBarCentersTheLegend(t *testing.T) {
+	for _, hint := range []string{"short", StyleHelp.Render("ctrl+k search · esc/h/q back · ? help")} {
+		bar := BottomBar("", hint, 60)
+		lines := strings.Split(ansi.Strip(bar), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("bottom bar rows = %d, want 2: %q", len(lines), bar)
+		}
+		line := lines[1]
+		left := len(line) - len(strings.TrimLeft(line, " "))
+		right := len(line) - len(strings.TrimRight(line, " "))
+		if left < 10 || left-right > 2 || right-left > 2 {
+			t.Fatalf("legend is not centered (left=%d right=%d): %q", left, right, line)
+		}
+	}
+}

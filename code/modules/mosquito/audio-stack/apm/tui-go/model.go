@@ -430,6 +430,16 @@ func plural(n int, one, many string) string {
 	return many
 }
 
+func quarantineConfirmText(s Status) string {
+	msg := fmt.Sprintf("Permanently delete everything in the quarantine?\n\n%d parked %s in ~/.cache/vst-quarantine and ~/.cache/audio-plugin-manager-quarantine/ will be gone for good — this cannot be undone. Open a file manager on either path to browse them first if you want to keep anything.",
+		s.QuarantineEntries, plural(s.QuarantineEntries, "entry", "entries"))
+	if s.QuarantineSnapshots > 0 {
+		msg += fmt.Sprintf("\n\nThis includes %d prefix %s (archives + manifests) parked by the snapshot delete key — emptying the quarantine removes them too.",
+			s.QuarantineSnapshots, plural(s.QuarantineSnapshots, "snapshot", "snapshots"))
+	}
+	return msg
+}
+
 func backupKeepLabel(keep int) string {
 	return fmt.Sprintf("Keep the last: %d %s", keep, plural(keep, "snapshot", "snapshots"))
 }
@@ -1305,15 +1315,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toast, _ = m.toast.SetOK("Quarantine: nothing to delete")
 			return m, m.enterCmd()
 		}
-		b.WriteString(fmt.Sprintf("%d entry(ies) permanently deleted, %s freed:\n", total, humanBytes(freed)))
+		b.WriteString(fmt.Sprintf("%d %s permanently deleted, %s freed:\n", total, plural(int(total), "entry", "entries"), humanBytes(freed)))
 		for _, d := range msg.report.Dirs {
-			b.WriteString(fmt.Sprintf("  • %s: %d entry(ies), %s\n", d.Dir, d.Removed, humanBytes(d.Bytes)))
+			b.WriteString(fmt.Sprintf("  • %s: %d %s, %s\n", d.Dir, d.Removed, plural(d.Removed, "entry", "entries"), humanBytes(d.Bytes)))
 		}
 		b.WriteString("\n")
 		b.Write(bytes.TrimSpace(msg.out))
 		m.quarantineDetail = b.String()
 		m.confirm = tuikit.NewConfirm(
-			fmt.Sprintf("%d entry(ies) permanently deleted, %s freed. Quarantine is empty.", total, humanBytes(freed)),
+			fmt.Sprintf("%d %s permanently deleted, %s freed. Quarantine is empty.", total, plural(int(total), "entry", "entries"), humanBytes(freed)),
 			"See log", "OK")
 		m.replace(scrQuarantineClearDone)
 		return m, nil

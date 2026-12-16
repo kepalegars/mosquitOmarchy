@@ -111,9 +111,10 @@ extracted tree back.
 
 `prefix-backup-log <archive>` reads the sidecar manifest (older snapshots fall
 back to the embedded `manifest.json`, then to `snapshot.log`). Header bullets,
-then one plugin list written the way the installed-plugins page reads when every
-vendor is expanded, then the rest of what the snapshot keeps. No per-entry
-sizes: the only number is the compressed archive size.
+then the Windows plugin list written the way the installed-plugins page reads
+when every vendor is expanded, then the native plugins, standalone apps and the
+rest of what the snapshot keeps. No per-entry sizes: the only number is the
+compressed archive size.
 
 ```
 # Wine prefix snapshot — wine-vst
@@ -123,17 +124,17 @@ sizes: the only number is the compressed archive size.
 - Entries: 172
 - Compressed: 2.2 GB
 
-## Plugins (172)
 ### Airwindows (with BaconPaul and members of the Surge Synth Team)
 - Airwindows Consolidated [v3 clap]
 ### FabFilter
 - FabFilter Pro-Q 4 [v2 v3 clap]
 ...
-### Native
-- Orbinator [lv2]
-...
 - Dagon [v3]
 - Keyscape [v2 v3]
+
+## Native plugins
+- Orbinator [v3 lv2]
+...
 
 ## Standalone apps
 - Airwindows Consolidated
@@ -141,13 +142,15 @@ sizes: the only number is the compressed archive size.
 - Mercurial Tones Hub
 ...
 
-## Plugin data and licences
+## Presets and user data
 - Arturia
 ...
-
-## Presets and user data
 - kapeq_mosquito/AppData/Roaming
 ...
+
+## Licences
+- PACE Anti-Piracy
+- iLok
 
 ## Registry
 - system.reg
@@ -155,21 +158,26 @@ sizes: the only number is the compressed archive size.
 ```
 
 `Entries` is the number of distinct plugins (one entry per plugin even when it
-is present in several formats); the same count is in `## Plugins (N)`. The
-`native` plugins have their own vendor group, and plugins with no vendor group
-come last with no `###` heading. Vendor `###` groups follow each other with no
-blank line between them; the `##` sections are separated by a blank line.
+is present in several formats). There is no `## Plugins` heading: the vendor
+`###` groups follow the header bullets directly and are separated by no blank
+line, and plugins with no vendor group come last with no `###` heading. Native
+plugins are pulled out into `## Native plugins` in both scopes, placed just
+before `## Standalone apps`. `##` sections are separated by a blank line.
 `Compressed` is the last header bullet. `Standalone apps` is a flat list — no
-subcategories — and comes before `Presets and user data`.
+subcategories. ProgramData plugin data is folded into `Presets and user data`
+rather than getting a `Plugin data` heading; `Licences` lists the iLok / PACE
+licence data and comes before `Registry`.
 
 The plugin list is the same in both scopes: it is built at snapshot time by
 scanning the prefix's VST2/VST3/CLAP roots and the host-native plugin folders,
 with formats merged per plugin, and stored in the manifest, so the log never
-opens the archive and never depends on the live prefix. A `full` snapshot stops
-after that list (the rest of the prefix is already inside it); a `plugins`
-snapshot adds the standalone apps, plugin data/licences, presets/user data and
-registry sections. Snapshots taken before the plugin inventory existed show no
-plugin section.
+opens the archive and never depends on the live prefix. A `full` snapshot shows
+the same plugin list, native plugins and `Standalone apps` section, followed by
+one short line stating that all presets and user data, licences and registry
+present in the prefix are kept in the snapshot, along with every other entry it
+contains. A `plugins` snapshot instead spells out the `Presets and user data`,
+`Licences`, `Registry` and `Other files in the prefix` sections. Snapshots
+taken before the plugin inventory existed show no plugin section.
 
 `snapshot.log` stays in every archive for tools, but the screen no longer shows
 raw byte counts or raw `drive_c/...` paths. The TUI shows the list in the

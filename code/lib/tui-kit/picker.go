@@ -1144,6 +1144,10 @@ func (p Picker) View() string {
 		return StyleModal.Render(p.FullHelpText())
 	}
 	p.list.Styles.Title = StyleHeader
+	p.list.Styles.NoItems = lipgloss.NewStyle().
+		Foreground(ColorSubtle).
+		Width(p.list.Width()).
+		Align(lipgloss.Center)
 	body := p.list.View()
 	if p.searchOpen {
 		body += "\n" + p.filterBox()

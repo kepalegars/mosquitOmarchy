@@ -2651,7 +2651,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pop()
 				m.loading = true
 				m.backupDeleted = true
-				return m, deleteBackupAndRefetch(m.backupArchive)
+				return m, tea.Batch(deleteBackupAndRefetch(m.backupArchive), fetchStatus())
 			}
 			m.replace(scrPrefixBackupRunning)
 			m.runner = tuikit.NewRunner().SetSize(m.contentSize())
@@ -3240,11 +3240,7 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 			m.toast, _ = m.toast.SetOK("Quarantine is already empty — nothing to delete")
 			return m, nil
 		}
-		msg := fmt.Sprintf("Permanently DELETE everything the quarantine holds?\n\n%d parked entr(y/ies) (~/.cache/vst-quarantine and ~/.cache/audio-plugin-manager-quarantine/) are gone for good — this cannot be undone. Open a file manager on either path to browse them manually first if you want to keep anything.", m.status.QuarantineEntries)
-		if m.status.QuarantineSnapshots > 0 {
-			msg += fmt.Sprintf("\n\nIt also holds %d prefix snapshot(s) (archives + manifests) parked by the snapshot delete key — deleting the quarantine removes them too.", m.status.QuarantineSnapshots)
-		}
-		m.confirm = tuikit.NewConfirm(msg, "No, keep them", "Yes, delete all")
+		m.confirm = tuikit.NewConfirm(quarantineConfirmText(m.status), "No, keep them", "Yes, delete all")
 		m.push(scrQuarantineClearConfirm)
 		return m, nil
 	}

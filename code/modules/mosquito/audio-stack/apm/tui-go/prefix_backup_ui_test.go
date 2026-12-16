@@ -188,3 +188,37 @@ func TestDeletingOneOfManyStaysOnTheList(t *testing.T) {
 		t.Fatalf("top = %v, want the list", got)
 	}
 }
+
+func TestQuarantineConfirmUsesSingularPluralAndMentionsSnapshots(t *testing.T) {
+	one := quarantineConfirmText(Status{QuarantineEntries: 1, QuarantineSnapshots: 1})
+	for _, want := range []string{"1 parked entry ", "This includes 1 prefix snapshot "} {
+		if !strings.Contains(one, want) {
+			t.Fatalf("singular confirm missing %q:\n%s", want, one)
+		}
+	}
+	if strings.Contains(one, "entry(ies)") || strings.Contains(one, "entr(y/ies)") || strings.Contains(one, "snapshot(s)") {
+		t.Fatalf("confirm still has placeholder plurals:\n%s", one)
+	}
+	many := quarantineConfirmText(Status{QuarantineEntries: 8, QuarantineSnapshots: 2})
+	for _, want := range []string{"8 parked entries ", "This includes 2 prefix snapshots "} {
+		if !strings.Contains(many, want) {
+			t.Fatalf("plural confirm missing %q:\n%s", want, many)
+		}
+	}
+	without := quarantineConfirmText(Status{QuarantineEntries: 6})
+	if strings.Contains(without, "prefix snapshot") {
+		t.Fatalf("snapshot clause shown without snapshots:\n%s", without)
+	}
+}
+
+func TestSettingsQuarantineRowCountsSnapshotsAsParkedEntries(t *testing.T) {
+	var got string
+	for _, it := range settingsItems(Status{QuarantineEntries: 8, QuarantineSnapshots: 2}) {
+		if it.Value == "empty_quarantine" {
+			got = it.Display
+		}
+	}
+	if got != "Empty the quarantine (8 parked)" {
+		t.Fatalf("quarantine row = %q, want 8 parked including snapshots", got)
+	}
+}

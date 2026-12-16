@@ -19,7 +19,7 @@ func BottomBar(notify, hint string, w int) string {
 		return notify + "\n" + hint
 	}
 	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(notify) +
-		"\n" + TruncateLine(hint, w)
+		"\n" + lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(TruncateLine(hint, w))
 }
 
 func FrameScreenVersion(w, h int, title, body, bar, version string) string {
