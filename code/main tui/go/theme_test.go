@@ -44,7 +44,7 @@ func TestThemeIsNotASetupRow(t *testing.T) {
 	if p := m.setupCatPicker.SelectedValue(); p == "theme" {
 		t.Fatalf("theme must not be a Setup category row, got %q", p)
 	}
-	for _, it := range m.setupCatPicker.items {
+	for _, it := range m.setupCatPicker.Items() {
 		if it.Value == "theme" {
 			t.Fatalf("theme still present in Setup rows: %q", it.Display)
 		}
@@ -57,12 +57,12 @@ func TestThemeDoneOffersLogBackAndApply(t *testing.T) {
 	p := m.rebuildThemeDone()
 
 	want := []string{"log", "ok", "apply"}
-	if len(p.items) != len(want) {
-		t.Fatalf("success prompt rows = %d, want %d: %v", len(p.items), len(want), p.items)
+	if len(p.Items()) != len(want) {
+		t.Fatalf("success prompt rows = %d, want %d: %v", len(p.Items()), len(want), p.Items())
 	}
 	for i, w := range want {
-		if p.items[i].Value != w {
-			t.Fatalf("row %d = %q, want %q (%v)", i, p.items[i].Value, w, p.items)
+		if p.Items()[i].Value != w {
+			t.Fatalf("row %d = %q, want %q (%v)", i, p.Items()[i].Value, w, p.Items())
 		}
 	}
 }
@@ -96,9 +96,9 @@ func TestThemeImageListEmptyFolderHasAnExit(t *testing.T) {
 
 	p := m.themeImagePicker
 	if p.Len() != 2 {
-		t.Fatalf("empty folder should offer 2 exits, got %d: %v", p.Len(), p.items)
+		t.Fatalf("empty folder should offer 2 exits, got %d: %v", p.Len(), p.Items())
 	}
-	for _, it := range p.items {
+	for _, it := range p.Items() {
 		if strings.Contains(it.Display, "reading") {
 			t.Fatalf("still showing the loading row: %q", it.Display)
 		}
@@ -238,7 +238,7 @@ func TestThemeFolderRowsArePreFitted(t *testing.T) {
 	m := flatSetup()
 	m.w, m.h = 80, 24
 	p := m.rebuildThemeFolderPicker()
-	for _, it := range p.items {
+	for _, it := range p.Items() {
 		if it.Sub == "" || !strings.Contains(it.Sub, "/") {
 			continue
 		}

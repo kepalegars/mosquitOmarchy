@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strings"
-
 	"github.com/charmbracelet/lipgloss"
 	tuikit "mosquitomarchy.local/tui-kit"
 )
@@ -42,17 +40,8 @@ func (m model) contentSize() (int, int) {
 	if m.top() == scrMain {
 		return contentPolicy.Size(m.w, m.h, m.homeLayout().TitleRows)
 	}
-	w, h := contentPolicy.Size(m.w, m.h, subScreenTitleRows)
-	if isSearchScreen(m.top()) {
-		h -= filterZoneRows
-		if h < 6 {
-			h = 6
-		}
-	}
-	return w, h
+	return contentPolicy.Size(m.w, m.h, subScreenTitleRows)
 }
-
-const filterZoneRows = 3
 
 // line as its title.
 const subScreenTitleRows = 1
@@ -107,7 +96,7 @@ func (m model) View() string {
 			body = "loading…"
 		} else {
 			body = m.picker.View()
-			bar = barLine(m.filterBarLine(m.picker.ShortcutsHint()))
+			bar = barLine(m.picker.ShortcutsHint())
 		}
 	case scrFixPluginPick:
 		sub := "□ = no fixes applied · ■ = fixes applied · sort: " + sortModeLabel(m.status.SortMode)
@@ -116,7 +105,7 @@ func (m model) View() string {
 			body = "loading…"
 		} else {
 			body = m.picker.View()
-			bar = barLine(m.filterBarLine(m.picker.ShortcutsHint()))
+			bar = barLine(m.picker.ShortcutsHint())
 		}
 	case scrFixChoose:
 		question := "Choose the fixes to apply or remove to " + m.fixScope
@@ -139,7 +128,7 @@ func (m model) View() string {
 			body = "loading…"
 		} else {
 			body = m.picker.View()
-			bar = barLine(m.filterBarLine(m.picker.ShortcutsHint()))
+			bar = barLine(m.picker.ShortcutsHint())
 		}
 	case scrPrefixMovePluginPick:
 		title = screenTitle("Manage prefixes — move a plugin", m.contentSizeW())
@@ -163,7 +152,7 @@ func (m model) View() string {
 			body = "loading…"
 		} else {
 			body = m.picker.View()
-			bar = barLine(m.filterBarLine(m.picker.ShortcutsHint()))
+			bar = barLine(m.picker.ShortcutsHint())
 		}
 	case scrExecsToggle:
 		title = screenTitle("Toggle which executables appear in the menu", m.contentSizeW())
@@ -266,32 +255,6 @@ func (m model) View() string {
 		return title + "\n" + body + "\n" + bar
 	}
 	return tuikit.FrameScreenVersion(m.w, m.h, title, body, bar, version)
-}
-
-func (m model) filterBarLine(hint string) string {
-	if !m.filterOpen {
-		return strings.Repeat("\n", filterZoneRows) + hint
-	}
-	inner := m.filterText + "▏"
-	if m.filterText == "" {
-		inner = lipgloss.NewStyle().Foreground(tuikit.ColorDisabled).Render("filter")
-	}
-	fieldW := 44
-	if w := m.contentSizeW() - 12; fieldW > w {
-		fieldW = w
-	}
-	if fieldW < 20 {
-		fieldW = 20
-	}
-	inner = lipgloss.NewStyle().Width(fieldW).Align(lipgloss.Center).Render(inner)
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(tuikit.ColorAccent).
-		Foreground(tuikit.ColorAccent).
-		Padding(0, 4).
-		Render(inner)
-	w := m.contentSizeW()
-	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(box) + "\n" + hint
 }
 
 func screenTitle(text string, maxW int) string {

@@ -30,6 +30,11 @@ func (p navPicker) SelectIndex(i int) navPicker {
 	return p
 }
 
+func (p navPicker) WithSearchState(open bool, query string) navPicker {
+	p.Picker = p.Picker.WithSearchState(open, query)
+	return p
+}
+
 func (p navPicker) Update(msg tea.Msg) (navPicker, tea.Cmd) {
 	if km, ok := msg.(tea.KeyMsg); ok {
 		switch km.String() {

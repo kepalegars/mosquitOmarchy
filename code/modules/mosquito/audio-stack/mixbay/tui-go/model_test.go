@@ -2392,3 +2392,49 @@ func TestEvoLoadPickerHasNoLaunchKey(t *testing.T) {
 		t.Fatalf("L wrote a launch opt-in: %v", err)
 	}
 }
+
+func TestPickerSearchIsPageScoped(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	m := initialModel()
+	m.w, m.h = 100, 30
+	m.nav = []screen{scrDevices, scrSettings}
+	m.syncPicker()
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	m = next.(model)
+	if !m.picker.Searching() {
+		t.Fatal("ctrl+k did not open the search")
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("theme")})
+	m = next.(model)
+	if m.picker.SearchQuery() != "theme" {
+		t.Fatalf("query = %q", m.picker.SearchQuery())
+	}
+	m.push(scrFoundation)
+	if m.picker.Searching() {
+		t.Fatal("leaving a page kept its search open")
+	}
+	m.pop()
+	if m.picker.Searching() {
+		t.Fatal("coming back restored the old search")
+	}
+}
+
+func TestLibraryDUninstallsOnlyOutsideSearch(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if _, err := profiles.InstallLocalCard("quantum-es4", "PreSonus Quantum ES 4", "Quantum ES"); err != nil {
+		t.Fatal(err)
+	}
+	m := model{nav: []screen{scrLibrary}, libraryTab: libInstalled,
+		libraryChecked: map[string]bool{"quantum-es4": true}, dupPrompted: map[string]bool{}}
+	m.syncPicker()
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	next, _ = next.(model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	if got := next.(model); got.top() != scrLibrary {
+		t.Fatal("typing d while searching must not uninstall")
+	}
+	next, _ = next.(model).Update(tea.KeyMsg{Type: tea.KeyEsc})
+	next, _ = next.(model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	if got := next.(model); got.top() != scrConfirm {
+		t.Fatal("d did not ask to uninstall")
+	}
+}

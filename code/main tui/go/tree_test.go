@@ -56,7 +56,7 @@ func TestSetupIsOnePage(t *testing.T) {
 	if !strings.Contains(view, "├─") || !strings.Contains(view, "└─") {
 		t.Fatalf("expected tree connectors on the flat page:\n%s", view)
 	}
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if it.Value == "install-selection" || it.Value == "uninstall-selection" {
 			t.Fatalf("obsolete selection row %q is back", it.Value)
 		}
@@ -66,7 +66,7 @@ func TestSetupIsOnePage(t *testing.T) {
 func TestSetupLeafValueRoundTrip(t *testing.T) {
 	m := flatSetup()
 	var leaf string
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if strings.HasPrefix(it.Value, "item:") {
 			leaf = it.Value
 		}
@@ -89,7 +89,7 @@ func TestSetupLeafValueRoundTrip(t *testing.T) {
 func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 	m := flatSetup()
 	idx := -1
-	for i, it := range m.setupPicker.items {
+	for i, it := range m.setupPicker.Items() {
 		if it.Value == folderValue("apps") {
 			idx = i
 		}
@@ -117,7 +117,7 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 	if mm.setupPicker.SelectedValue() != folderValue("apps") {
 		t.Fatalf("cursor jumped on fold: %q", mm.setupPicker.SelectedValue())
 	}
-	for _, it := range mm.setupPicker.items {
+	for _, it := range mm.setupPicker.Items() {
 		if it.Value == setupValue("apps", "reaper") {
 			t.Fatal("← left the children listed under a collapsed category")
 		}
@@ -127,7 +127,7 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 		t.Fatal("→ should re-open the category")
 	}
 	found := false
-	for _, it := range mm.setupPicker.items {
+	for _, it := range mm.setupPicker.Items() {
 		if it.Value == setupValue("apps", "reaper") {
 			found = true
 		}
@@ -140,7 +140,7 @@ func TestSetupEnterOnCategoryNeedsSelection(t *testing.T) {
 func TestSetupEnterOnModuleInstallsOne(t *testing.T) {
 	m := flatSetup()
 	idx := -1
-	for i, it := range m.setupPicker.items {
+	for i, it := range m.setupPicker.Items() {
 		if it.Value == setupValue("apps", "reaper") {
 			idx = i
 		}
@@ -168,7 +168,7 @@ func TestSetupEnterOnModuleUninstalls(t *testing.T) {
 	m.treeMode = "uninstall"
 	m.setupPicker = m.rebuildSetup()
 	idx := -1
-	for i, it := range m.setupPicker.items {
+	for i, it := range m.setupPicker.Items() {
 		if it.Value == setupValue("mosquito", "live-mode") {
 			idx = i
 		}
@@ -201,7 +201,7 @@ func TestSetupCountSuffixIsPerCategory(t *testing.T) {
 		folderValue("apps"):     "1/2",
 		folderValue("mosquito"): "1/1",
 	}
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if w, ok := want[it.Value]; ok {
 			if !strings.Contains(it.Suffix, w) {
 				t.Fatalf("%s suffix = %q, want %q", it.Value, it.Suffix, w)
@@ -227,7 +227,7 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 	m.statusPicker = m.rebuildStatus()
 
 	folded := map[string]bool{}
-	for _, it := range m.statusPicker.items {
+	for _, it := range m.statusPicker.Items() {
 		if it.Value == "status-cat:apps" || it.Value == "status-cat:tuis" {
 			if it.Fold != tuikit.FoldExpanded {
 				folded[it.Value] = true
@@ -239,7 +239,7 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 	}
 	m.statusOpen["apps"] = false
 	m.statusPicker = m.rebuildStatus()
-	for _, it := range m.statusPicker.items {
+	for _, it := range m.statusPicker.Items() {
 		if it.Value == "status-cat:apps" && it.Fold != tuikit.FoldCollapsed {
 			t.Fatalf("apps stayed expanded after ←")
 		}
@@ -252,7 +252,7 @@ func TestStatusArrivesFullyExpanded(t *testing.T) {
 func TestSetupBlinkKeepsTheCursor(t *testing.T) {
 	m := flatSetup()
 	m.setupPicker = m.rebuildSetup()
-	last := len(m.setupPicker.items) - 1
+	last := len(m.setupPicker.Items()) - 1
 	m.setupPicker = m.setupPicker.SelectIndex(last)
 	if got := m.setupPicker.Index(); got != last {
 		t.Fatalf("could not park the cursor on the last row: %d != %d", got, last)
@@ -300,7 +300,7 @@ func TestSetupLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 
 	leaf := setupValue("apps", "reaper")
 	idx := -1
-	for i, it := range m.setupPicker.items {
+	for i, it := range m.setupPicker.Items() {
 		if it.Value == leaf {
 			idx = i
 		}
@@ -346,7 +346,7 @@ func TestStatusLeftArrowFoldsFromInsideTheCategory(t *testing.T) {
 	m.statusPicker = m.rebuildStatus()
 
 	idx := -1
-	for i, it := range m.statusPicker.items {
+	for i, it := range m.statusPicker.Items() {
 		if it.Value == "status:reaper" {
 			idx = i
 		}
@@ -749,7 +749,7 @@ func TestRemoveAIRowHasNoSubLine(t *testing.T) {
 		m.w, m.h = 92, 34
 
 		found := false
-		for _, it := range m.setupPicker.items {
+		for _, it := range m.setupPicker.Items() {
 			if it.Value != setupValue("lame", "remove-ai") {
 				continue
 			}
@@ -776,7 +776,7 @@ func (m model) withMenuEntries() model {
 }
 
 func indexOfValue(p navPicker, v string) int {
-	for i, it := range p.items {
+	for i, it := range p.Items() {
 		if it.Value == v {
 			return i
 		}
@@ -1167,7 +1167,7 @@ func TestAudioStackFolderLooksFlatAndStaysNested(t *testing.T) {
 	m.setupPicker = m.rebuildSetup()
 
 	var folderRow, childRow, parentRow bool
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if it.Value == folderValue("audio-stack") {
 			folderRow = it.Parent == "mosquito" && strings.Contains(it.Display, "    ├─ □ audio-stack")
 		}
@@ -1579,7 +1579,7 @@ func TestSetupFoldFromNestedRowUsesTheSharedRule(t *testing.T) {
 			selectRow := func(value string) {
 				t.Helper()
 				visible := false
-				for _, it := range m.setupPicker.items {
+				for _, it := range m.setupPicker.Items() {
 					if it.Value == value {
 						visible = true
 						break

@@ -126,8 +126,9 @@ func (m *model) applyAllPendingExcept(except string) tea.Cmd {
 
 func (m *model) rebuildSettingsPicker() {
 	sidx := m.settingsPicker.Index()
+	open, query := m.settingsPicker.Searching(), m.settingsPicker.SearchQuery()
 	m.settingsPicker = m.newSettingsPicker().SetSize(m.contentSize())
-	m.settingsPicker = m.settingsPicker.SelectIndex(sidx)
+	m.settingsPicker = m.settingsPicker.WithSearchState(open, query).SelectIndex(sidx)
 }
 
 func (m *model) cycleSetting() (tea.Model, tea.Cmd) {

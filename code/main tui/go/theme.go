@@ -186,7 +186,7 @@ func (m model) rebuildThemeFolderPicker() navPicker {
 	if def != "" {
 		h += " (looks in " + baseName2(def) + ")"
 	}
-	return newNavPicker(h, items).SetSize(m.contentSize())
+	return newNavPicker(h, items).SetSize(m.contentSize()).carrySearch(m.themeFolderPicker)
 }
 
 func baseName2(p string) string {
@@ -203,7 +203,7 @@ func (m model) rebuildThemeImagePicker() navPicker {
 			[]tuikit.PickerItem{
 				{Display: "Choose another folder", Value: "__refolder__"},
 				{Display: "Back", Value: "back"},
-			}).SetSize(m.contentSize())
+			}).SetSize(m.contentSize()).carrySearch(m.themeImagePicker)
 	}
 	items := []tuikit.PickerItem{}
 	for _, r := range m.themeImages {
@@ -212,7 +212,7 @@ func (m model) rebuildThemeImagePicker() navPicker {
 	items = append(items, tuikit.PickerItem{Display: "Choose another folder", Value: "__refolder__"})
 	return newNavPicker(
 		fmt.Sprintf("Create a theme — which image? (%d in %s)", len(m.themeImages), m.themeDir),
-		items).SetSize(m.contentSize())
+		items).SetSize(m.contentSize()).carrySearch(m.themeImagePicker)
 }
 
 func (m model) rebuildThemeDone() navPicker {
@@ -226,7 +226,7 @@ func (m model) rebuildThemeDone() navPicker {
 			{Display: "See log", Value: "log", Sub: "what the generator did"},
 			{Display: "Back", Value: "ok", Sub: "back to the menu"},
 			{Display: "Apply theme", Value: "apply", Sub: "repaints the desktop: wallpaper, bar, icons, terminal, GTK…"},
-		}).SetSize(m.contentSize())
+		}).SetSize(m.contentSize()).carrySearch(m.themeDonePicker)
 }
 
 func (m *model) themeAskName(proposed, fallback string) tea.Cmd {
@@ -485,7 +485,8 @@ func (m model) rebuildThemeUninstall() navPicker {
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "remove")),
-		)
+		).
+		carrySearch(m.themeUninstallPicker)
 }
 
 func (m model) rebuildThemeRestore() navPicker {
@@ -506,7 +507,7 @@ func (m model) rebuildThemeRestore() navPicker {
 	}
 	items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 	h := fmt.Sprintf("Stock Omarchy themes — ✓ means already on this machine (%d missing)", missing)
-	return newNavPicker(h, items).SetSize(m.contentSize())
+	return newNavPicker(h, items).SetSize(m.contentSize()).carrySearch(m.themeRestorePicker)
 }
 
 type themeRemoveDoneMsg struct{ n int }

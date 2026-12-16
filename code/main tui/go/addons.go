@@ -72,9 +72,6 @@ func (m model) rebuildAddons() navPicker {
 		return newNavPicker("Addons:", []tuikit.PickerItem{{Display: "loading…", Value: "", Disabled: true}}).
 			SetSize(m.contentSize())
 	}
-	if m.filterText != "" {
-		return m.rebuildFilteredAddons()
-	}
 	cats, byCat := m.addonCategories()
 	folders := make([]tuikit.TreeFolder, 0, len(cats))
 	items := make(map[string][]tuikit.TreeItem, len(cats))
@@ -104,45 +101,19 @@ func (m model) rebuildAddons() navPicker {
 		out = append(out, tuikit.PickerItem{Display: "No addons in code/main tui/addons/", Value: "", Disabled: true})
 	}
 	out = append(out, tuikit.PickerItem{Display: "Back", Value: "back"})
+	allOpen := make(map[string]bool, len(cats))
+	for _, cat := range cats {
+		allOpen[cat] = true
+	}
+	full := tuikit.BuildFolderTree(folders, items, allOpen, false)
+	full = append(full, tuikit.PickerItem{Display: "Back", Value: "back"})
 	return newNavPicker("", out).SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
-		).WithFoldState().KeepCursor(m.addonsPicker.SelectedValue())
-}
-
-func (m model) rebuildFilteredAddons() navPicker {
-	ft := strings.ToLower(m.filterText)
-	items := make([]tuikit.PickerItem, 0, len(m.addons)+1)
-	for _, a := range m.addons {
-		cat := a.Category
-		if cat == "" {
-			cat = "Other"
-		}
-		if !searchMatch(cat, ft) &&
-			!searchMatch(a.Name, ft) &&
-			!searchMatch(a.Description, ft) {
-			continue
-		}
-		mark := "○"
-		if m.addonsSel[a.Name] {
-			mark = "●"
-		}
-		items = append(items, tuikit.PickerItem{
-			Display: cat + " › " + a.Name,
-			Value:   tuikit.TreeValue(tuikit.TreeItemPrefix, a.Name),
-			Badge:   mark,
-		})
-	}
-	p := newNavPicker("", items).SetSize(m.contentSize()).
-		SetHelpKeys(
-			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
-		)
-	return p.KeepCursor(m.addonsPicker.SelectedValue())
+		).WithFoldState().KeepCursor(m.addonsPicker.SelectedValue()).carrySearch(m.addonsPicker)
 }
 
 func (m model) addonSelectedNames() []string {

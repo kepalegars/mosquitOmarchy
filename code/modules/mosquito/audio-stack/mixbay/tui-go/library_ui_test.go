@@ -438,37 +438,45 @@ func TestLibrarySearchFiltersBothTabs(t *testing.T) {
 			{ID: "quantum-es4", Display: "PreSonus Quantum ES 4", Vendor: "PreSonus", Version: "v0.1.0"},
 		}},
 	}
-	m.picker = tuikit.NewPicker("", m.libraryItems())
-	open, _ := m.libraryKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("F")})
-	got := open.(model)
-	if !got.libraryFilterOpen {
-		t.Fatal("F did not open the search zone")
+	if _, err := profiles.InstallLocalCard("quantum-es4", "PreSonus Quantum ES 4", "Quantum ES"); err != nil {
+		t.Fatal(err)
 	}
-	filtered, _ := got.libraryKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("fire")})
-	got = filtered.(model)
+	m.syncPicker()
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	got := next.(model)
+	if !got.picker.Searching() {
+		t.Fatal("ctrl+k did not open the search")
+	}
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("rme")})
+	got = next.(model)
 	rows := ""
-	for _, it := range got.libraryItems() {
+	for _, it := range got.picker.Items() {
 		rows += it.Display + "\n"
 	}
-	if !strings.Contains(rows, "RME Fireface 802") || strings.Contains(rows, "Quantum") {
+	if !strings.Contains(rows, "Fireface 802") || strings.Contains(rows, "Quantum") {
 		t.Fatalf("available search did not narrow the list:\n%s", rows)
 	}
-	closed, _ := got.libraryKey(tea.KeyMsg{Type: tea.KeyEsc})
-	got = closed.(model)
-	if got.libraryFilterOpen || got.libraryFilterText != "" {
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	got = next.(model)
+	if got.picker.Searching() || got.picker.SearchQuery() != "" {
 		t.Fatal("esc did not close and clear the search")
 	}
-	if !strings.Contains(got.availableItems()[0].Display, "Fireface 802") {
-		t.Fatalf("full list not restored: %+v", got.availableItems())
+	if len(got.picker.Items()) != len(got.libraryItems()) {
+		t.Fatalf("full list not restored: %d rows, want %d", len(got.picker.Items()), len(got.libraryItems()))
 	}
 
 	got.libraryTab = libInstalled
-	got.libraryFilterText = "ssl"
-	if rows := got.libraryItems(); len(rows) != 1 || !strings.Contains(rows[0].Display, "SSL 12") {
-		t.Fatalf("installed search = %+v", rows)
+	got.syncPicker()
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	got = next.(model)
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("quantum")})
+	got = next.(model)
+	rows = ""
+	for _, it := range got.picker.Items() {
+		rows += it.Display + "\n"
 	}
-	if got := got.libraryFilterBar(80); strings.Count(got, "\n") != libraryFilterRows-1 {
-		t.Fatalf("search frame is %d rows, want %d", strings.Count(got, "\n")+1, libraryFilterRows)
+	if !strings.Contains(rows, "Quantum") {
+		t.Fatalf("installed search did not narrow the list:\n%s", rows)
 	}
 }
 

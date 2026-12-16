@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
@@ -63,6 +64,8 @@ type PickerItem struct {
 	Heading       bool
 	Section       bool
 	Toggle        *ToggleSpec
+	// Search is extra text matched by ctrl+k search (vendor, format, info).
+	Search string
 }
 
 type ToggleSpec struct {
@@ -449,6 +452,14 @@ type Picker struct {
 	treeOpen                   map[string]bool
 	foldKeys                   bool
 	busyGlyph                  string
+
+	allItems      []PickerItem
+	searchItems   []PickerItem
+	searchOpen    bool
+	searchQuery   string
+	searchPrev    string
+	searchPrevIdx int
+	panelH        int
 }
 
 func NewPicker(header string, items []PickerItem) Picker { return newPicker(header, items, Picker{}) }
@@ -461,6 +472,137 @@ func (p Picker) WithTree(open map[string]bool) Picker {
 func (p Picker) WithFoldState() Picker {
 	p.foldKeys = true
 	return p
+}
+
+// WithSearchItems supplies the full flattened set searched while ctrl+k is
+// open (collapsed tree children are not in the visible rows).
+func (p Picker) WithSearchItems(items []PickerItem) Picker {
+	p.searchItems = append([]PickerItem(nil), items...)
+	if p.searchOpen && p.searchQuery != "" {
+		p = p.applySearch(true)
+	}
+	return p
+}
+
+// WithSearchState restores an active search across a host rebuild.
+func (p Picker) WithSearchState(open bool, query string) Picker {
+	p.searchOpen = open
+	p.searchQuery = query
+	if !open {
+		p.searchQuery = ""
+	}
+	p = p.applySearch(false)
+	if p.searchOpen && p.searchQuery != "" {
+		p = p.clampDisabled(1)
+	}
+	return p
+}
+
+func (p Picker) Searching() bool     { return p.searchOpen }
+func (p Picker) SearchQuery() string { return p.searchQuery }
+
+func (p Picker) SearchStatus() string {
+	items := p.list.Items()
+	total, pos := 0, 0
+	sel := p.list.Index()
+	for i, it := range items {
+		if pi, ok := it.(PickerItem); ok && inert(pi) {
+			continue
+		}
+		total++
+		if i <= sel {
+			pos = total
+		}
+	}
+	return fmt.Sprintf("%d/%d", pos, total)
+}
+
+func pickerSearchNorm(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func pickerItemSearchText(it PickerItem) string {
+	return pickerSearchNorm(it.Display + " " + it.Sub + " " + it.Suffix + " " + it.Search)
+}
+
+func (p Picker) listItemsFrom(items []PickerItem) []list.Item {
+	litems := make([]list.Item, len(items))
+	for i, it := range items {
+		litems[i] = it
+	}
+	return litems
+}
+
+func (p Picker) applySearch(jumpFirst bool) Picker {
+	if !p.ready {
+		return p
+	}
+	items := p.allItems
+	if p.searchOpen && pickerSearchNorm(p.searchQuery) != "" {
+		src := p.searchItems
+		if src == nil {
+			src = p.allItems
+		}
+		q := pickerSearchNorm(p.searchQuery)
+		items = make([]PickerItem, 0, len(src))
+		for _, it := range src {
+			if it.Section || it.Heading {
+				continue
+			}
+			if strings.Contains(pickerItemSearchText(it), q) {
+				items = append(items, it)
+			}
+		}
+	}
+	p.list.SetItems(p.listItemsFrom(items))
+	if jumpFirst && len(items) > 0 {
+		p.list.Select(0)
+		p = p.clampDisabled(1)
+	}
+	if p.panelW > 0 || p.panelH > 0 {
+		p = p.resizeList()
+	}
+	return p
+}
+
+func (p Picker) openSearch() Picker {
+	p.searchOpen = true
+	p.searchQuery = ""
+	p.searchPrev = p.SelectedValue()
+	p.searchPrevIdx = p.list.Index()
+	p = p.applySearch(false)
+	return p.resizeList()
+}
+
+func (p Picker) closeSearch() Picker {
+	if !p.searchOpen {
+		return p
+	}
+	prev, idx := p.searchPrev, p.searchPrevIdx
+	cur := p.SelectedValue()
+	p.searchOpen = false
+	p.searchQuery = ""
+	p = p.applySearch(false)
+	for _, want := range []string{prev, cur} {
+		if want == "" {
+			continue
+		}
+		for i, it := range p.Items() {
+			if it.Value == want {
+				return p.SelectIndex(i).resizeList()
+			}
+		}
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	return p.SelectIndex(idx).resizeList()
 }
 
 func (p Picker) SelectValue(value string) Picker {
@@ -523,7 +665,7 @@ func newPicker(header string, items []PickerItem, p0 Picker) Picker {
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
 	l.SetShowHelp(false)
-	p := Picker{list: l, ready: true, contentW: p0.contentW, panelW: p0.panelW, rowW: maxRowW, badgeSlot: badgeSlot, trailSlot: trailSlot, compact: !hasSub}
+	p := Picker{list: l, ready: true, contentW: p0.contentW, panelW: p0.panelW, rowW: maxRowW, badgeSlot: badgeSlot, trailSlot: trailSlot, compact: !hasSub, allItems: append([]PickerItem(nil), items...)}
 	p = p.clampDisabled(1)
 	p = p.applyPin()
 	return p
@@ -545,11 +687,26 @@ func (p Picker) applyPin() Picker {
 	return p
 }
 
+const searchZoneRows = 3
+
 func (p Picker) SetSize(w, h int) Picker {
 	if !p.ready {
 		return p
 	}
 	p.panelW = w
+	p.panelH = h
+	return p.resizeList()
+}
+
+func (p Picker) resizeList() Picker {
+	w := p.panelW
+	h := p.panelH
+	if p.searchOpen {
+		h -= searchZoneRows
+		if h < 1 {
+			h = 1
+		}
+	}
 	p.list.Paginator.TotalPages = 1
 	for i := 0; i < 4; i++ {
 		perPage, total := p.list.Paginator.PerPage, p.list.Paginator.TotalPages
@@ -598,7 +755,10 @@ func (p Picker) ShortcutsHint() string {
 			nav = append(nav, "enter/l select")
 		}
 	}
-	tail := []string{"esc/h/q back", "? help"}
+	if p.searchOpen {
+		return StyleHelp.Render(fmt.Sprintf("search %s · ctrl+k close · esc clear", p.SearchStatus()))
+	}
+	tail := []string{"ctrl+k search", "esc/h/q back", "? help"}
 
 	extras := append([]string{}, p.extraHints...)
 
@@ -636,25 +796,24 @@ func (p Picker) ShortcutsHint() string {
 			return StyleHelp.Render(fit())
 		}
 	}
+	for _, k := range []string{"↑/k up", "↓/j down", "enter/l select"} {
+		if idx := indexOf(nav, k); idx >= 0 {
+			nav = append(nav[:idx], nav[idx+1:]...)
+			if lipgloss.Width(fit()) <= w {
+				return StyleHelp.Render(fit())
+			}
+		}
+	}
 	for len(extras) > 0 {
 		extras = extras[:len(extras)-1]
 		if lipgloss.Width(fit()) <= w {
 			return StyleHelp.Render(fit())
 		}
 	}
-	for _, k := range []string{"↑/k up", "↓/j down", "enter/l select", "esc/h/q back"} {
-		if idx := indexOf(tail, k); idx >= 0 {
-			tail = append(tail[:idx], tail[idx+1:]...)
-			if lipgloss.Width(fit()) <= w {
-				return StyleHelp.Render(fit())
-			}
-			continue
-		}
-		if idx := indexOf(nav, k); idx >= 0 {
-			nav = append(nav[:idx], nav[idx+1:]...)
-			if lipgloss.Width(fit()) <= w {
-				return StyleHelp.Render(fit())
-			}
+	if idx := indexOf(tail, "esc/h/q back"); idx >= 0 {
+		tail = append(tail[:idx], tail[idx+1:]...)
+		if lipgloss.Width(fit()) <= w {
+			return StyleHelp.Render(fit())
 		}
 	}
 	return StyleHelp.Render(TruncateLine(fit(), w))
@@ -677,6 +836,49 @@ func (p Picker) Update(msg tea.Msg) (Picker, tea.Cmd) {
 	}
 	switch m := msg.(type) {
 	case tea.KeyMsg:
+		k := m.String()
+		if k == "ctrl+k" {
+			if p.searchOpen {
+				return p.closeSearch(), nil
+			}
+			return p.openSearch(), nil
+		}
+		if p.searchOpen {
+			switch k {
+			case "esc":
+				return p.closeSearch(), nil
+			case "backspace":
+				if p.searchQuery == "" {
+					return p, nil
+				}
+				r := []rune(p.searchQuery)
+				p.searchQuery = string(r[:len(r)-1])
+				return p.applySearch(p.searchQuery != ""), nil
+			}
+			if m.Type == tea.KeyRunes && len(m.Runes) > 0 {
+				for _, r := range m.Runes {
+					if !unicode.IsPrint(r) {
+						return p, nil
+					}
+				}
+				p.searchQuery += string(m.Runes)
+				return p.applySearch(true), nil
+			}
+			if key.Matches(m, p.list.KeyMap.CursorDown, p.list.KeyMap.CursorUp,
+				p.list.KeyMap.NextPage, p.list.KeyMap.PrevPage,
+				p.list.KeyMap.GoToStart, p.list.KeyMap.GoToEnd) {
+				var cmd tea.Cmd
+				p.list, cmd = p.list.Update(msg)
+				if dir, isNav := navDirection(m, &p.list); isNav {
+					p = p.clampDisabled(dir)
+				}
+				return p, cmd
+			}
+			return p, nil
+		}
+		if k == "/" {
+			return p.openSearch(), nil
+		}
 		switch {
 		case key.Matches(m, key.NewBinding(key.WithKeys("ctrl+c", "esc", "h", "q", "backspace"))):
 			return p, func() tea.Msg { return PickerResultMsg{Canceled: true} }
@@ -919,13 +1121,46 @@ func (p Picker) View() string {
 	}
 	p.list.Styles.Title = StyleHeader
 	body := p.list.View()
+	if p.searchOpen {
+		body += "\n" + p.filterBox()
+	}
 	return StyleFrame.Render(body)
+}
+
+func (p Picker) filterBox() string {
+	inner := p.searchQuery + "▏"
+	if p.searchQuery == "" {
+		inner = lipgloss.NewStyle().Foreground(ColorDisabled).Render("search")
+	}
+	fieldW := 44
+	if p.panelW > 0 {
+		if maxW := p.panelW - 10; maxW < fieldW {
+			fieldW = maxW
+		}
+	}
+	if fieldW < 1 {
+		fieldW = 1
+	}
+	inner = ansi.Truncate(inner, fieldW, "…")
+	inner = lipgloss.NewStyle().Width(fieldW).Align(lipgloss.Center).Render(inner)
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(ColorAccent).
+		Foreground(ColorAccent).
+		Padding(0, 4).
+		Render(inner)
+	w := p.panelW
+	if w <= 0 {
+		return box
+	}
+	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(box)
 }
 
 func (p Picker) FullHelpText() string {
 	base := []string{
 		"↑/k · ↓/j      move (no wrap)",
 		"enter          select the highlighted row",
+		"ctrl+k · /     search the rows on this page",
 	}
 	if p.treeOpen != nil || p.foldKeys {
 		base = append(base, "l              toggle the folder the cursor is in")

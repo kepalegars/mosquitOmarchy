@@ -8,11 +8,10 @@ import (
 
 type navPicker struct {
 	tuikit.Picker
-	items []tuikit.PickerItem
 }
 
 func newNavPicker(header string, items []tuikit.PickerItem) navPicker {
-	return navPicker{Picker: tuikit.NewPicker(header, items), items: items}
+	return navPicker{Picker: tuikit.NewPicker(header, items)}
 }
 
 func (p navPicker) SetSize(w, h int) navPicker {
@@ -35,6 +34,28 @@ func (p navPicker) WithFoldState() navPicker {
 	return p
 }
 
+func (p navPicker) WithSearchItems(items []tuikit.PickerItem) navPicker {
+	p.Picker = p.Picker.WithSearchItems(items)
+	return p
+}
+
+func (p navPicker) WithSearchState(open bool, query string) navPicker {
+	p.Picker = p.Picker.WithSearchState(open, query)
+	return p
+}
+
+func (p navPicker) carrySearch(old navPicker) navPicker {
+	if !old.Searching() {
+		return p
+	}
+	sel := old.SelectedValue()
+	p = p.WithSearchState(true, old.SearchQuery())
+	if sel != "" {
+		return p.KeepCursor(sel)
+	}
+	return p
+}
+
 func (p navPicker) SelectValue(value string) navPicker {
 	p.Picker = p.Picker.SelectValue(value)
 	return p
@@ -47,6 +68,11 @@ func (p navPicker) SelectIndex(i int) navPicker {
 
 func (p navPicker) Update(msg tea.Msg) (navPicker, tea.Cmd) {
 	if km, ok := msg.(tea.KeyMsg); ok {
+		if p.Searching() {
+			var cmd tea.Cmd
+			p.Picker, cmd = p.Picker.Update(msg)
+			return p, cmd
+		}
 		switch km.String() {
 		case "down", "j", "pgdown", "f", "d":
 			return p.step(1), nil
@@ -65,9 +91,10 @@ func (p navPicker) Update(msg tea.Msg) (navPicker, tea.Cmd) {
 
 func (p navPicker) step(dir int) navPicker {
 	cur := p.selectedIndex()
+	items := p.Picker.Items()
 	next := -1
-	for i := cur + dir; i >= 0 && i < len(p.items); i += dir {
-		if p.items[i].Disabled || p.items[i].Heading {
+	for i := cur + dir; i >= 0 && i < len(items); i += dir {
+		if items[i].Disabled || items[i].Heading || items[i].Section {
 			continue
 		}
 		next = i
@@ -81,8 +108,8 @@ func (p navPicker) step(dir int) navPicker {
 }
 
 func (p navPicker) selectFirst() navPicker {
-	for i := 0; i < len(p.items); i++ {
-		if !p.items[i].Disabled && !p.items[i].Heading {
+	for i, it := range p.Picker.Items() {
+		if !it.Disabled && !it.Heading && !it.Section {
 			p.Picker = p.Picker.SelectIndex(i)
 			return p
 		}
@@ -91,8 +118,9 @@ func (p navPicker) selectFirst() navPicker {
 }
 
 func (p navPicker) selectLast() navPicker {
-	for i := len(p.items) - 1; i >= 0; i-- {
-		if !p.items[i].Disabled && !p.items[i].Heading {
+	items := p.Picker.Items()
+	for i := len(items) - 1; i >= 0; i-- {
+		if !items[i].Disabled && !items[i].Heading && !items[i].Section {
 			p.Picker = p.Picker.SelectIndex(i)
 			return p
 		}
@@ -105,14 +133,14 @@ func (p navPicker) Index() int {
 }
 
 func (p navPicker) selectedIndex() int {
-	return p.IndexOf(p.SelectedValue())
+	return p.Picker.Index()
 }
 
-func (p navPicker) Len() int { return len(p.items) }
+func (p navPicker) Len() int { return len(p.Picker.Items()) }
 
 func (p navPicker) IndexOf(v string) int {
-	for i := range p.items {
-		if p.items[i].Value == v {
+	for i, it := range p.Picker.Items() {
+		if it.Value == v {
 			return i
 		}
 	}
@@ -138,4 +166,66 @@ func (p navPicker) KeepCursor(prev string) navPicker {
 		return p.SelectIndex(i)
 	}
 	return p
+}
+
+func (m *model) activePicker() *navPicker {
+	switch m.top() {
+	case scrMain:
+		return &m.mainPicker
+	case scrStatus:
+		return &m.statusPicker
+	case scrSetup:
+		return &m.setupPicker
+	case scrSetupCat:
+		return &m.setupCatPicker
+	case scrUpdate:
+		return &m.updatePicker
+	case scrHealth:
+		return &m.healthPicker
+	case scrKB:
+		return &m.kbPicker
+	case scrKBList:
+		return &m.kbListPicker
+	case scrKBCat:
+		return &m.kbCatPicker
+	case scrKBItems:
+		return &m.kbItemPicker
+	case scrKBKeys:
+		return &m.kbKeyPicker
+	case scrBackup, scrBackupRestore:
+		return &m.backupPicker
+	case scrMenuEntries:
+		return &m.menuEntriesPicker
+	case scrSettings:
+		return &m.pickPicker
+	case scrWebappBrowser:
+		return &m.webappPicker
+	case scrCleanup:
+		return &m.cleanupPicker
+	case scrAddons:
+		return &m.addonsPicker
+	case scrBackupOptions:
+		return &m.backupOptPicker
+	case scrBackupApps:
+		return &m.backupAppsPicker
+	case scrBackupAppSettings:
+		return &m.backupAppPicker
+	case scrRestoreOptions:
+		return &m.restorePicker
+	case scrRestoreApps:
+		return &m.restoreAppsPicker
+	case scrQuickFixes:
+		return &m.quickFixPicker
+	case scrThemeFolder:
+		return &m.themeFolderPicker
+	case scrThemeImage:
+		return &m.themeImagePicker
+	case scrThemeDone:
+		return &m.themeDonePicker
+	case scrThemeUninstall:
+		return &m.themeUninstallPicker
+	case scrThemeRestore:
+		return &m.themeRestorePicker
+	}
+	return nil
 }

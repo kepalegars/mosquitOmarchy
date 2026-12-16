@@ -33,7 +33,7 @@ func TestFolderSquareNeedsFullTick(t *testing.T) {
 	m.w, m.h = 100, 34
 	m.treeMode = "install"
 	square := func() bool {
-		for _, it := range m.rebuildSetup().items {
+		for _, it := range m.rebuildSetup().Items() {
 			if it.Value == "cat:apps" {
 				return it.TrailingBadge == "■"
 			}
@@ -49,7 +49,7 @@ func TestFolderSquareNeedsFullTick(t *testing.T) {
 		t.Fatalf("full tick did not fill the folder square")
 	}
 	filled := false
-	for _, it := range m.rebuildSetup().items {
+	for _, it := range m.rebuildSetup().Items() {
 		if it.Value == "cat:apps" {
 			filled = it.Filled
 		}

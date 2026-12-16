@@ -17,8 +17,8 @@ func TestWebappBrowserPickerMarksCurrent(t *testing.T) {
 		t.Fatalf("cursor starts on %q, want the current browser", got)
 	}
 	i := p.IndexOf("google-chrome.desktop")
-	if i < 0 || p.items[i].Badge != "●" {
-		t.Fatalf("current browser is not marked: %#v", p.items)
+	if i < 0 || p.Items()[i].Badge != "●" {
+		t.Fatalf("current browser is not marked: %#v", p.Items())
 	}
 }
 

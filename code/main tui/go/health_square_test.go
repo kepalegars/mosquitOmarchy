@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func healthSquareOnMainRow(m model) bool {
-	for _, it := range m.mainPicker.items {
+	for _, it := range m.mainPicker.Items() {
 		if it.Value == "health" {
 			return it.TrailingBadge == "■"
 		}

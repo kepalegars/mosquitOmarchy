@@ -68,12 +68,12 @@ func TestSetupLevel1Markers(t *testing.T) {
 		return m
 	}
 	find := func(m model, value string) tuikit.PickerItem {
-		for _, it := range m.setupPicker.items {
+		for _, it := range m.setupPicker.Items() {
 			if it.Value == value {
 				return it
 			}
 		}
-		t.Fatalf("row %q not found in %d rows", value, len(m.setupPicker.items))
+		t.Fatalf("row %q not found in %d rows", value, len(m.setupPicker.Items()))
 		return tuikit.PickerItem{}
 	}
 
@@ -90,12 +90,12 @@ func TestSetupLevel1Markers(t *testing.T) {
 		t.Fatalf("module row missing on the flat page: %q", leaf.Display)
 	}
 	closed := newModel(true, map[string]bool{"apps": false})
-	for _, it := range closed.setupPicker.items {
+	for _, it := range closed.setupPicker.Items() {
 		if it.Value == setupValue("apps", "reaper") {
 			t.Fatal("collapsed folder should not list its children")
 		}
 	}
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if it.Value == "install-selection" || it.Value == "uninstall-selection" {
 			t.Fatalf("selection row %q should no longer exist", it.Value)
 		}
@@ -111,7 +111,7 @@ func TestUpdateBodyNoDuplicate(t *testing.T) {
 	m.w, m.h = 120, 40
 	m.updateRec = UpdateRec{}
 	m.updatePicker = m.rebuildUpdate()
-	for _, it := range m.updatePicker.items {
+	for _, it := range m.updatePicker.Items() {
 		if strings.Contains(it.Display, "no changed installed modules") {
 			t.Fatal("placeholder row still present in the Update picker")
 		}
@@ -134,7 +134,7 @@ func TestSetupHasNoUpdateRow(t *testing.T) {
 		m.setupItems = []SetupItemRec{{Folder: "apps", Key: "x", Label: "x"}}
 		m.updateRec = rec
 		m.setupPicker = m.rebuildSetup()
-		for _, it := range m.setupPicker.items {
+		for _, it := range m.setupPicker.Items() {
 			if it.Value == "updates" {
 				t.Fatalf("Setup grew an Update row back (update=%+v)", rec)
 			}
@@ -152,7 +152,7 @@ func TestStatusScroll(t *testing.T) {
 	}
 	m.statusRecs = recs
 	m.statusPicker = m.rebuildStatus()
-	if len(m.statusPicker.items) == 0 {
+	if len(m.statusPicker.Items()) == 0 {
 		t.Fatal("status picker is empty")
 	}
 	first := m.statusPicker.Index()
@@ -677,39 +677,48 @@ func TestSetupFilterKeepsTheCursor(t *testing.T) {
 	m.nav = []screen{scrMain, scrSetup}
 	m.w, m.h = 120, 40
 	m.treeMode = "install"
-	m.filterOpen = true
 	m.setupFolders = []FolderRec{{Folder: "wifi"}, {Folder: "webcam"}, {Folder: "wacom"}}
 	m.setupItems = []SetupItemRec{
 		{Folder: "wifi", Key: "iwd", Label: "wpa supplicant"},
 		{Folder: "webcam", Key: "tool", Label: "webcam tools"},
 		{Folder: "wacom", Key: "tablet", Label: "tablet driver"},
 	}
+	m.setupPicker = m.rebuildSetup()
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	m, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
-	if m.filterText != "w" || m.setupPicker.Len() < 2 {
-		t.Fatalf("filter 'w' gave %q over %d rows", m.filterText, m.setupPicker.Len())
+	if !m.setupPicker.Searching() || m.setupPicker.SearchQuery() != "w" || m.setupPicker.Len() < 2 {
+		t.Fatalf("search 'w' gave %q over %d rows", m.setupPicker.SearchQuery(), m.setupPicker.Len())
+	}
+	first := ""
+	for _, it := range m.setupPicker.Items() {
+		if !it.Disabled && !it.Heading && !it.Section {
+			first = it.Value
+			break
+		}
+	}
+	if got := m.setupPicker.SelectedValue(); got != first {
+		t.Fatalf("search cursor = %q, want first match %q", got, first)
 	}
 	m, _ = m.update(tea.KeyMsg{Type: tea.KeyDown})
 	moved := m.setupPicker.SelectedValue()
-	if moved == "item:wifi:iwd" {
+	if moved == first {
 		t.Fatal("down did not move the cursor")
 	}
 	m.setupPicker = m.rebuildSetup()
 	if got := m.setupPicker.SelectedValue(); got != moved {
 		t.Fatalf("blink reset the cursor: %q -> %q", moved, got)
 	}
-	m.filterText = "web"
-	m.setupPicker = m.rebuildSetup()
-	if got, want := m.setupPicker.SelectedValue(), "item:webcam:tool"; got != want {
-		t.Fatalf("narrowing the filter moved the cursor to %q, want %q", got, want)
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyBackspace})
+	if m.top() != scrSetup || m.setupPicker.SearchQuery() != "" {
+		t.Fatalf("backspace in search left the screen or failed to edit it: top=%v query=%q", m.top(), m.setupPicker.SearchQuery())
 	}
 	m, _ = m.update(tea.KeyMsg{Type: tea.KeyBackspace})
-	if m.top() != scrSetup || m.filterText != "we" {
-		t.Fatalf("backspace in filter left the screen or failed to edit it: top=%v filter=%q", m.top(), m.filterText)
+	if m.top() != scrSetup || !m.setupPicker.Searching() {
+		t.Fatal("backspace with an empty search navigated away or closed search")
 	}
-	m.filterText = ""
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyBackspace})
-	if m.top() != scrSetup || !m.filterOpen {
-		t.Fatal("backspace in an empty open filter navigated away")
+	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.setupPicker.Searching() {
+		t.Fatal("esc did not close search")
 	}
 }
 
@@ -816,7 +825,7 @@ func TestUpdateScreenNamesTheSource(t *testing.T) {
 	}
 	upd := m.updatePicker
 	mods := false
-	for _, it := range upd.items {
+	for _, it := range upd.Items() {
 		if it.Value == "update-modules" {
 			mods = it.Disabled
 		}
@@ -882,7 +891,7 @@ func TestUpdateIsVisibleFromTheMainMenu(t *testing.T) {
 	m2.nav = []screen{scrMain, scrSetup}
 	m2.w, m2.h = 120, 40
 	m2, _ = m2.update(queryMsg{kind: "update", update: UpdateRec{RepoUpdate: true}})
-	for _, it := range m2.setupPicker.items {
+	for _, it := range m2.setupPicker.Items() {
 		if it.Value == "updates" {
 			t.Fatal("Setup must not carry the update row any more")
 		}

@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -18,18 +17,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	tuikit "mosquitomarchy.local/tui-kit"
 )
-
-func searchNorm(s string) string {
-	s = strings.ToLower(s)
-	s = strings.ReplaceAll(s, "-", " ")
-	s = strings.ReplaceAll(s, "_", " ")
-	return strings.Join(strings.Fields(s), " ")
-}
-
-func searchMatch(text, query string) bool {
-	q := searchNorm(query)
-	return q == "" || strings.Contains(searchNorm(text), q)
-}
 
 func sortSetupItems(items []SetupItemRec, folders []FolderRec) {
 	pos := make(map[string]int, len(folders))
@@ -1027,7 +1014,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case tuikit.PickerSortMsg:
 		switch m.top() {
 		case scrSetup:
-			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupPicker.items, m.setupPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupPicker.Items(), m.setupPicker.SelectedValue()); inTree {
 				_, id, ok := tuikit.TreeSplit(fv)
 				if !ok {
 					return m, nil
@@ -1041,7 +1028,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				m.setupPicker = m.setupPicker.KeepCursor(fv)
 			}
 		case scrSetupCat:
-			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupCatPicker.items, m.setupCatPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.setupCatPicker.Items(), m.setupCatPicker.SelectedValue()); inTree {
 				_, id, ok := tuikit.TreeSplit(fv)
 				if !ok {
 					return m, nil
@@ -1054,7 +1041,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				m.setupCatPicker = m.rebuildSetupCat().KeepCursor(fv)
 			}
 		case scrAddons:
-			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.addonsPicker.items, m.addonsPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.addonsPicker.Items(), m.addonsPicker.SelectedValue()); inTree {
 				_, id, ok := tuikit.TreeSplit(fv)
 				if !ok {
 					return m, nil
@@ -1070,7 +1057,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			if m.quickFixesOpen == nil {
 				m.quickFixesOpen = map[string]bool{}
 			}
-			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.quickFixPicker.items, m.quickFixPicker.SelectedValue()); inTree {
+			if fv, focusOnly, inTree := tuikit.TreeFoldIntent(m.quickFixPicker.Items(), m.quickFixPicker.SelectedValue()); inTree {
 				_, id, ok := tuikit.TreeSplit(fv)
 				if !ok {
 					return m, nil
@@ -1169,7 +1156,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.restorePicker = m.rebuildRestoreOptions()
 			return m, nil
 		case scrBackupApps:
-			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.backupAppsPicker.items, m.backupAppsPicker.SelectedValue()); ok {
+			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.backupAppsPicker.Items(), m.backupAppsPicker.SelectedValue()); ok {
 				folder := folderOfValue(fv)
 				if folder == "" {
 					return m, nil
@@ -1182,7 +1169,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				m.backupAppsPicker = m.rebuildBackupApps().KeepCursor(fv)
 			}
 		case scrRestoreApps:
-			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.restoreAppsPicker.items, m.restoreAppsPicker.SelectedValue()); ok {
+			if fv, focusOnly, ok := tuikit.TreeFoldIntent(m.restoreAppsPicker.Items(), m.restoreAppsPicker.SelectedValue()); ok {
 				folder := folderOfValue(fv)
 				if folder == "" {
 					return m, nil
@@ -1884,6 +1871,13 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m, nil
 	}
 
+	if km, ok := msg.(tea.KeyMsg); ok {
+		if p := m.activePicker(); p != nil && (p.Searching() || km.String() == "ctrl+k" || km.String() == "/") {
+			var cmd tea.Cmd
+			*p, cmd = p.Update(msg)
+			return m, cmd
+		}
+	}
 	var cmd tea.Cmd
 	switch m.top() {
 	case scrMain:
@@ -1941,42 +1935,6 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		}
 		m.statusPicker, cmd = m.statusPicker.Update(msg)
 	case scrSetup:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F", "/":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.setupPicker = m.rebuildSetup()
-				return m, nil
-			}
-		}
-		if m.filterOpen {
-			if km, ok := msg.(tea.KeyMsg); ok {
-				switch {
-				case km.String() == "backspace" && m.filterText != "":
-					r := []rune(m.filterText)
-					m.filterText = string(r[:len(r)-1])
-					m.setupPicker = m.rebuildSetup()
-					return m, nil
-				case km.String() == "backspace":
-					return m, nil
-				case km.String() == "esc":
-					m.filterOpen = false
-					m.filterText = ""
-					m.setupPicker = m.rebuildSetup()
-					return m, nil
-				}
-				if runes := km.Runes; len(runes) == 1 && unicode.IsPrint(runes[0]) {
-					m.filterText += string(runes[0])
-					m.setupPicker = m.rebuildSetup()
-					return m, nil
-				}
-			}
-		}
 		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "p" {
 			keys := m.allSelectedKeys()
 			if len(keys) == 0 {
@@ -2046,42 +2004,6 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		}
 		m.setupPicker, cmd = m.setupPicker.Update(msg)
 	case scrSetupCat:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F", "/":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.setupCatPicker = m.rebuildSetupCat()
-				return m, nil
-			case "backspace", "esc":
-				if !m.filterOpen {
-					break
-				}
-				if km.String() == "backspace" && m.filterText == "" {
-					return m, nil
-				}
-				if km.String() == "backspace" {
-					r := []rune(m.filterText)
-					m.filterText = string(r[:len(r)-1])
-				} else {
-					m.filterOpen = false
-					m.filterText = ""
-				}
-				m.setupCatPicker = m.rebuildSetupCat()
-				return m, nil
-			}
-			if m.filterOpen {
-				if runes := km.Runes; len(runes) == 1 && unicode.IsPrint(runes[0]) {
-					m.filterText += string(runes[0])
-					m.setupCatPicker = m.rebuildSetupCat()
-					return m, nil
-				}
-			}
-		}
 		if km, ok := msg.(tea.KeyMsg); ok && (km.String() == "P" || km.String() == "shift+p") {
 			_, key := splitSetupValue(m.setupCatPicker.SelectedValue())
 			switch key {
@@ -2138,44 +2060,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		}
 		m.setupCatPicker, cmd = m.setupCatPicker.Update(msg)
 	case scrBackupApps:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F", "/":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.backupAppsPicker = m.rebuildBackupApps()
-				return m, nil
-			case "esc":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-					m.backupAppsPicker = m.rebuildBackupApps()
-					return m, nil
-				}
-			case "backspace":
-				if m.filterOpen {
-					if m.filterText == "" {
-						return m, nil
-					}
-					r := []rune(m.filterText)
-					m.filterText = string(r[:len(r)-1])
-					m.backupAppsPicker = m.rebuildBackupApps()
-					return m, nil
-				}
-			}
-			if m.filterOpen {
-				if runes := km.Runes; len(runes) == 1 && unicode.IsPrint(runes[0]) {
-					m.filterText += string(runes[0])
-					m.backupAppsPicker = m.rebuildBackupApps()
-					return m, nil
-				}
-			}
-		}
-		if km, ok := msg.(tea.KeyMsg); ok && !m.filterOpen && km.String() == "R" {
+		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "R" {
 			if len(m.backupPresent) == 0 {
 				m.toast, _ = m.toast.SetWarn("nothing installed to select")
 				return m, nil
@@ -2269,65 +2154,29 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case scrWebappBrowser:
 		m.webappPicker, cmd = m.webappPicker.Update(msg)
 	case scrAddons:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F", "/":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.addonsPicker = m.rebuildAddons()
-				return m, nil
-			case "esc":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-					m.addonsPicker = m.rebuildAddons()
-					return m, nil
-				}
-			case "backspace":
-				if m.filterOpen {
-					if m.filterText == "" {
+		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "i" {
+			v := m.addonsPicker.SelectedValue()
+			if strings.HasPrefix(v, tuikit.TreeItemPrefix) {
+				name := strings.TrimPrefix(v, tuikit.TreeItemPrefix)
+				for _, a := range m.addons {
+					if a.Name == name {
+						m.info = tuikit.NewInfo(name + "\n\n" + a.Description).SetSize(m.contentSize())
+						m.push(scrInfo)
 						return m, nil
 					}
-					r := []rune(m.filterText)
-					m.filterText = string(r[:len(r)-1])
-					m.addonsPicker = m.rebuildAddons()
-					return m, nil
-				}
-			case "i":
-				v := m.addonsPicker.SelectedValue()
-				if strings.HasPrefix(v, tuikit.TreeItemPrefix) {
-					name := strings.TrimPrefix(v, tuikit.TreeItemPrefix)
-					for _, a := range m.addons {
-						if a.Name == name {
-							m.info = tuikit.NewInfo(name + "\n\n" + a.Description).SetSize(m.contentSize())
-							m.push(scrInfo)
-							return m, nil
-						}
-					}
-				}
-				if strings.HasPrefix(v, tuikit.TreeFolderPrefix) {
-					cat := strings.TrimPrefix(v, tuikit.TreeFolderPrefix)
-					names := []string{}
-					for _, a := range m.addons {
-						if a.Category == cat || (a.Category == "" && cat == "Other") {
-							names = append(names, a.Name)
-						}
-					}
-					m.info = tuikit.NewInfo(cat + "\n\n" + strings.Join(names, ", ")).SetSize(m.contentSize())
-					m.push(scrInfo)
-					return m, nil
 				}
 			}
-			if m.filterOpen {
-				if runes := km.Runes; len(runes) == 1 && unicode.IsPrint(runes[0]) {
-					m.filterText += string(runes[0])
-					m.addonsPicker = m.rebuildAddons()
-					return m, nil
+			if strings.HasPrefix(v, tuikit.TreeFolderPrefix) {
+				cat := strings.TrimPrefix(v, tuikit.TreeFolderPrefix)
+				names := []string{}
+				for _, a := range m.addons {
+					if a.Category == cat || (a.Category == "" && cat == "Other") {
+						names = append(names, a.Name)
+					}
 				}
+				m.info = tuikit.NewInfo(cat + "\n\n" + strings.Join(names, ", ")).SetSize(m.contentSize())
+				m.push(scrInfo)
+				return m, nil
 			}
 		}
 		m.addonsPicker, cmd = m.addonsPicker.Update(msg)
@@ -2373,43 +2222,6 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case scrRestoreOptions:
 		m.restorePicker, cmd = m.restorePicker.Update(msg)
 	case scrRestoreApps:
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F", "/":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.restoreAppsPicker = m.rebuildRestoreApps()
-				return m, nil
-			case "esc":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-					m.restoreAppsPicker = m.rebuildRestoreApps()
-					return m, nil
-				}
-			case "backspace":
-				if m.filterOpen {
-					if m.filterText == "" {
-						return m, nil
-					}
-					r := []rune(m.filterText)
-					m.filterText = string(r[:len(r)-1])
-					m.restoreAppsPicker = m.rebuildRestoreApps()
-					return m, nil
-				}
-			}
-			if m.filterOpen {
-				if runes := km.Runes; len(runes) == 1 && unicode.IsPrint(runes[0]) {
-					m.filterText += string(runes[0])
-					m.restoreAppsPicker = m.rebuildRestoreApps()
-					return m, nil
-				}
-			}
-		}
 		m.restoreAppsPicker, cmd = m.restoreAppsPicker.Update(msg)
 	case scrThemeFolder:
 		m.themeFolderPicker, cmd = m.themeFolderPicker.Update(msg)
@@ -2676,6 +2488,32 @@ func (m model) quickFixesList() []tuikit.PickerItem {
 	return out
 }
 
+func (m model) quickFixesSearchItems() []tuikit.PickerItem {
+	if len(m.quickFixes) == 0 {
+		return m.quickFixesList()
+	}
+	order := []string{}
+	byCat := map[string][]tuikit.TreeItem{}
+	for _, f := range m.quickFixes {
+		cat := f.Cat
+		if cat == "" {
+			cat = "Other"
+		}
+		if _, seen := byCat[cat]; !seen {
+			order = append(order, cat)
+		}
+		byCat[cat] = append(byCat[cat], tuikit.TreeItem{ID: f.Key, Label: f.Label, Checked: m.quickFixChecked[f.Key], Info: f.Info})
+	}
+	var out []tuikit.PickerItem
+	for _, cat := range order {
+		items := byCat[cat]
+		out = append(out, tuikit.BuildFolderTree(
+			[]tuikit.TreeFolder{{ID: cat, Label: cat, Total: len(items), Marked: m.markedFixes(items)}},
+			map[string][]tuikit.TreeItem{cat: items}, map[string]bool{cat: true}, false)...)
+	}
+	return out
+}
+
 func (m model) markedFixes(items []tuikit.TreeItem) int {
 	n := 0
 	for _, it := range items {
@@ -2762,14 +2600,9 @@ func (m model) checkedQuickFixes() []string {
 }
 
 func (m model) rebuildQuickFixes() navPicker {
-	idx := map[string]int{}
-	for i, it := range m.quickFixPicker.Items() {
-		if _, id, ok := tuikit.TreeSplit(it.Value); ok {
-			idx[id] = i
-		}
-	}
 	cur := m.quickFixPicker.SelectedValue()
 	return newNavPicker("", m.quickFixesList()).SetSize(m.contentSize()).
+		WithSearchItems(m.quickFixesSearchItems()).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
@@ -2777,7 +2610,8 @@ func (m model) rebuildQuickFixes() navPicker {
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply selection")),
 		).
 		WithFoldState().
-		KeepCursor(cur)
+		KeepCursor(cur).
+		carrySearch(m.quickFixPicker)
 }
 
 func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
@@ -2821,7 +2655,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		case "setup":
 			m.treeMode = "install"
 			m.selected = map[string]bool{}
-			m.filterText = ""
 			m.push(scrSetup)
 			m.treeLoading = true
 			m.setupPicker = loadingTreePicker(m)
@@ -2834,7 +2667,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 			m.treeMode = "uninstall"
 			m.selected = map[string]bool{}
 			m.folderOpen = map[string]bool{}
-			m.filterText = ""
 			m.push(scrSetup)
 			m.treeLoading = true
 			m.setupPicker = loadingTreePicker(m)
@@ -2904,12 +2736,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		return m, nil
 
 	case scrSetup:
-		if m.filterText != "" && strings.HasPrefix(res.Value, "item:") {
-			if m.treeMode == "uninstall" {
-				return m.confirmUninstallSelection()
-			}
-			return m.confirmInstallSelection()
-		}
 		if res.Value == "updates" {
 			m.push(scrUpdate)
 			m.updatePicker = m.rebuildUpdate()
@@ -2980,7 +2806,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 				return m.confirmInstallSelection()
 			}
 		}
-		m.filterText = ""
 		m.setupCat = folderOfValue(res.Value)
 		m.folderOpen[m.setupCat] = true
 		return m, nil
@@ -2988,7 +2813,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 	case scrSetupCat:
 		if res.Value == "back" {
 			m.pop()
-			m.filterText = ""
 			m.setupPicker = m.rebuildSetup()
 			return m, nil
 		}
@@ -3189,8 +3013,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 			return m, fetchWebappBrowsersCmd()
 		case "addons":
 			m.push(scrAddons)
-			m.filterOpen = false
-			m.filterText = ""
 			m.addonsOpen = map[string]bool{}
 			m.addonsLoaded = false
 			m.addonsPicker = m.rebuildAddons()
@@ -3214,8 +3036,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 
 	case scrAddons:
 		if res.Canceled || res.Value == "back" {
-			m.filterOpen = false
-			m.filterText = ""
 			m.pop()
 			return m, nil
 		}
@@ -3269,8 +3089,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 			return m, m.backupNameInput.Init()
 		case "apps":
 			m.push(scrBackupApps)
-			m.filterOpen = false
-			m.filterText = ""
 			m.backupAppsPicker = m.rebuildBackupApps()
 			return m, nil
 		case "app-settings":
@@ -3305,15 +3123,11 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		}
 
 	case scrBackupApps:
-		m.filterOpen = false
-		m.filterText = ""
 		m.pop()
 		m.backupOptPicker = m.rebuildBackupOptions()
 		return m, nil
 
 	case scrRestoreApps:
-		m.filterOpen = false
-		m.filterText = ""
 		m.pop()
 		m.restorePicker = m.rebuildRestoreOptions()
 		return m, nil
@@ -3369,8 +3183,6 @@ func (m model) screenPicked(res tuikit.PickerResultMsg) (model, tea.Cmd) {
 		switch res.Value {
 		case "apps":
 			m.push(scrRestoreApps)
-			m.filterOpen = false
-			m.filterText = ""
 			m.restoreAppsPicker = m.rebuildRestoreApps()
 			return m, nil
 		case "vst":
@@ -4498,41 +4310,6 @@ func (m model) runUninstallNow() (model, tea.Cmd) {
 	return m.startWorking("Uninstalling", workingArgs("uninstall", keys)...)
 }
 
-func (m model) rebuildFilteredSetup() navPicker {
-	items := make([]tuikit.PickerItem, 0, 32)
-	ft := strings.ToLower(m.filterText)
-	folderHit := map[string]bool{}
-	for _, f := range m.setupFolders {
-		if searchMatch(f.Label, ft) {
-			folderHit[f.Folder] = true
-		}
-	}
-	for _, f := range m.setupFolders {
-		for _, it := range m.setupItemsOf(f.Folder) {
-			if !folderHit[f.Folder] && !searchMatch(it.Label, ft) && !searchMatch(it.Info, ft) {
-				continue
-			}
-			v := setupValue(f.Folder, it.Key)
-			mark := "○"
-			if m.selected[v] {
-				mark = "●"
-			}
-			fid := folderOfValue(v)
-			fl := folderLabel(m, fid)
-			items = append(items, tuikit.PickerItem{Display: fl + " › " + it.Label, Value: v, Badge: mark})
-		}
-	}
-	enterDesc := "install selection"
-	if m.treeMode == "uninstall" {
-		enterDesc = "uninstall selection"
-	}
-	p := newNavPicker("", items).SetSize(m.contentSize()).
-		SetHelpKeys(key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", enterDesc)))
-	return p.KeepCursor(m.setupPicker.SelectedValue())
-}
-
 func (m model) homePageInfo() string {
 	return homePageInfoFor(m.mainPicker.SelectedValue())
 }
@@ -4697,9 +4474,6 @@ func (m model) rebuildSetup() navPicker {
 	if m.treeLoading {
 		return loadingTreePicker(m)
 	}
-	if m.filterText != "" {
-		return m.rebuildFilteredSetup()
-	}
 	idx := m.setupPicker.Index()
 	uninstall := m.treeMode == "uninstall"
 	out, full := m.setupRows(uninstall)
@@ -4716,17 +4490,18 @@ func (m model) rebuildSetup() navPicker {
 		enterHelp = "uninstall selection"
 	}
 	np := newNavPicker("", out).SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetContentWidth(pinned).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", enterHelp)),
 		).
 		WithFoldState().
 		KeepCursor(m.setupPicker.SelectedValue()).
-		SelectIndex(min(idx, len(out)-1))
+		SelectIndex(min(idx, len(out)-1)).
+		carrySearch(m.setupPicker)
 	return np
 }
 
@@ -4780,11 +4555,19 @@ func (m model) setupIndex(uninstall bool) map[string]*setupCategory {
 			continue
 		}
 		v := setupValue(it.Folder, it.Key)
+		folderLabel := it.Folder
+		for _, f := range m.setupFolders {
+			if f.Folder == it.Folder && f.Label != "" {
+				folderLabel = f.Label
+				break
+			}
+		}
 		row := tuikit.TreeItem{
 			ID:       it.Folder + ":" + it.Key,
 			Label:    it.Label,
 			Checked:  m.selected[v],
 			Info:     it.Info,
+			Search:   folderLabel + " " + it.Info,
 			Disabled: it.Disabled && it.Needs == "",
 			Dim:      it.Needs != "",
 		}
@@ -5068,6 +4851,17 @@ func (m model) setupCatLabel() string {
 	return m.setupCat
 }
 
+func allTreeOpen(folders []FolderRec, open map[string]bool) map[string]bool {
+	all := make(map[string]bool, len(open)+len(folders))
+	for k, v := range open {
+		all[k] = v
+	}
+	for _, f := range folders {
+		all[f.Folder] = true
+	}
+	return all
+}
+
 func (m model) rebuildSetupCat() navPicker {
 	idx := m.setupCatPicker.Index()
 	folders := make([]FolderRec, 0, 1)
@@ -5077,12 +4871,8 @@ func (m model) rebuildSetupCat() navPicker {
 			folders = append(folders, f)
 		}
 	}
-	ft := strings.ToLower(m.filterText)
 	for _, it := range m.setupItems {
 		if it.Folder == m.setupCat {
-			if !searchMatch(it.Label, ft) && !searchMatch(it.Info, ft) {
-				continue
-			}
 			items = append(items, it)
 		}
 	}
@@ -5090,16 +4880,18 @@ func (m model) rebuildSetupCat() navPicker {
 	if m.treeMode == "uninstall" {
 		enterHelp = "uninstall selection"
 	}
-	p := newNavPicker("", pickerTreeItems(folders, items, m.selected, m.folderOpen, m.blinkOn, m.treeMode, m.aiRemovalLogged())).SetSize(m.contentSize()).
+	visible := pickerTreeItems(folders, items, m.selected, m.folderOpen, m.blinkOn, m.treeMode, m.aiRemovalLogged())
+	full := pickerTreeItems(folders, items, m.selected, allTreeOpen(folders, m.folderOpen), m.blinkOn, m.treeMode, m.aiRemovalLogged())
+	p := newNavPicker("", visible).SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", enterHelp)),
 		).
 		WithFoldState()
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.setupCatPicker)
 }
 
 func (m model) backupTreeItems() []tuikit.PickerItem {
@@ -5190,6 +4982,7 @@ func pickerTreeItems(folders []FolderRec, items []SetupItemRec, checked, open ma
 		entry := tuikit.PickerItem{
 			Display: indent + branch + pmark + " " + it.Label,
 			Value:   setupValue(f.Folder, it.Key),
+			Search:  it.Info,
 		}
 		if it.Disabled {
 			entry.Disabled = true
@@ -5402,9 +5195,9 @@ func (m model) rebuildUpdate() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "update")))
 	if prev == "" {
-		return p.selectFirst()
+		return p.selectFirst().carrySearch(m.updatePicker)
 	}
-	return p.KeepCursor(prev)
+	return p.KeepCursor(prev).carrySearch(m.updatePicker)
 }
 
 func (m model) rebuildHealth() navPicker {
@@ -5444,9 +5237,9 @@ func (m model) rebuildHealth() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")))
 	if prev == "" {
-		return p.selectFirst()
+		return p.selectFirst().carrySearch(m.healthPicker)
 	}
-	return p.KeepCursor(prev)
+	return p.KeepCursor(prev).carrySearch(m.healthPicker)
 }
 
 func healthHeadline(n, fixable int) string {
@@ -5521,7 +5314,7 @@ func (m model) rebuildBackupOptions() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
 		)
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.backupOptPicker)
 }
 
 func backupOptionInfo(value string) string {
@@ -5584,67 +5377,25 @@ func (m model) rebuildBackupAppSettings() navPicker {
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")),
 			key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
 		)
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.backupAppPicker)
 }
 
 func (m model) rebuildBackupApps() navPicker {
-	if m.filterText != "" {
-		return m.rebuildFilteredBackupApps()
-	}
 	idx := m.backupAppsPicker.Index()
-	p := newNavPicker("", m.backupTreeItems()).SetSize(m.contentSize()).
+	visible := m.backupTreeItems()
+	full := pickerTreeItems(m.backupFolders, m.backupItems, m.backupChecked,
+		allTreeOpen(m.backupFolders, m.backupOpen), false, "backup", m.aiRemovalLogged())
+	p := newNavPicker("", visible).SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset to installed")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
 		).
 		WithFoldState()
-	return p.SelectIndex(idx)
-}
-
-func (m model) rebuildFilteredBackupApps() navPicker {
-	ft := strings.ToLower(m.filterText)
-	labelOf := make(map[string]string, len(m.backupFolders))
-	for _, f := range m.backupFolders {
-		labelOf[f.Folder] = f.Label
-	}
-	folderHit := make(map[string]bool, len(m.backupFolders))
-	for _, f := range m.backupFolders {
-		if searchMatch(f.Label, ft) {
-			folderHit[f.Folder] = true
-		}
-	}
-	items := make([]tuikit.PickerItem, 0, len(m.backupItems))
-	for _, it := range m.backupItems {
-		if !folderHit[it.Folder] && !searchMatch(it.Label, ft) && !searchMatch(it.Info, ft) {
-			continue
-		}
-		v := setupValue(it.Folder, it.Key)
-		mark := "○"
-		if m.backupChecked[v] {
-			mark = "●"
-		}
-		label := labelOf[it.Folder]
-		if label == "" {
-			label = it.Folder
-		}
-		items = append(items, tuikit.PickerItem{
-			Display: label + " › " + it.Label,
-			Value:   v,
-			Badge:   mark,
-		})
-	}
-	p := newNavPicker("", items).SetSize(m.contentSize()).
-		SetHelpKeys(
-			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "reset to installed")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
-		)
-	return p.KeepCursor(m.backupAppsPicker.SelectedValue())
+	return p.SelectIndex(idx).carrySearch(m.backupAppsPicker)
 }
 
 func reaperDepthLabel(mode string) string {
@@ -5796,7 +5547,7 @@ func (m model) rebuildRestoreOptions() navPicker {
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")),
 			key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change value")),
 		)
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.restorePicker)
 }
 
 func (m model) restoreFolderLabel(folder string) string {
@@ -5901,60 +5652,21 @@ func (m model) restoreAppsLabel() string {
 }
 
 func (m model) rebuildRestoreApps() navPicker {
-	if m.filterText != "" {
-		return m.rebuildFilteredRestoreApps()
-	}
 	idx := m.restoreAppsPicker.Index()
-	p := newNavPicker("", pickerTreeItems(m.restoreFolders(), m.restoreItems(),
-		m.restoreAppsChecked, m.restoreAppsOpen, false, "backup", m.aiRemovalLogged())).
+	folders := m.restoreFolders()
+	items := m.restoreItems()
+	visible := pickerTreeItems(folders, items, m.restoreAppsChecked, m.restoreAppsOpen, false, "backup", m.aiRemovalLogged())
+	full := pickerTreeItems(folders, items, m.restoreAppsChecked, allTreeOpen(folders, m.restoreAppsOpen), false, "backup", m.aiRemovalLogged())
+	p := newNavPicker("", visible).
 		SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
 		).
 		WithFoldState()
-	return p.SelectIndex(idx)
-}
-
-func (m model) rebuildFilteredRestoreApps() navPicker {
-	ft := strings.ToLower(m.filterText)
-	folderHit := map[string]bool{}
-	for _, g := range m.restoreManifest.InstallGroups {
-		if searchMatch(m.restoreFolderLabel(g.Folder), ft) {
-			folderHit[g.Folder] = true
-		}
-	}
-	items := make([]tuikit.PickerItem, 0, m.restoreAppsTotal())
-	for _, g := range m.restoreManifest.InstallGroups {
-		for i, it := range g.Items {
-			label := restoreItemLabel(it)
-			if i < len(g.ItemLabels) && g.ItemLabels[i] != "" {
-				label = g.ItemLabels[i]
-			}
-			if !folderHit[g.Folder] && !searchMatch(label, ft) && !searchMatch(it, ft) && !searchMatch(m.restoreFolderLabel(g.Folder), ft) {
-				continue
-			}
-			v := setupValue(g.Folder, it)
-			mark := "○"
-			if m.restoreAppsChecked[v] {
-				mark = "●"
-			}
-			items = append(items, tuikit.PickerItem{
-				Display: m.restoreFolderLabel(g.Folder) + " › " + label,
-				Value:   v,
-				Badge:   mark,
-			})
-		}
-	}
-	p := newNavPicker("", items).SetSize(m.contentSize()).
-		SetHelpKeys(
-			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-			key.NewBinding(key.WithKeys("F", "/"), key.WithHelp("F", "search")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "done")),
-		)
-	return p.KeepCursor(m.restoreAppsPicker.SelectedValue())
+	return p.SelectIndex(idx).carrySearch(m.restoreAppsPicker)
 }
 
 func (m model) writeRestoreSelection() (string, error) {
@@ -6331,14 +6043,24 @@ func (m *model) rebuildStatus() navPicker {
 	if _, seen := m.statusOpen["other"]; !seen {
 		m.statusOpen["other"] = true
 	}
+	all := make(map[string]bool, len(m.statusOpen)+1)
+	for k, v := range m.statusOpen {
+		all[k] = v
+	}
+	for _, s := range m.statusRecs {
+		all[s.Category] = true
+	}
+	all["other"] = true
 	return newNavPicker("", m.statusTree()).SetSize(m.contentSize()).
+		WithSearchItems(m.statusTreeOpen(all)).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "info")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		).
 		WithFoldState().
-		SelectIndex(idx)
+		SelectIndex(idx).
+		carrySearch(m.statusPicker)
 }
 
 func (m model) statusCategories() []string {
@@ -6368,6 +6090,10 @@ func (m model) statusCategories() []string {
 }
 
 func (m model) statusTree() []tuikit.PickerItem {
+	return m.statusTreeOpen(m.statusOpen)
+}
+
+func (m model) statusTreeOpen(open map[string]bool) []tuikit.PickerItem {
 	byCat := map[string][]StatusRec{}
 	var loose []StatusRec
 	for _, s := range m.statusRecs {
@@ -6394,7 +6120,7 @@ func (m model) statusTree() []tuikit.PickerItem {
 
 	appendFolder := func(cat, label string, mods []StatusRec, accent bool) {
 		fold := tuikit.FoldExpanded
-		if !m.statusOpen[cat] {
+		if !open[cat] {
 			fold = tuikit.FoldCollapsed
 		}
 		items = append(items, tuikit.PickerItem{
@@ -6404,7 +6130,7 @@ func (m model) statusTree() []tuikit.PickerItem {
 			Folder:  true,
 			Fold:    fold,
 		})
-		if !m.statusOpen[cat] {
+		if !open[cat] {
 			return
 		}
 		for _, s := range mods {
@@ -6571,7 +6297,8 @@ func (m model) rebuildCleanup() navPicker {
 		tuikit.PickerItem{Display: "Back", Value: "back"},
 	)
 	return newNavPicker("Cleanup:", items).SetSize(m.contentSize()).
-		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select")))
+		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "toggle / select"))).
+		carrySearch(m.cleanupPicker)
 }
 
 func (m model) selectedCleanupIDs() []string {
@@ -6618,7 +6345,7 @@ func (m model) rebuildWebappBrowsers() navPicker {
 	} else {
 		items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
 	}
-	return newNavPicker("Web app browser:", items).SetSize(m.contentSize()).SelectValue(cur)
+	return newNavPicker("Web app browser:", items).SetSize(m.contentSize()).SelectValue(cur).carrySearch(m.webappPicker)
 }
 
 func extrasHelpKeys() []key.Binding {
@@ -6677,5 +6404,5 @@ func (m model) rebuildMenuEntriesPicker() navPicker {
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
 		)
-	return p.KeepCursor(prev)
+	return p.KeepCursor(prev).carrySearch(m.menuEntriesPicker)
 }

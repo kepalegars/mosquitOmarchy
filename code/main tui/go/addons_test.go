@@ -28,7 +28,7 @@ func addonTestModel() model {
 func TestAddonsAreGroupedAndEmptyCategoriesHidden(t *testing.T) {
 	p := addonTestModel().rebuildAddons()
 	var folders, themes, system int
-	for _, it := range p.items {
+	for _, it := range p.Items() {
 		if it.Folder {
 			folders++
 			switch it.Display {
@@ -44,7 +44,7 @@ func TestAddonsAreGroupedAndEmptyCategoriesHidden(t *testing.T) {
 	if folders != 2 || themes != 1 || system != 1 {
 		t.Fatalf("folders=%d themes=%d system=%d", folders, themes, system)
 	}
-	for _, it := range p.items {
+	for _, it := range p.Items() {
 		if it.Value == "apply" {
 			t.Fatal("an Apply changes row is still rendered")
 		}
@@ -81,10 +81,14 @@ func TestExtrasOffersBlinkingAddonsRow(t *testing.T) {
 }
 
 func TestSearchMatchesHyphenAsSpace(t *testing.T) {
-	if !searchMatch("hyprland-autofocus", "hyprland autofocus") {
-		t.Fatal("the Setup search does not find a hyphenated row from two words")
+	p := newNavPicker("", []tuikit.PickerItem{{Display: "hyprland-autofocus", Value: "a"}}).
+		WithSearchState(true, "hyprland autofocus")
+	if p.Len() != 1 {
+		t.Fatal("search does not find a hyphenated row from two words")
 	}
-	if !searchMatch("Focus options", "focus") {
+	p = newNavPicker("", []tuikit.PickerItem{{Display: "Focus options", Value: "b"}}).
+		WithSearchState(true, "focus")
+	if p.Len() != 1 {
 		t.Fatal("plain search no longer works")
 	}
 }
@@ -92,33 +96,30 @@ func TestSearchMatchesHyphenAsSpace(t *testing.T) {
 func TestAddonsSearchShortcutAndFilter(t *testing.T) {
 	m := addonTestModel()
 	m.addonsPicker = m.rebuildAddons()
-	next, _ := m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'F'}})
+	next, _ := m.update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	m = next
-	if !m.filterOpen {
-		t.Fatal("F did not open the addon filter")
+	if !m.addonsPicker.Searching() {
+		t.Fatal("ctrl+k did not open the addon search")
 	}
-	if !strings.Contains(m.filterBarLine(), "search") {
-		t.Fatal("filter input zone is not visible")
-	}
-	if got := strings.Count(m.filterBarLine(), "\n"); got != filterZoneRows-1 {
-		t.Fatalf("search frame has %d rows, want %d", got+1, filterZoneRows)
+	if !strings.Contains(m.addonsPicker.View(), "search") {
+		t.Fatal("search input zone is not visible")
 	}
 	folders := 0
-	for _, it := range m.addonsPicker.items {
+	for _, it := range m.addonsPicker.Items() {
 		if it.Folder {
 			folders++
 		}
 	}
 	if folders == 0 {
-		t.Fatal("F flattened the tree before any text was typed")
+		t.Fatal("ctrl+k flattened the tree before any text was typed")
 	}
 	next, _ = m.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
 	m = next
-	if m.filterText != "e" {
-		t.Fatalf("filter text = %q", m.filterText)
+	if m.addonsPicker.SearchQuery() != "e" {
+		t.Fatalf("search query = %q", m.addonsPicker.SearchQuery())
 	}
-	if len(m.addonsPicker.items) == 0 {
-		t.Fatal("filtered addon list is empty")
+	if len(m.addonsPicker.Items()) == 0 {
+		t.Fatal("searched addon list is empty")
 	}
 }
 
@@ -138,16 +139,16 @@ func TestSetupSearchFindsQuickFixes(t *testing.T) {
 		nav:          []screen{scrMain, scrSetup},
 		w:            100,
 		h:            40,
-		filterText:   "hyprland autofocus",
 		selected:     map[string]bool{},
 		setupFolders: []FolderRec{{Folder: "fixes", Label: "fixes"}},
 		setupItems: []SetupItemRec{{
 			Folder: "fixes", Key: "hyprland-autofocus", Label: "hyprland-autofocus",
 		}},
 	}
-	p := m.rebuildFilteredSetup()
-	if len(p.items) != 1 || p.items[0].Value != setupValue("fixes", "hyprland-autofocus") {
-		t.Fatalf("quick fix missing from search: %#v", p.items)
+	m.setupPicker = newNavPicker("", nil).WithSearchState(true, "hyprland autofocus")
+	p := m.rebuildSetup()
+	if len(p.Items()) != 1 || p.Items()[0].Value != setupValue("fixes", "hyprland-autofocus") {
+		t.Fatalf("quick fix missing from search: %#v", p.Items())
 	}
 }
 
@@ -165,7 +166,7 @@ func TestAddonShortcutsFit(t *testing.T) {
 func TestAddonsStartFolded(t *testing.T) {
 	m := addonTestModel()
 	m.addonsOpen = map[string]bool{}
-	for _, it := range m.rebuildAddons().items {
+	for _, it := range m.rebuildAddons().Items() {
 		if strings.HasPrefix(it.Value, tuikit.TreeItemPrefix) {
 			t.Fatalf("child %q is visible while folders are folded", it.Value)
 		}
@@ -177,8 +178,11 @@ func TestAddonFilterDoesNotGrowTheScreen(t *testing.T) {
 	m.w, m.h = 100, 40
 	m.addonsPicker = m.rebuildAddons()
 	closed := strings.Count(m.View(), "\n")
-	m.filterOpen = true
+	m.addonsPicker, _ = m.addonsPicker.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	m.addonsPicker = m.rebuildAddons()
+	if !m.addonsPicker.Searching() {
+		t.Fatal("search state was lost across rebuild")
+	}
 	opened := strings.Count(m.View(), "\n")
 	if opened != closed {
 		t.Fatalf("filter changed the screen height: closed=%d open=%d", closed, opened)
@@ -187,16 +191,15 @@ func TestAddonFilterDoesNotGrowTheScreen(t *testing.T) {
 
 func TestSearchFrameKeepsNotificationsBelowIt(t *testing.T) {
 	m := addonTestModel()
-	m.filterOpen = true
+	m.w, m.h = 100, 40
+	m.addonsPicker = m.rebuildAddons()
+	m.addonsPicker, _ = m.addonsPicker.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	m.toast, _ = m.toast.SetOK("Addon installed")
-	bar := m.searchBar("enter apply")
-	searchAt := strings.Index(bar, "search")
-	toastAt := strings.Index(bar, "Addon installed")
-	hintAt := strings.Index(bar, "enter apply")
+	view := m.View()
+	searchAt := strings.Index(view, "search")
+	toastAt := strings.Index(view, "Addon installed")
+	hintAt := strings.Index(view, "ctrl+k close")
 	if searchAt < 0 || toastAt < 0 || hintAt < 0 || !(searchAt < toastAt && toastAt < hintAt) {
-		t.Fatalf("search frame, notification and shortcuts are not in order:\n%s", bar)
-	}
-	if got, want := strings.Count(bar, "\n")+1, filterZoneRows+2; got != want {
-		t.Fatalf("search bar height = %d rows, want %d", got, want)
+		t.Fatalf("search frame, notification and shortcuts are not in order:\n%s", view)
 	}
 }

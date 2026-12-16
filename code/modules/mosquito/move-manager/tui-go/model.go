@@ -377,6 +377,63 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m model) searchingPicker() bool {
+	switch m.top() {
+	case scrMain:
+		return m.mainPicker.Searching()
+	case scrSettings:
+		return m.settingsPicker.Searching()
+	case scrAbletonVersion:
+		return m.abletonPicker.Searching()
+	case scrBundlePick:
+		return m.bundlePicker.Searching()
+	case scrRoutePick:
+		return m.routePicker.Searching()
+	case scrConvertPresetSource:
+		return m.convertPresetPckr.Searching()
+	case scrPresetNoMove:
+		return m.presetNoMovePicker.Searching()
+	case scrSchwungMenu:
+		return m.schwungPicker.Searching()
+	case scrBitwigRoutes:
+		return m.bitwigRoutesPicker.Searching()
+	case scrBitwigMenu:
+		return m.bitwigPicker.Searching()
+	case scrBitwigNativeMenu:
+		return m.bitwigNativePicker.Searching()
+	}
+	return false
+}
+
+func (m model) updateSearchingPicker(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch m.top() {
+	case scrMain:
+		m.mainPicker, cmd = m.mainPicker.Update(msg)
+	case scrSettings:
+		m.settingsPicker, cmd = m.settingsPicker.Update(msg)
+	case scrAbletonVersion:
+		m.abletonPicker, cmd = m.abletonPicker.Update(msg)
+	case scrBundlePick:
+		m.bundlePicker, cmd = m.bundlePicker.Update(msg)
+	case scrRoutePick:
+		m.routePicker, cmd = m.routePicker.Update(msg)
+	case scrConvertPresetSource:
+		m.convertPresetPckr, cmd = m.convertPresetPckr.Update(msg)
+	case scrPresetNoMove:
+		m.presetNoMovePicker, cmd = m.presetNoMovePicker.Update(msg)
+	case scrSchwungMenu:
+		m.schwungPicker, cmd = m.schwungPicker.Update(msg)
+	case scrBitwigRoutes:
+		m.bitwigRoutesPicker, cmd = m.bitwigRoutesPicker.Update(msg)
+	case scrBitwigMenu:
+		m.bitwigPicker, cmd = m.bitwigPicker.Update(msg)
+	case scrBitwigNativeMenu:
+		m.bitwigNativePicker, cmd = m.bitwigNativePicker.Update(msg)
+	}
+	return m, cmd
+}
+
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(bitwigClosedMsg); ok {
 		removeDiscretionMarker(os.Getpid())
@@ -402,6 +459,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.searchingPicker() {
+			return m.updateSearchingPicker(msg)
+		}
 		if msg.String() == "backspace" && m.top() != scrAddress {
 			msg = tea.KeyMsg{Type: tea.KeyEsc}
 		}

@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -191,32 +190,8 @@ func (m model) libraryItems() []tuikit.PickerItem {
 	return append(items, m.installedItems()...)
 }
 
-func (m model) libraryMatch(fields ...string) bool {
-	q := libraryNorm(m.libraryFilterText)
-	if q == "" {
-		return true
-	}
-	for _, f := range fields {
-		if strings.Contains(libraryNorm(f), q) {
-			return true
-		}
-	}
-	return false
-}
-
-func libraryNorm(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
 func (m model) installedItems() []tuikit.PickerItem {
 	var items []tuikit.PickerItem
-	shown := 0
 	for _, meta := range profiles.Installed() {
 		mark := "○"
 		if m.libraryChecked[meta.ID] {
@@ -236,23 +211,16 @@ func (m model) installedItems() []tuikit.PickerItem {
 		case target != meta.Version:
 			status, badge = "update "+target, "■"
 		}
-		if !m.libraryMatch(meta.Display, meta.ID, meta.Version, status) {
-			continue
-		}
 		items = append(items, tuikit.PickerItem{
 			Display:       fmt.Sprintf("%s %-30s %-8s %s", mark, meta.Display, meta.Version, status),
 			Value:         "card:" + meta.ID,
+			Search:        meta.Vendor,
 			TrailingBadge: badge,
 		})
-		shown++
 	}
-	dupsShown := 0
 	if dups := profiles.Duplicates(); len(dups) > 0 {
 		var rows []tuikit.PickerItem
 		for _, d := range dups {
-			if !m.libraryMatch(d.RemoveDisplay, d.KeepDisplay) {
-				continue
-			}
 			rows = append(rows, tuikit.PickerItem{
 				Display: fmt.Sprintf("  ! %s also matches %s", d.RemoveDisplay, d.KeepDisplay),
 				Value:   "dup:" + d.RemoveID + ":" + d.KeepID,
@@ -261,16 +229,9 @@ func (m model) installedItems() []tuikit.PickerItem {
 		if len(rows) > 0 {
 			items = append(items, tuikit.PickerItem{Display: "Duplicate entries", Heading: true, Section: true})
 			items = append(items, rows...)
-			dupsShown = len(rows)
 		}
 	}
-	if m.libraryFilterText != "" && shown+dupsShown == 0 {
-		items = append(items, tuikit.PickerItem{
-			Display:  fmt.Sprintf("  no installed profile matches %q", m.libraryFilterText),
-			Disabled: true,
-		})
-	}
-	if m.libraryFilterText == "" && m.libraryIndex.SchemaVersion == 0 && !m.libraryLoading && m.libraryErr == "" {
+	if m.libraryIndex.SchemaVersion == 0 && !m.libraryLoading && m.libraryErr == "" {
 		items = append(items, tuikit.PickerItem{Display: "  r checks the community repo", Disabled: true})
 	}
 	return items
@@ -282,9 +243,6 @@ func (m model) availableItems() []tuikit.PickerItem {
 		if _, _, err := profiles.Effective(ic.ID); err == nil {
 			continue
 		}
-		if !m.libraryMatch(ic.Display, ic.ID, ic.Version, ic.Vendor) {
-			continue
-		}
 		mark := "○"
 		if m.libraryChecked[ic.ID] {
 			mark = "●"
@@ -292,6 +250,7 @@ func (m model) availableItems() []tuikit.PickerItem {
 		items = append(items, tuikit.PickerItem{
 			Display: fmt.Sprintf("%s %-30s %-8s", mark, ic.Display, ic.Version),
 			Value:   "repo:" + ic.ID,
+			Search:  ic.Vendor,
 		})
 	}
 	for _, c := range profiles.NativeCards() {
@@ -301,9 +260,6 @@ func (m model) availableItems() []tuikit.PickerItem {
 		if _, inRepo := m.libraryIndex.Card(c.Spec.ID); inRepo {
 			continue
 		}
-		if !m.libraryMatch(c.Spec.Display, c.Spec.ID, c.Spec.Vendor) {
-			continue
-		}
 		mark := "○"
 		if m.libraryChecked[c.Spec.ID] {
 			mark = "●"
@@ -311,13 +267,12 @@ func (m model) availableItems() []tuikit.PickerItem {
 		items = append(items, tuikit.PickerItem{
 			Display: fmt.Sprintf("%s %-30s %-8s", mark, c.Spec.Display, c.Spec.Version),
 			Value:   "native:" + c.Spec.ID,
+			Search:  c.Spec.Vendor,
 		})
 	}
 	if len(items) == 0 {
 		msg := "  no other profile in the repo"
-		if m.libraryFilterText != "" {
-			msg = fmt.Sprintf("  no available profile matches %q", m.libraryFilterText)
-		} else if m.libraryIndex.SchemaVersion == 0 {
+		if m.libraryIndex.SchemaVersion == 0 {
 			msg = "  r checks the community repo"
 		}
 		items = append(items, tuikit.PickerItem{Display: msg, Disabled: true})
@@ -329,8 +284,6 @@ func (m *model) openLibrary() tea.Cmd {
 	m.push(scrLibrary)
 	m.libraryTab = libInstalled
 	m.libraryChecked = map[string]bool{}
-	m.libraryFilterOpen = false
-	m.libraryFilterText = ""
 	m.syncPicker()
 	if dups := profiles.Duplicates(); len(dups) > 0 {
 		m.toast, _ = m.toast.SetWarn(fmt.Sprintf("%d duplicate profile(s) — select a duplicate row to remove it", len(dups)))
@@ -345,43 +298,6 @@ func (m *model) openLibrary() tea.Cmd {
 
 func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
-	if k == "F" || k == "shift+F" || k == "/" {
-		m.libraryFilterOpen = !m.libraryFilterOpen
-		if !m.libraryFilterOpen {
-			m.libraryFilterText = ""
-		}
-		m.syncPicker()
-		return m, nil
-	}
-	if m.libraryFilterOpen {
-		switch k {
-		case "esc":
-			m.libraryFilterOpen = false
-			m.libraryFilterText = ""
-			m.syncPicker()
-			return m, nil
-		case "backspace":
-			if m.libraryFilterText != "" {
-				r := []rune(m.libraryFilterText)
-				m.libraryFilterText = string(r[:len(r)-1])
-				m.syncPicker()
-			}
-			return m, nil
-		}
-		if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 {
-			printable := true
-			for _, r := range msg.Runes {
-				if !unicode.IsPrint(r) {
-					printable = false
-				}
-			}
-			if printable {
-				m.libraryFilterText += string(msg.Runes)
-				m.syncPicker()
-				return m, nil
-			}
-		}
-	}
 	switch k {
 	case "esc", "backspace":
 		m.pop()
@@ -410,7 +326,7 @@ func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.libraryTab == libInstalled {
 			return m.exportSelected()
 		}
-	case "D":
+	case "d", "D":
 		if m.libraryTab == libInstalled {
 			cmd := m.promptUninstall(m.actionIDs())
 			return m, cmd
@@ -775,33 +691,6 @@ func creditsLine(c profiles.Credits) string {
 		}
 	}
 	return strings.Join(names, ", ")
-}
-
-const libraryFilterRows = 3
-
-func (m model) libraryFilterBar(w int) string {
-	if !m.libraryFilterOpen {
-		return strings.Join([]string{" ", " ", " "}, "\n")
-	}
-	inner := m.libraryFilterText + "▏"
-	if m.libraryFilterText == "" {
-		inner = lipgloss.NewStyle().Foreground(tuikit.ColorDisabled).Render("search")
-	}
-	fieldW := 44
-	if w-12 < fieldW {
-		fieldW = w - 12
-	}
-	if fieldW < 20 {
-		fieldW = 20
-	}
-	inner = lipgloss.NewStyle().Width(fieldW).Align(lipgloss.Center).Render(inner)
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(tuikit.ColorAccent).
-		Foreground(tuikit.ColorAccent).
-		Padding(0, 4).
-		Render(inner)
-	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(box)
 }
 
 func (m model) libraryTabs(w int) string {

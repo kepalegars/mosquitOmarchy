@@ -20,6 +20,7 @@ type (
 		Label    string
 		Checked  bool
 		Info     string
+		Search   string
 		Disabled bool
 		Dim      bool
 		Badge    string
@@ -275,6 +276,7 @@ func BuildFolderTree(folders []TreeFolder, items map[string][]TreeItem, open map
 				Display: "    " + branch + mark + " " + it.Label,
 				Value:   TreeValue(TreeItemPrefix, it.ID),
 				Badge:   it.Badge,
+				Search:  it.Search,
 			}
 			if it.Dim {
 				row.Dim = true

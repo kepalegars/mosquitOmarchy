@@ -233,9 +233,10 @@ func (m model) mainItemsWithPending() []tuikit.PickerItem {
 
 func (m *model) rebuildMainPicker() {
 	idx := m.picker.Index()
+	open, query := m.picker.Searching(), m.picker.SearchQuery()
 	m.picker = tuikit.NewPicker("", m.mainItemsWithPending()).SetSize(m.contentSize()).
 		SetHelpKeys(mainHelpKeys()...)
-	m.picker = m.picker.SelectIndex(idx)
+	m.picker = m.picker.WithSearchState(open, query).SelectIndex(idx)
 }
 
 func setPending(s Settings, row, target string) Settings {
@@ -618,7 +619,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.appsPicker = m.appsPicker.SetSize(m.contentSize())
 		return m, nil
 	case tea.KeyMsg:
-		if m.top() == scrMain && (msg.String() == "R" || msg.String() == "shift+r") {
+		if m.top() == scrMain && !m.picker.Searching() && (msg.String() == "R" || msg.String() == "shift+r") {
 			m.applyAllPending()
 			m.resetAsking = true
 			m.confirm = tuikit.NewConfirm("Reset all settings to defaults?", "Cancel", "Reset")
@@ -760,9 +761,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.top() {
 	case scrMain:
 		before := m.picker.SelectedValue()
+		wasSearching := m.picker.Searching()
 		m.picker, cmd = m.picker.Update(msg)
 		after := m.picker.SelectedValue()
-		if before != "" && before != after {
+		if !wasSearching && !m.picker.Searching() && before != "" && before != after {
 			m.applyPendingRow(before)
 			m.rebuildMainPicker()
 		}

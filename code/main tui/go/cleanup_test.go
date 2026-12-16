@@ -45,13 +45,13 @@ func TestCleanupDefaultsOrderAndToggle(t *testing.T) {
 	if picker.Len() != len(cleanupOrder)+2 {
 		t.Fatalf("cleanup picker has %d rows, want %d", picker.Len(), len(cleanupOrder)+2)
 	}
-	if got := picker.items[picker.Len()-1].Value; got != "back" {
+	if got := picker.Items()[picker.Len()-1].Value; got != "back" {
 		t.Fatalf("last row = %q, want back", got)
 	}
-	if got := picker.items[picker.Len()-2].Value; got != "run" {
+	if got := picker.Items()[picker.Len()-2].Value; got != "run" {
 		t.Fatalf("second-to-last row = %q, want run", got)
 	}
-	for i, row := range picker.items[:len(cleanupOrder)] {
+	for i, row := range picker.Items()[:len(cleanupOrder)] {
 		id := cleanupOrder[i]
 		if row.Value != "cleanup:"+id {
 			t.Fatalf("row %d = %q, want cleanup:%s", i, row.Value, id)

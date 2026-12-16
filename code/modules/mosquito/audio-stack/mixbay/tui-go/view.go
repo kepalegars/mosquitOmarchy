@@ -140,15 +140,13 @@ func (m model) View() string {
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
 	case scrLibrary:
-		title, rows := m.accentBudget(h-1-libraryFilterRows, "Audio interface profiles")
+		title, rows := m.accentBudget(h-1, "Audio interface profiles")
 		m.picker = m.picker.SetSize(w, rows)
 		b.WriteString(centerBlock(title, w))
 		b.WriteString("\n")
 		b.WriteString(m.libraryTabs(w))
 		b.WriteString("\n")
 		b.WriteString(m.picker.View())
-		b.WriteString("\n")
-		b.WriteString(m.libraryFilterBar(w))
 		b.WriteString("\n")
 		b.WriteString(m.footer(w, ""))
 	case scrInput:
@@ -277,10 +275,13 @@ func (m model) footer(w int, note string) string {
 }
 
 func (m model) legendLine(w int) string {
+	if m.searchablePage() && m.picker.Searching() {
+		return m.picker.ShortcutsHint()
+	}
 	var hint string
 	switch m.top() {
 	case scrDevices:
-		hint = "↑/k up · ↓/j down · enter/l open · esc/h/q quit · r refresh"
+		hint = "↑/k up · ↓/j down · enter/l open · ctrl+k search · esc/h/q quit · r refresh"
 	case scrControls:
 		if hasControls(m.status) {
 			if m.controlModel() == modelGrid {
@@ -289,16 +290,16 @@ func (m model) legendLine(w int) string {
 				hint = "Tab mixer · ↑/k up · ↓/j down · enter/l · [ ] adjust · { } big · digits dial · esc/h/q back · s/o save/load · ? help"
 			}
 		} else {
-			hint = "↑/k up · ↓/j down · enter/l open · esc/h/q back · r refresh · ? help"
+			hint = "↑/k up · ↓/j down · enter/l open · ctrl+k search · esc/h/q back · r refresh · ? help"
 		}
 	case scrMixer:
 		if m.controlModel() == modelGrid {
 			hint = "Tab controls · j/k rows · h/l sources · q close · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · ? help"
 		} else {
-			hint = "Tab controls · ↑/k up · ↓/j down · enter/l · [ ] vol · { }/,/. pan · digits dial · bus row switches MIX · esc/h/q back · ? help"
+			hint = "Tab controls · ↑/k up · ↓/j down · enter/l · [ ] vol · { }/,/. pan · digits dial · ctrl+k search · bus row switches MIX · esc/h/q back · ? help"
 		}
 	case scrSettings:
-		hint = "←/→/enter/l toggle · esc/h/q back"
+		hint = "←/→/enter/l toggle · ctrl+k search · esc/h/q back"
 	case scrAggregate:
 		lock := ""
 		if m.aggregate.info.Locked {
@@ -308,27 +309,25 @@ func (m model) legendLine(w int) string {
 				lock = " · L unlock"
 			}
 		}
-		hint = "n new aggregate · a activate/deactivate · d delete · p repair" + lock + " · s save links · r refresh · esc/h/q back"
+		hint = "n new aggregate · a activate/deactivate · d delete · p repair" + lock + " · ctrl+k search · s save links · r refresh · esc/h/q back"
 	case scrAggregatePick:
 		hint = "j/k row · h/←/→ column · enter fold · tab toggle · S 1↔2 link · r rename · c clear · enter/l name or Back · esc/h/q back"
 	case scrAggregateDetail:
 		hint = "j/k row · esc/h/q back"
 	case scrFoundation:
-		hint = "enter/l install/remove · d default · r refresh · esc/h/q back"
+		hint = "enter/l install/remove · d default · ctrl+k search · r refresh · esc/h/q back"
 		if _, ok := m.selectedSplitCard(); ok {
-			hint = "enter/l install/remove · s split on/off · d default · r refresh · esc/h/q back"
+			hint = "enter/l install/remove · s split on/off · d default · ctrl+k search · r refresh · esc/h/q back"
 		}
 	case scrFoundationDefault:
-		hint = "enter/l choose · esc/h/q back"
+		hint = "enter/l choose · ctrl+k search · esc/h/q back"
 	case scrAddInterface:
-		hint = "enter/l add as beta · r rescan · esc/h/q back"
+		hint = "enter/l add as beta · ctrl+k search · r rescan · esc/h/q back"
 	case scrLibrary:
-		if m.libraryFilterOpen {
-			hint = "type to filter · enter action · esc close"
-		} else if m.libraryTab == libAvailable {
-			hint = "←/→/h/l tabs · tab select · enter install · F search · O open repo · i info · r refresh · esc/h/q back"
+		if m.libraryTab == libAvailable {
+			hint = "←/→/h/l tabs · tab select · enter install · ctrl+k search · O open repo · i info · r refresh · esc/h/q back"
 		} else {
-			hint = "←/→/h/l tabs · tab select · enter update · F search · e export · D uninstall · i info · r refresh · esc/h/q back"
+			hint = "←/→/h/l tabs · tab select · enter update · ctrl+k search · e export · d uninstall · i info · r refresh · esc/h/q back"
 		}
 	default:
 		hint = "↑/k up · ↓/j down · enter/l · h/q back"

@@ -13,13 +13,13 @@ func TestKeyPickerOffersManualEntry(t *testing.T) {
 	m.kbPending = KbCatItem{Label: "REAPER", Cmd: "reaper", Type: "launch"}
 	p := m.rebuildKBKeys()
 	found := false
-	for _, it := range p.items {
+	for _, it := range p.Items() {
 		if it.Value == "manual" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("manual key row missing: %v", p.items)
+		t.Fatalf("manual key row missing: %v", p.Items())
 	}
 }
 

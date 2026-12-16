@@ -19,7 +19,7 @@ func updateOnEmpty() model {
 func TestReinstallRowOffered(t *testing.T) {
 	m := updateOnEmpty()
 	found := false
-	for _, it := range m.updatePicker.items {
+	for _, it := range m.updatePicker.Items() {
 		if it.Value == "reinstall" {
 			found = true
 		}

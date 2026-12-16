@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -74,12 +73,12 @@ func (m *model) rebuildBackupPicker() {
 		items = append(items, tuikit.PickerItem{Display: label, Value: b.Archive})
 	}
 	items = append(items, tuikit.PickerItem{Display: "Back", Value: "back"})
-	m.picker = tuikit.NewPicker("Wine prefix snapshots — enter: log · r: restore · d: delete", items).
+	m.setPicker(tuikit.NewPicker("Wine prefix snapshots — enter: log · r: restore · d: delete", items).
 		SetSize(m.contentSize()).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "restore")),
 			key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
-		)
+		))
 }
 
 func settingsHelpKeys(current string) []key.Binding {
@@ -450,6 +449,21 @@ func treeItemsToPicker(items []uninstallTreeItem, checked map[string]bool, expan
 	return treeRows(items, checked, expanded, 0)
 }
 
+func allExpandedTree(items []uninstallTreeItem) map[string]bool {
+	open := map[string]bool{}
+	var walk func([]uninstallTreeItem)
+	walk = func(nodes []uninstallTreeItem) {
+		for _, n := range nodes {
+			if n.Folder {
+				open[n.Value] = true
+			}
+			walk(n.Subgroups)
+		}
+	}
+	walk(items)
+	return open
+}
+
 func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[string]bool, depth int) []tuikit.PickerItem {
 	out := []tuikit.PickerItem{}
 	pad := strings.Repeat("  ", depth+1)
@@ -479,6 +493,7 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 			folder := tuikit.PickerItem{
 				Display: display,
 				Value:   n.Value,
+				Search:  n.Display + " " + n.Formats,
 				Fold:    fold,
 				Folder:  true,
 				Filled:  total > 0 && marked == total,
@@ -526,6 +541,7 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 						row := tuikit.PickerItem{
 							Display: childPad + branch + mark + " " + child.Display,
 							Value:   child.Value,
+							Search:  n.Display + " " + child.Display,
 							Fold:    fold,
 							Folder:  true,
 							Filled:  filled,
@@ -538,12 +554,15 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 						if expanded[child.Value] {
 							grandPad := childPad + "    "
 							for pi, p := range child.Plugins {
-								out = append(out, pluginRow(p, checked, grandPad, pi == len(child.Plugins)-1, depth+2))
+								row := pluginRow(p, checked, grandPad, pi == len(child.Plugins)-1, depth+2)
+								row.Search = n.Display + " " + child.Display + " " + p.Formats
+								out = append(out, row)
 							}
 						}
 					case Item:
 						row := pluginRow(child, checked, childPad, bi == len(blocks)-1, depth+1)
 						row.Parent = n.Value
+						row.Search = n.Display + " " + child.Formats
 						out = append(out, row)
 					}
 				}
@@ -554,7 +573,7 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 		if checked[n.Value] {
 			mark = "●"
 		}
-		row := tuikit.PickerItem{Display: mark + "  " + n.Display, Value: n.Value}
+		row := tuikit.PickerItem{Display: mark + "  " + n.Display, Value: n.Value, Search: n.Formats}
 		row.Suffix = formatSuffix(n.Formats)
 		out = append(out, row)
 	}
@@ -573,6 +592,7 @@ func pluginRow(p Item, checked map[string]bool, pad string, last bool, depth int
 	row := tuikit.PickerItem{
 		Display: pad + branch + pmark + "  " + p.Display,
 		Value:   p.Value,
+		Search:  p.Formats + " " + p.Group,
 	}
 	row.Suffix = p.FormatSuffix()
 	return row
@@ -671,9 +691,13 @@ func (m *model) rebuildOrphanPicker() {
 			m.folderExpanded[n.Value] = true
 		}
 	}
+	tree := orphanTree(m.orphanCache)
+	visible := treeItemsToPicker(tree, m.orphanChecked, m.folderExpanded)
+	full := treeItemsToPicker(tree, m.orphanChecked, allExpandedTree(tree))
 	m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
-		return tuikit.NewPicker("Found on disk but not tracked — tab to pick, enter to track:",
-			treeItemsToPicker(orphanTree(m.orphanCache), m.orphanChecked, m.folderExpanded)).SetSize(m.contentSize()).
+		return tuikit.NewPicker("Found on disk but not tracked — tab to pick, enter to track:", visible).
+			SetSize(m.contentSize()).
+			WithSearchItems(full).
 			SetHelpKeys(
 				key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
@@ -687,29 +711,14 @@ func (m *model) rebuildUninstallPicker() {
 		m.folderExpanded = map[string]bool{}
 	}
 	header := "Uninstall which plugin(s)?"
-	if m.filterText != "" {
-		items := filteredLeafRows(m.uninstallCache, m.filterText, m.uninstallChecked)
-		if len(items) == 0 {
-			items = noMatchRows()
-		}
-		m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
-			return tuikit.NewPicker(header, items).SetSize(m.contentSize()).
-				SetHelpKeys(
-					key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-					key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
-					key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-					key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "open folder")),
-					key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "uninstall selection")),
-				)
-		})
-		return
-	}
-	items := treeItemsToPicker(uninstallTree(m.uninstallCache), m.uninstallChecked, m.folderExpanded)
+	tree := uninstallTree(m.uninstallCache)
+	visible := treeItemsToPicker(tree, m.uninstallChecked, m.folderExpanded)
+	full := treeItemsToPicker(tree, m.uninstallChecked, allExpandedTree(tree))
 	m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
-		return tuikit.NewPicker(header, items).SetSize(m.contentSize()).
+		return tuikit.NewPicker(header, visible).SetSize(m.contentSize()).
+			WithSearchItems(full).
 			SetHelpKeys(
 				key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-				key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 				key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 				key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "open folder")),
 				key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
@@ -1216,7 +1225,7 @@ func fixCategoryGroup(items []FixItem, checked, orig map[string]bool, override m
 	out := []tuikit.PickerItem{}
 	if !hasCategory {
 		for _, it := range items {
-			out = append(out, tuikit.PickerItem{Display: fixMarkOf(it, checked, orig, override, globalApplied) + "  " + it.Title + fixRowTags(it), Value: it.ID})
+			out = append(out, tuikit.PickerItem{Display: fixMarkOf(it, checked, orig, override, globalApplied) + "  " + it.Title + fixRowTags(it), Search: it.Category + " " + it.Plugin, Value: it.ID})
 		}
 		return out
 	}
@@ -1264,6 +1273,7 @@ func fixCategoryGroup(items []FixItem, checked, orig map[string]bool, override m
 		}
 		out = append(out, tuikit.PickerItem{
 			Display: "    " + branch + it.Title + fixRowTags(it),
+			Search:  it.Category + " " + it.Plugin,
 			Badge:   mark,
 			Value:   it.ID,
 		})
@@ -1355,11 +1365,13 @@ func (m *model) rebuildFixPicker() {
 	if m.fixFolderExpanded == nil {
 		m.fixFolderExpanded = map[string]bool{}
 	}
+	allOpen := map[string]bool{}
 	for _, it := range m.fixCache {
 		for _, k := range []string{fixCategoryOf(it), it.Plugin} {
 			if k == "" {
 				continue
 			}
+			allOpen[k] = true
 			if _, ok := m.fixFolderExpanded[k]; !ok {
 				m.fixFolderExpanded[k] = true
 			}
@@ -1367,9 +1379,12 @@ func (m *model) rebuildFixPicker() {
 	}
 	header := ""
 	sidx := m.picker.Index()
-	m.picker = tuikit.NewPicker(header,
-		fixItemsToPicker(sortedFixItems(m.fixCache, m.fixSortDesc), m.fixChecked, m.fixOrig, m.fixOverride, m.fixFolderExpanded, m.fixGlobalApplied)).
+	sorted := sortedFixItems(m.fixCache, m.fixSortDesc)
+	visible := fixItemsToPicker(sorted, m.fixChecked, m.fixOrig, m.fixOverride, m.fixFolderExpanded, m.fixGlobalApplied)
+	full := fixItemsToPicker(sorted, m.fixChecked, m.fixOrig, m.fixOverride, allOpen, m.fixGlobalApplied)
+	next := tuikit.NewPicker(header, visible).
 		SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("tab", "x"), key.WithHelp("tab/x", "toggle")),
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
@@ -1377,10 +1392,34 @@ func (m *model) rebuildFixPicker() {
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "apply")),
 		).WithTree(m.fixFolderExpanded)
-	m.picker = m.picker.SelectIndex(sidx)
+	m.setPickerIndex(next, sidx)
 }
 
 const fixAppliedBadge = "■"
+
+func appliedFixBadgedTree(tree []uninstallTreeItem, items []tuikit.PickerItem, applied map[string]bool) []tuikit.PickerItem {
+	if len(applied) == 0 {
+		return items
+	}
+	folders := map[string]bool{}
+	for _, n := range tree {
+		if n.Folder {
+			folders[n.Value] = true
+		}
+	}
+	for i := range items {
+		if folders[items[i].Value] {
+			if folderHoldsAppliedFix(tree, items[i].Value, applied) {
+				items[i].TrailingBadge = fixAppliedBadge
+			}
+			continue
+		}
+		if applied[pluginStemOf(items[i].Value)] {
+			items[i].TrailingBadge = fixAppliedBadge
+		}
+	}
+	return items
+}
 
 func (m *model) rebuildFixPluginPicker() {
 	if m.folderExpanded == nil {
@@ -1391,60 +1430,19 @@ func (m *model) rebuildFixPluginPicker() {
 		title = "Plugin fixes — every " + m.fixVendor + " plugin"
 	}
 	sidx := m.picker.Index()
-	if m.filterText != "" {
-		items := filteredLeafRows(pluginItemsAsItems(m.fixPluginCache), m.filterText, m.pluginChecked)
-		if len(m.fixAppliedPlugins) > 0 {
-			for i := range items {
-				if m.fixAppliedPlugins[pluginStemOf(items[i].Value)] {
-					items[i].TrailingBadge = fixAppliedBadge
-				}
-			}
-		}
-		if len(items) == 0 {
-			items = noMatchRows()
-		}
-		m.picker = tuikit.NewPicker(title, items).
-			SetSize(m.contentSize()).
-			SetHelpKeys(
-				key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
-				key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
-				key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-				key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "next")),
-			)
-		m.picker = m.picker.SelectIndex(sidx)
-		return
-	}
 	tree := uninstallTree(pluginItemsAsItems(m.fixPluginCache))
-	items := treeItemsToPicker(tree, m.pluginChecked, m.folderExpanded)
-	if len(m.fixAppliedPlugins) > 0 {
-		folders := map[string]bool{}
-		for _, n := range tree {
-			if n.Folder {
-				folders[n.Value] = true
-			}
-		}
-		for i := range items {
-			if folders[items[i].Value] {
-				if folderHoldsAppliedFix(tree, items[i].Value, m.fixAppliedPlugins) {
-					items[i].TrailingBadge = fixAppliedBadge
-				}
-				continue
-			}
-			if m.fixAppliedPlugins[pluginStemOf(items[i].Value)] {
-				items[i].TrailingBadge = fixAppliedBadge
-			}
-		}
-	}
-	m.picker = tuikit.NewPicker(title, items).
+	visible := appliedFixBadgedTree(tree, treeItemsToPicker(tree, m.pluginChecked, m.folderExpanded), m.fixAppliedPlugins)
+	full := appliedFixBadgedTree(tree, treeItemsToPicker(tree, m.pluginChecked, allExpandedTree(tree)), m.fixAppliedPlugins)
+	next := tuikit.NewPicker(title, visible).
 		SetSize(m.contentSize()).
+		WithSearchItems(full).
 		SetHelpKeys(
 			key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
-			key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 			key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "next")),
 		).WithTree(m.folderExpanded)
-	m.picker = m.picker.SelectIndex(sidx)
+	m.setPickerIndex(next, sidx)
 }
 
 func vendorOfFolder(items []PluginItem, folderValue string) string {
@@ -1479,7 +1477,6 @@ func folderHoldsAppliedFix(tree []uninstallTreeItem, folderValue string, applied
 func pluginListHelpKeys() []key.Binding {
 	return []key.Binding{
 		key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-		key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 		key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 		key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "window handler")),
@@ -1495,51 +1492,24 @@ func (m *model) rebuildPluginPicker() {
 	if m.folderExpanded == nil {
 		m.folderExpanded = map[string]bool{}
 	}
-	if m.filterText != "" {
-		items := filteredLeafRows(pluginItemsAsItems(m.pluginCache), m.filterText, m.pluginChecked)
-		if len(items) == 0 {
-			items = noMatchRows()
-		}
-		m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
-			return tuikit.NewPicker(header, items).SetSize(m.contentSize()).
-				SetHelpKeys(
-					key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
-					key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
-					key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
-					key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "window handler")),
-					key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "info")),
-				)
-		})
-		return
-	}
-	items := treeItemsToPicker(uninstallTree(pluginItemsAsItems(m.pluginCache)), m.pluginChecked, m.folderExpanded)
+	tree := uninstallTree(pluginItemsAsItems(m.pluginCache))
+	items := treeItemsToPicker(tree, m.pluginChecked, m.folderExpanded)
 	items = append(items, tuikit.PickerItem{Display: "  Readme", Badge: "📖", BadgeSubtle: true, Bold: true, Value: readmeSentinel})
+	full := treeItemsToPicker(tree, m.pluginChecked, allExpandedTree(tree))
+	full = append(full, tuikit.PickerItem{Display: "  Readme", Badge: "📖", BadgeSubtle: true, Bold: true, Value: readmeSentinel})
 	m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
 		return tuikit.NewPicker(header, items).SetSize(m.contentSize()).
+			WithSearchItems(full).
 			SetHelpKeys(pluginListHelpKeys()...).WithTree(m.folderExpanded)
 	})
 }
 
 func (m *model) rebuildStandalonePicker() {
-	var items []tuikit.PickerItem
-	if m.filterText != "" {
-		q := strings.ToLower(m.filterText)
-		for _, it := range m.standaloneCache {
-			if strings.Contains(strings.ToLower(it.Display), q) {
-				items = append(items, tuikit.PickerItem{Display: it.Display, Value: it.Value})
-			}
-		}
-		if len(items) == 0 {
-			items = noMatchRows()
-		}
-	} else {
-		items = itemsToPicker(m.standaloneCache)
-	}
 	header := "Launch a standalone executable (via wine)?"
+	items := itemsToPicker(m.standaloneCache)
 	m.rebuildPicker(func(tuikit.Picker) tuikit.Picker {
 		return tuikit.NewPicker(header, items).SetSize(m.contentSize()).
 			SetHelpKeys(
-				key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "search")),
 				key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "launch")),
 			)
 	})
@@ -1568,129 +1538,7 @@ func (m model) pluginDirtyCounts() (toHide, toShow int) {
 	return
 }
 
-func isSearchScreen(s screen) bool {
-	switch s {
-	case scrPluginList, scrUninstallPick, scrStandalonePick, scrFixPluginPick:
-		return true
-	}
-	return false
-}
-
-func filteredLeafRows(items []Item, query string, checked map[string]bool) []tuikit.PickerItem {
-	q := strings.ToLower(query)
-	if q == "" {
-		return nil
-	}
-	matches := func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
-	folderName := map[string]string{}
-	folderHit := map[string]bool{}
-	groupHit := map[string]bool{}
-	for _, it := range items {
-		if it.Kind == "folder" {
-			folderName[it.Value] = it.Display
-			if matches(it.Display) {
-				folderHit[it.Value] = true
-			}
-			continue
-		}
-		if it.Group != "" && matches(it.Group) {
-			groupHit[it.Parent+"\x00"+it.Group] = true
-		}
-	}
-	out := make([]tuikit.PickerItem, 0, len(items))
-	for _, it := range items {
-		if it.Kind == "folder" {
-			continue
-		}
-		if !(folderHit[it.Parent] || groupHit[it.Parent+"\x00"+it.Group] ||
-			matches(it.Display) || matches(it.Formats)) {
-			continue
-		}
-		parts := make([]string, 0, 3)
-		if f := folderName[it.Parent]; f != "" {
-			parts = append(parts, f)
-		}
-		if it.Group != "" {
-			parts = append(parts, it.Group)
-		}
-		parts = append(parts, it.Display)
-		mark := "○"
-		if checked[it.Value] {
-			mark = "●"
-		}
-		out = append(out, tuikit.PickerItem{
-			Display: strings.Join(parts, " › "),
-			Value:   it.Value,
-			Badge:   mark,
-			Suffix:  formatSuffix(it.Formats),
-		})
-	}
-	return out
-}
-
-func noMatchRows() []tuikit.PickerItem {
-	return []tuikit.PickerItem{{Display: "No match — esc clears the filter", Value: "__no_match__", Heading: true}}
-}
-
-func trimLastRune(s string) string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return s
-	}
-	return string(r[:len(r)-1])
-}
-
-func (m *model) rebuildSearchScreen() {
-	switch m.top() {
-	case scrPluginList:
-		m.rebuildPluginPicker()
-	case scrUninstallPick:
-		m.rebuildUninstallPicker()
-	case scrStandalonePick:
-		m.rebuildStandalonePicker()
-	case scrFixPluginPick:
-		m.rebuildFixPluginPicker()
-	}
-}
-
 func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if isSearchScreen(m.top()) {
-		if km, ok := msg.(tea.KeyMsg); ok {
-			switch km.String() {
-			case "F", "shift+F":
-				if m.filterOpen {
-					m.filterOpen = false
-					m.filterText = ""
-				} else {
-					m.filterOpen = true
-				}
-				m.rebuildSearchScreen()
-				return m, nil
-			}
-			if m.filterOpen {
-				switch {
-				case km.String() == "backspace" && m.filterText != "":
-					m.filterText = trimLastRune(m.filterText)
-					m.rebuildSearchScreen()
-					m.picker = m.picker.SelectIndex(0)
-					return m, nil
-				case km.String() == "backspace":
-					return m, nil
-				case km.String() == "esc":
-					m.filterOpen = false
-					m.filterText = ""
-					m.rebuildSearchScreen()
-					return m, nil
-				}
-				if len(km.Runes) == 1 && unicode.IsPrint(km.Runes[0]) {
-					m.filterText += string(km.Runes[0])
-					m.rebuildSearchScreen()
-					m.picker = m.picker.SelectIndex(0)
-					return m, nil
-				}
-			}
-		}
-	}
 	switch m.top() {
 
 	case scrMain:
@@ -2530,7 +2378,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if def := m.installDefaultPrefix; def != "" {
 				header += " (default: " + baseName(def) + ")"
 			}
-			m.picker = tuikit.NewPicker(header, items).SetSize(m.contentSize())
+			m.setPicker(tuikit.NewPicker(header, items).SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
@@ -2586,9 +2434,9 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				items = append(items, tuikit.PickerItem{Display: d, Value: p.Path})
 			}
-			m.picker = tuikit.NewPicker(
+			m.setPicker(tuikit.NewPicker(
 				"Default wine prefix — installs go here, and \"launch an executable\" runs there:",
-				items).SetSize(m.contentSize())
+				items).SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
@@ -2647,7 +2495,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				items = append(items, tuikit.PickerItem{Display: d, Value: p.Path})
 			}
-			m.picker = tuikit.NewPicker("Back up which wine prefix?", items).SetSize(m.contentSize())
+			m.setPicker(tuikit.NewPicker("Back up which wine prefix?", items).SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
@@ -2872,9 +2720,9 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 					Sub:     e.Rel,
 				})
 			}
-			m.picker = tuikit.NewPicker(
+			m.setPicker(tuikit.NewPicker(
 				"Launch which executable? (in "+baseName(m.launchExePrefix)+")", items).
-				SetSize(m.contentSize())
+				SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
@@ -3130,7 +2978,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for i, it := range pp.items {
 				items[i] = tuikit.PickerItem{Display: it.Display, Value: it.Key + "\x1f" + it.Prefix}
 			}
-			m.picker = tuikit.NewPicker("Manage prefixes — move a plugin to another prefix:", items).SetSize(m.contentSize())
+			m.setPicker(tuikit.NewPicker("Manage prefixes — move a plugin to another prefix:", items).SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {
@@ -3159,7 +3007,7 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				items = append(items, tuikit.PickerItem{Display: p.Label, Value: p.Path})
 			}
 			items = append(items, tuikit.PickerItem{Display: "New prefix", Value: "__new__"})
-			m.picker = tuikit.NewPicker("Move to which prefix? (currently "+baseName(m.moveFrom)+")", items).SetSize(m.contentSize())
+			m.setPicker(tuikit.NewPicker("Move to which prefix? (currently "+baseName(m.moveFrom)+")", items).SetSize(m.contentSize()))
 			return m, nil
 		}
 		if res, ok := msg.(tuikit.PickerResultMsg); ok {

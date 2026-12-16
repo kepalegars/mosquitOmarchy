@@ -4,7 +4,7 @@ import "testing"
 
 func TestFilterCategoryNameListsItsOptions(t *testing.T) {
 	m := flatSetup()
-	m.filterText = "mosquito"
+	m.setupPicker = m.setupPicker.WithSearchState(true, "mosquito")
 	m.setupPicker = m.rebuildSetup()
 	want := []string{
 		setupValue("mosquito", "live-mode"),
@@ -14,7 +14,7 @@ func TestFilterCategoryNameListsItsOptions(t *testing.T) {
 			t.Fatalf("row %q missing when filtering by its category", v)
 		}
 	}
-	m.filterText = "reaper"
+	m.setupPicker = m.setupPicker.WithSearchState(true, "reaper")
 	m.setupPicker = m.rebuildSetup()
 	if indexOfValue(m.setupPicker, setupValue("apps", "reaper")) < 0 {
 		t.Fatalf("reaper row missing when filtering by its name")

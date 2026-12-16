@@ -12,7 +12,7 @@ func TestTreeLoadingSurvivesBlink(t *testing.T) {
 	m, _ = m.update(blinkMsg{})
 	m.setupPicker = m.rebuildSetup()
 	found := false
-	for _, it := range m.setupPicker.items {
+	for _, it := range m.setupPicker.Items() {
 		if it.Display == "loading…" {
 			found = true
 		}

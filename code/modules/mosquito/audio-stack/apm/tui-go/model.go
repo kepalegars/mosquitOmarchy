@@ -202,9 +202,6 @@ type model struct {
 
 	cursor *tuikit.CursorMemory
 
-	filterOpen bool
-	filterText string
-
 	fixPlugin         string
 	fixVendor         string
 	fixPluginCache    []PluginItem
@@ -260,10 +257,6 @@ func screenKey(s screen) string { return strconv.Itoa(int(s)) }
 
 func (m *model) push(s screen) {
 	m.cursor.Remember(screenKey(m.top()), m.picker)
-	if s != m.top() && isSearchScreen(s) {
-		m.filterOpen = false
-		m.filterText = ""
-	}
 	m.nav = append(m.nav, s)
 }
 
@@ -300,12 +293,14 @@ func (m *model) replace(s screen) {
 
 func (m *model) rebuildPicker(build func(tuikit.Picker) tuikit.Picker) {
 	key := screenKey(m.top())
-	next := build(m.picker)
+	old := m.picker
+	next := build(old)
 
 	if m.pickerHasRowIn(next) {
-		m.cursor.Remember(key, m.picker)
+		m.cursor.Remember(key, old)
 	}
-	m.picker = m.cursor.Restore(key, next)
+	next = m.cursor.Restore(key, next)
+	m.picker = carryPickerSearch(old, next)
 }
 
 func (m *model) rememberCursorHere() {
@@ -875,18 +870,18 @@ func (m *model) rebuildSettingsOrVst() {
 
 func (m *model) rebuildSettingsPicker() {
 	sidx := m.picker.Index()
-	m.picker = tuikit.NewPicker("Settings", m.settingsItemsWithPending()).
+	next := tuikit.NewPicker("Settings", m.settingsItemsWithPending()).
 		SetSize(m.contentSize()).
 		SetHelpNote(settingsHelpNote())
-	m.picker = m.picker.SelectIndex(sidx)
+	m.setPickerIndex(next, sidx)
 	m.refreshSettingsHelp()
 }
 
 func (m *model) rebuildVstPicker() {
 	sidx := m.picker.Index()
-	m.picker = tuikit.NewPicker("Windows VST Plugins (Wine)", m.vstMenuItemsWithPending()).
+	next := tuikit.NewPicker("Windows VST Plugins (Wine)", m.vstMenuItemsWithPending()).
 		SetSize(m.contentSize())
-	m.picker = m.picker.SelectIndex(sidx)
+	m.setPickerIndex(next, sidx)
 	m.refreshSettingsHelp()
 }
 
@@ -977,9 +972,63 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func pickerListScreen(s screen) bool {
+	switch s {
+	case scrMain, scrSettings, scrStandaloneManage, scrVstMenu,
+		scrPluginList, scrFixPluginPick, scrFixChoose, scrUninstallPick,
+		scrPrefixMovePluginPick, scrPrefixMoveTargetPick, scrStandalonePick,
+		scrExecsToggle, scrLaunchExePick, scrLaunchExeList, scrInstallPrefixPick,
+		scrPrefixPrefPick, scrPrefixBackupPick, scrPrefixBackups, scrReconcileOrphansTick:
+		return true
+	}
+	return false
+}
+
+func carryPickerSearch(old, next tuikit.Picker) tuikit.Picker {
+	if !old.Searching() {
+		return next
+	}
+	sel := old.SelectedValue()
+	next = next.WithSearchState(true, old.SearchQuery())
+	if sel != "" {
+		found := next.SelectValue(sel)
+		if found.SelectedValue() == sel {
+			return found
+		}
+	}
+	if old.SearchQuery() != "" {
+		for i, it := range next.Items() {
+			if it.Disabled || it.Heading || it.Section || it.Folder {
+				continue
+			}
+			return next.SelectIndex(i)
+		}
+	}
+	return next
+}
+
+func (m *model) setPicker(next tuikit.Picker) {
+	m.picker = carryPickerSearch(m.picker, next)
+}
+
+func (m *model) setPickerIndex(next tuikit.Picker, idx int) {
+	if m.picker.Searching() {
+		m.picker = carryPickerSearch(m.picker, next)
+		return
+	}
+	m.picker = next.SelectIndex(idx)
+}
+
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if km, ok := msg.(tea.KeyMsg); ok && km.String() != "ctrl+c" {
+		if pickerListScreen(m.top()) && (m.picker.Searching() || km.String() == "ctrl+k" || km.String() == "/") {
+			var cmd tea.Cmd
+			m.picker, cmd = m.picker.Update(msg)
+			return m, cmd
+		}
+	}
 	if km, ok := msg.(tea.KeyMsg); ok && km.String() == "backspace" &&
-		!m.filterOpen && !usesTextInput(m.top()) {
+		!usesTextInput(m.top()) {
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	}
 	switch msg := msg.(type) {
@@ -1026,9 +1075,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = msg.status
 		m.settleSettingsPending()
 		idx := m.picker.Index()
+		next := m.picker
 		switch m.top() {
 		case scrMain:
-			m.picker = tuikit.NewPicker("", mainItems()).SetSize(m.contentSize())
+			next = tuikit.NewPicker("", mainItems()).SetSize(m.contentSize())
 		case scrSettings:
 			items := m.settingsItemsWithPending()
 			rowH := 1
@@ -1038,14 +1088,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if h > ch {
 				h = ch
 			}
-			m.picker = tuikit.NewPicker("Settings", items).
+			next = tuikit.NewPicker("Settings", items).
 				SetSize(cw, h).
 				SetHelpNote(settingsHelpNote())
 		case scrVstMenu:
-			m.picker = tuikit.NewPicker("Windows VST Plugins", m.vstMenuItemsWithPending()).
+			next = tuikit.NewPicker("Windows VST Plugins", m.vstMenuItemsWithPending()).
 				SetSize(m.contentSize())
 		}
-		m.picker = m.picker.SelectIndex(idx)
+		m.setPickerIndex(next, idx)
 		if m.top() == scrSettings || m.top() == scrVstMenu {
 			m.refreshSettingsHelp()
 		}

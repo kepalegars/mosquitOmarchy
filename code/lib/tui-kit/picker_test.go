@@ -146,14 +146,13 @@ func TestShortcutsHintKeepsFoldAndBackWhenNarrow(t *testing.T) {
 	}
 	p := NewPicker("", []PickerItem{{Display: "a", Value: "a"}}).
 		SetSize(88, 20).WithFoldState().SetHelpKeys(
-		kb("F", "search"),
 		kb("tab", "toggle"),
 		kb("i", "info"),
 		key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		kb("enter", "install selection"),
 	)
 	plain := ansi.Strip(p.ShortcutsHint())
-	for _, want := range []string{"←/→/l fold/unfold", "enter install selection", "esc/h/q back"} {
+	for _, want := range []string{"←/→/l fold/unfold", "enter install selection", "ctrl+k search", "esc/h/q back"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("narrow tree bar dropped %q: %s", want, plain)
 		}
@@ -167,10 +166,9 @@ func TestShortcutsHintFitsAndKeepsThePrimaryAction(t *testing.T) {
 	p := NewPicker("", []PickerItem{
 		{Display: "one", Value: "1"},
 		{Display: "two", Value: "2"},
-	}).SetSize(92, 20).SetHelpKeys(
+	}).SetSize(100, 20).SetHelpKeys(
 		kb("tab/x", "select"),
 		kb("i", "info"),
-		kb("F", "search"),
 		kb("right", "open"),
 		kb("left", "close"),
 		kb("enter", "install selection"),
@@ -178,10 +176,10 @@ func TestShortcutsHintFitsAndKeepsThePrimaryAction(t *testing.T) {
 
 	hint := p.ShortcutsHint()
 	plain := ansi.Strip(hint)
-	if w := lipgloss.Width(plain); w > 92 {
-		t.Errorf("hint is %d columns in a 92-column panel:\n%s", w, plain)
+	if w := lipgloss.Width(plain); w > 100 {
+		t.Errorf("hint is %d columns in a 100-column panel:\n%s", w, plain)
 	}
-	for _, want := range []string{"i info", "enter/l install selection"} {
+	for _, want := range []string{"i info", "enter/l install selection", "ctrl+k search"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("hint dropped %q — it must survive the fit:\n%s", want, plain)
 		}

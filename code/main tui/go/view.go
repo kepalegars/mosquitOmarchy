@@ -55,46 +55,6 @@ func (m *model) homeBannerReserve() int {
 	return m.homeLayout().TitleRows
 }
 
-const filterZoneRows = 3
-
-func isSearchScreen(s screen) bool {
-	switch s {
-	case scrSetup, scrSetupCat, scrAddons, scrBackupApps:
-		return true
-	}
-	return false
-}
-
-func (m model) filterBarLine() string {
-	if !m.filterOpen {
-		return strings.Join([]string{" ", " ", " "}, "\n")
-	}
-	inner := m.filterText + "▏"
-	if m.filterText == "" {
-		inner = lipgloss.NewStyle().Foreground(tuikit.ColorDisabled).Render("search")
-	}
-	fieldW := 44
-	if w := m.contentSizeW() - 12; fieldW > w {
-		fieldW = w
-	}
-	if fieldW < 20 {
-		fieldW = 20
-	}
-	inner = lipgloss.NewStyle().Width(fieldW).Align(lipgloss.Center).Render(inner)
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(tuikit.ColorAccent).
-		Foreground(tuikit.ColorAccent).
-		Padding(0, 4).
-		Render(inner)
-	w := m.contentSizeW()
-	return lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Render(box)
-}
-
-func (m model) searchBar(hint string) string {
-	return m.filterBarLine() + "\n" + tuikit.BottomBar(m.toast.View(), hint, m.contentSizeW())
-}
-
 func (m model) View() string {
 	if m.quit {
 		return ""
@@ -174,7 +134,7 @@ func (m model) View() string {
 			title = screenTitle("Setup", w)
 		}
 		body = m.setupPicker.View()
-		bar = m.searchBar(m.setupRowHint(m.setupPicker.SelectedValue()) + m.setupPicker.ShortcutsHint())
+		bar = barLine(m.setupRowHint(m.setupPicker.SelectedValue()) + m.setupPicker.ShortcutsHint())
 	case scrSetupCat:
 		if m.treeMode == "uninstall" {
 			title = screenTitle("Uninstall — "+m.setupCatLabel(), w)
@@ -182,7 +142,7 @@ func (m model) View() string {
 			title = screenTitle("Setup — "+m.setupCatLabel(), w)
 		}
 		body = m.setupCatPicker.View()
-		bar = m.searchBar(m.setupRowHint(m.setupCatPicker.SelectedValue()) + m.setupCatPicker.ShortcutsHint())
+		bar = barLine(m.setupRowHint(m.setupCatPicker.SelectedValue()) + m.setupCatPicker.ShortcutsHint())
 	case scrUpdate:
 		title = screenTitle("Update", w)
 		body = m.updateBody()
@@ -226,7 +186,7 @@ func (m model) View() string {
 	case scrAddons:
 		title = screenTitle("Addons", w)
 		body = m.addonsPicker.View()
-		bar = m.searchBar(m.addonsPicker.ShortcutsHint())
+		bar = barLine(m.addonsPicker.ShortcutsHint())
 	case scrCleanup:
 		title = screenTitle("Cleanup temporary files", w)
 		body = m.cleanupPicker.View()
@@ -311,11 +271,11 @@ func (m model) View() string {
 	case scrRestoreApps:
 		title = screenTitle("Restore content — packages, themes & tweaks", w)
 		body = m.restoreAppsPicker.View()
-		bar = m.searchBar(m.restoreAppsPicker.ShortcutsHint())
+		bar = barLine(m.restoreAppsPicker.ShortcutsHint())
 	case scrBackupApps:
 		title = screenTitle("Backup content — packages, themes & tweaks", w)
 		body = m.backupAppsPicker.View()
-		bar = m.searchBar(m.backupAppsPicker.ShortcutsHint())
+		bar = barLine(m.backupAppsPicker.ShortcutsHint())
 	case scrPassphrase:
 		title = screenTitle("Passphrase", w)
 		body = m.passInput.View()

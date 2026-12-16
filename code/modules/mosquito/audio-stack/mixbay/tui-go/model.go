@@ -86,19 +86,17 @@ type model struct {
 	offeredProfiles  map[string]bool
 	compatAsked      map[string]bool
 
-	libraryIndex      profiles.Index
-	libraryUpstream   map[string]profiles.Card
-	libraryLoading    bool
-	libraryErr        string
-	libraryChecked    map[string]bool
-	libraryManual     bool
-	libraryTab        int
-	libraryFilterOpen bool
-	libraryFilterText string
-	dupPrompted       map[string]bool
-	profileChecking   bool
-	profileChecked    bool
-	profileBlink      int
+	libraryIndex    profiles.Index
+	libraryUpstream map[string]profiles.Card
+	libraryLoading  bool
+	libraryErr      string
+	libraryChecked  map[string]bool
+	libraryManual   bool
+	libraryTab      int
+	dupPrompted     map[string]bool
+	profileChecking bool
+	profileChecked  bool
+	profileBlink    int
 
 	preset string
 	blocks []string
@@ -174,6 +172,7 @@ func (m model) openCard(id string) (tea.Model, tea.Cmd) {
 	m.meterFrozen = false
 	m.evo.spec = drivers.Spec{}
 	m.evo.setWindow(evoWinControls)
+	m.picker = m.picker.WithSearchState(false, "")
 	m.nav = []screen{scrDevices, scrControls}
 	m.syncPicker()
 	return m, tea.Batch(fetchStatus(id), m.compatPrompt(id))
@@ -189,10 +188,12 @@ func (m model) modalOpen() bool {
 }
 
 func (m *model) push(s screen) {
+	m.picker = m.picker.WithSearchState(false, "")
 	m.cursor.Remember(strconv.Itoa(int(m.top())), m.picker)
 	m.nav = append(m.nav, s)
 }
 func (m *model) pop() {
+	m.picker = m.picker.WithSearchState(false, "")
 	m.cursor.Remember(strconv.Itoa(int(m.top())), m.picker)
 	if len(m.nav) > 1 {
 		m.nav = m.nav[:len(m.nav)-1]
@@ -441,6 +442,7 @@ func (m model) applyCmd(dev string, fn func(drivers.Driver) error, what string) 
 func (m *model) syncPicker() {
 	cw, ch := m.contentSize()
 	sel := m.picker.SelectedValue()
+	searching, query := m.picker.Searching(), m.picker.SearchQuery()
 	switch m.top() {
 	case scrDevices:
 		m.picker = tuikit.NewPicker("mosquitomixbay — interfaces", m.deviceItems()).
@@ -467,9 +469,26 @@ func (m *model) syncPicker() {
 	case scrLibrary:
 		m.picker = tuikit.NewPicker("Audio interface profiles", m.libraryItems()).SetSize(cw, ch)
 	}
+	if searching {
+		m.picker = m.picker.WithSearchState(true, query)
+	}
 	if sel != "" {
 		m.picker = m.picker.SelectValue(sel)
 	}
+}
+
+// searchablePage lists the screens whose picker owns a searchable list.
+func (m model) searchablePage() bool {
+	switch m.top() {
+	case scrDevices, scrSettings, scrAggregate, scrFoundation, scrFoundationDefault,
+		scrAddInterface, scrLibrary:
+		return true
+	case scrControls:
+		return m.controlModel() == ""
+	case scrMixer:
+		return m.controlModel() != modelGrid
+	}
+	return false
 }
 
 func (m model) deviceItems() []tuikit.PickerItem {
@@ -1223,6 +1242,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 
 	case reverseHarnessMsg:
+		m.picker = m.picker.WithSearchState(false, "")
 		m.nav = []screen{scrDevices}
 		m.deviceID = defaultDevice()
 		m.syncPicker()
@@ -1442,6 +1462,11 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.pop()
 		return m, nil
+	}
+	if m.searchablePage() && (m.picker.Searching() || k == "ctrl+k" || k == "/") {
+		var cmd tea.Cmd
+		m.picker, cmd = m.picker.Update(msg)
+		return m, cmd
 	}
 	if m.top() == scrConfirm {
 		var cmd tea.Cmd

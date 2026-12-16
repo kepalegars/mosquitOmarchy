@@ -339,8 +339,6 @@ type model struct {
 	crashNotifyLoaded  bool
 	menuEntriesPicker  navPicker
 
-	filterText   string
-	filterOpen   bool
 	kbCatPicker  navPicker
 	kbItemPicker navPicker
 	kbCatItems   []KbCatItem
@@ -525,7 +523,8 @@ func (m model) loadingGlyph() string {
 func (m model) rebuildMainMenu() navPicker {
 	return newNavPicker("", m.mainMenuItems()).SetSize(m.contentSize()).
 		KeepCursor(m.mainPicker.SelectedValue()).
-		SetHelpKeys(key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")))
+		SetHelpKeys(key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info"))).
+		carrySearch(m.mainPicker)
 }
 
 func (m *model) contentSize() (int, int) {
@@ -534,14 +533,7 @@ func (m *model) contentSize() (int, int) {
 
 func (m *model) contentSizeFor(isMain bool) (int, int) {
 	if !isMain {
-		w, h := contentPolicy.Size(m.w, m.h, subScreenTitleRows)
-		if isSearchScreen(m.top()) {
-			h -= filterZoneRows
-			if h < 6 {
-				h = 6
-			}
-		}
-		return w, h
+		return contentPolicy.Size(m.w, m.h, subScreenTitleRows)
 	}
 	l := m.homeLayout()
 	return contentPolicy.Size(m.w, m.h, l.TitleRows)

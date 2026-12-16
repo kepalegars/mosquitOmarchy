@@ -14,12 +14,12 @@ var selectedCountRE = regexp.MustCompile(`Packages, Themes & tweaks: (\d+) selec
 
 func backupCountShown(t *testing.T, m model) string {
 	t.Helper()
-	for _, it := range m.backupOptPicker.items {
+	for _, it := range m.backupOptPicker.Items() {
 		if mt := selectedCountRE.FindStringSubmatch(it.Display); len(mt) == 2 {
 			return mt[1]
 		}
 	}
-	t.Fatalf("no row says how many apps are selected; rows=%v", m.backupOptPicker.items)
+	t.Fatalf("no row says how many apps are selected; rows=%v", m.backupOptPicker.Items())
 	return ""
 }
 
@@ -66,8 +66,8 @@ func TestRestoreOptionsRouting(t *testing.T) {
 		t.Fatalf("an encrypted archive should ask for the passphrase first, top is %v", m.top())
 	}
 	m, _ = m.update(tuikit.InputResultMsg{Value: "secret"})
-	if m.top() != scrBackupRestore || len(m.backupPicker.items) != 1 || !strings.Contains(m.backupPicker.items[0].Display, "Decrypting") {
-		t.Fatalf("submitting the passphrase should show a loading row, top=%v items=%v", m.top(), m.backupPicker.items)
+	if m.top() != scrBackupRestore || len(m.backupPicker.Items()) != 1 || !strings.Contains(m.backupPicker.Items()[0].Display, "Decrypting") {
+		t.Fatalf("submitting the passphrase should show a loading row, top=%v items=%v", m.top(), m.backupPicker.Items())
 	}
 	m, _ = m.update(backupManifestMsg{manifest: BackupManifest{
 		Config: true, VST: true, Reaper: true, Zen: true, Keepass: true,
@@ -85,8 +85,8 @@ func TestRestoreOptionsRouting(t *testing.T) {
 	if m.top() != scrRestoreOptions {
 		t.Fatalf("the restore options should open after the archive is read, top is %v", m.top())
 	}
-	if len(m.backupPicker.items) < 2 || strings.Contains(m.backupPicker.items[0].Display, "Reading") {
-		t.Fatalf("the archive list should be restored beneath Restore options: %v", m.backupPicker.items)
+	if len(m.backupPicker.Items()) < 2 || strings.Contains(m.backupPicker.Items()[0].Display, "Reading") {
+		t.Fatalf("the archive list should be restored beneath Restore options: %v", m.backupPicker.Items())
 	}
 	if m.restoreOpts.Mode != "full" || !strings.Contains(m.restoreNotice, "Full") {
 		t.Fatalf("full should be the default with its warning, mode=%q notice=%q", m.restoreOpts.Mode, m.restoreNotice)
@@ -136,8 +136,8 @@ func TestClickingUnencryptedArchiveShowsLoading(t *testing.T) {
 	m.backupPicker = newNavPicker("", m.backupsList()).SetSize(m.contentSize())
 
 	m, _ = m.update(tuikit.PickerResultMsg{Value: "backup.tar.gz"})
-	if m.top() != scrBackupRestore || len(m.backupPicker.items) != 1 || !strings.Contains(m.backupPicker.items[0].Display, "Reading") {
-		t.Fatalf("archive selection should show loading instead of the archive list: top=%v items=%v", m.top(), m.backupPicker.items)
+	if m.top() != scrBackupRestore || len(m.backupPicker.Items()) != 1 || !strings.Contains(m.backupPicker.Items()[0].Display, "Reading") {
+		t.Fatalf("archive selection should show loading instead of the archive list: top=%v items=%v", m.top(), m.backupPicker.Items())
 	}
 }
 
@@ -245,13 +245,13 @@ func TestKeybindingsAndHyprlandAreDirectBackupRows(t *testing.T) {
 	m.backupOpts = BackupOpts{VST: "list", Keybindings: "custom", Hyprland: true, HasKeep: true}
 	main := m.rebuildBackupOptions()
 	found := map[string]bool{}
-	for _, it := range main.items {
+	for _, it := range main.Items() {
 		found[it.Value] = true
 	}
 	if !found["keybindings"] || !found["hyprland"] {
 		t.Fatalf("keybindings/hyprland missing from Backup options: %v", found)
 	}
-	for _, it := range m.rebuildBackupAppSettings().items {
+	for _, it := range m.rebuildBackupAppSettings().Items() {
 		if it.Value == "keybindings" || it.Value == "hyprland" {
 			t.Fatalf("%s must not be in App specific settings", it.Value)
 		}
@@ -274,7 +274,7 @@ func TestBackupAppSettingsFollowSelectedApps(t *testing.T) {
 
 	settings := func() map[string]bool {
 		rows := map[string]bool{}
-		for _, it := range m.rebuildBackupAppSettings().items {
+		for _, it := range m.rebuildBackupAppSettings().Items() {
 			rows[it.Value] = true
 		}
 		return rows
@@ -368,7 +368,7 @@ func TestBackupReaperSettingsLabel(t *testing.T) {
 	m.backupOpts = BackupOpts{HasReaper: true, Reaper: "settings"}
 	m.backupItems = []SetupItemRec{{Folder: "apps", Key: "reaper"}}
 	m.backupChecked = map[string]bool{setupValue("apps", "reaper"): true}
-	for _, row := range m.rebuildBackupAppSettings().items {
+	for _, row := range m.rebuildBackupAppSettings().Items() {
 		if row.Value == "reaper" {
 			if !strings.HasPrefix(row.Display, "Reaper ressources:") {
 				t.Fatalf("unexpected Reaper backup label: %q", row.Display)
@@ -474,7 +474,7 @@ func TestRestoreAppsSelection(t *testing.T) {
 		t.Fatalf("restore options did not open, top is %v", m.top())
 	}
 	appsRow := ""
-	for _, it := range m.restorePicker.items {
+	for _, it := range m.restorePicker.Items() {
 		if it.Value == "apps" {
 			appsRow = it.Display
 		}
@@ -496,7 +496,7 @@ func TestRestoreAppsSelection(t *testing.T) {
 		t.Fatalf("esc did not return to the options, top is %v", m.top())
 	}
 	appsRow = ""
-	for _, it := range m.restorePicker.items {
+	for _, it := range m.restorePicker.Items() {
 		if it.Value == "apps" {
 			appsRow = it.Display
 		}
@@ -529,9 +529,10 @@ func TestMixbayBackupAndRestoreOptions(t *testing.T) {
 	m.backupChecked = map[string]bool{setupValue("audio-stack", "mixbay"): true}
 
 	row := func(p navPicker) *tuikit.PickerItem {
-		for i := range p.items {
-			if p.items[i].Value == "mixbay" {
-				return &p.items[i]
+		items := p.Items()
+		for i := range items {
+			if items[i].Value == "mixbay" {
+				return &items[i]
 			}
 		}
 		return nil
@@ -560,7 +561,7 @@ func TestMixbayBackupAndRestoreOptions(t *testing.T) {
 		t.Fatal("MixBay restore row missing for an archive that carries it")
 	}
 	var order []string
-	for _, it := range rows.items {
+	for _, it := range rows.Items() {
 		order = append(order, it.Value)
 	}
 	mode, latest := -1, -1
@@ -576,7 +577,7 @@ func TestMixbayBackupAndRestoreOptions(t *testing.T) {
 		t.Fatalf("latest-versions toggle should follow restore mode: %v", order)
 	}
 	label := func(p navPicker) string {
-		for _, it := range p.items {
+		for _, it := range p.Items() {
 			if it.Value == "latest" {
 				return it.Display
 			}

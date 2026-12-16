@@ -162,7 +162,7 @@ func (m model) rebuildKB() navPicker {
 	p := newNavPicker("Keybindings — SUPER combos managed by mosquitomarchy (bindings.lua block)", items).
 		SetSize(m.contentSize()).
 		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")))
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.kbPicker)
 }
 
 func (m model) rebuildKBList() navPicker {
@@ -189,7 +189,7 @@ func (m model) rebuildKBList() navPicker {
 			key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
 			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "remove")),
 			key.NewBinding(key.WithKeys("esc", "h"), key.WithHelp("esc/h/q", "back")))
-	return p.SelectIndex(idx)
+	return p.SelectIndex(idx).carrySearch(m.kbListPicker)
 }
 
 func (m model) rebuildKBCat() navPicker {
@@ -202,7 +202,7 @@ func (m model) rebuildKBCat() navPicker {
 	return newNavPicker("Add a keybinding — choose what it does", items).SetSize(m.contentSize()).
 		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "pick a key")),
 			key.NewBinding(key.WithKeys("esc", "h"), key.WithHelp("esc/h/q", "back"))).
-		SelectIndex(idx)
+		SelectIndex(idx).carrySearch(m.kbCatPicker)
 }
 
 func kbCatLabel(title string) string {
@@ -231,7 +231,7 @@ func (m model) rebuildKBItems() navPicker {
 	return newNavPicker("Add a keybinding — choose what it does", items).SetSize(m.contentSize()).
 		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "pick a key")),
 			key.NewBinding(key.WithKeys("esc", "h"), key.WithHelp("esc/h/q", "back"))).
-		SelectIndex(idx)
+		SelectIndex(idx).carrySearch(m.kbItemPicker)
 }
 
 func (m model) rebuildKBKeys() navPicker {
@@ -245,7 +245,7 @@ func (m model) rebuildKBKeys() navPicker {
 	return newNavPicker("Pick a free key for: "+m.kbPending.Label, items).SetSize(m.contentSize()).
 		SetHelpKeys(key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "bind")),
 			key.NewBinding(key.WithKeys("esc", "h"), key.WithHelp("esc/h/q", "back"))).
-		SelectIndex(idx)
+		SelectIndex(idx).carrySearch(m.kbKeyPicker)
 }
 
 func (m model) resumeKeyEntry() (model, tea.Cmd) {
