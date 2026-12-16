@@ -226,6 +226,27 @@ and yabridged correctly. This was hand-fixed once in `~/.local/bin/reaper`, a wr
 launched, while the desktop entry pointed somewhere else — so the fix looked applied and was
 not. Both launchers are generated now.
 
+### Naming the plugin behind a Wine host crash (crash watch)
+
+When a bridged Windows plugin kills its yabridge Wine host, yabridge writes a line containing
+`The Wine host process has exited unexpectedly` to the log named by `YABRIDGE_DEBUG_FILE`. APM's
+generated DAW wrappers (`~/.local/bin/reaper-launch`, `~/.local/bin/bitwig-studio`,
+`~/.local/bin/ableton-live-native`) export
+`YABRIDGE_DEBUG_FILE=$HOME/.local/state/audio-plugin-manager/yabridge.log` before starting the
+DAW, so the host that died is attributed to its plugin: the `[<plugin>-<instance>]` tag is split
+at the last `-` (plugin names themselves may contain `-`), and a missing or unparseable tag is
+counted as `unknown plugin`. Only the newest 8 MiB of the log are read, so a huge log does not
+slow the manager down.
+
+The crash count appears beside the plugin in the plugin list and in its `Enter` detail popup.
+Settings has a row to turn the log on/off (the wrapper reads the preference at launch, so
+already-open DAWs keep their setting) and a row to clear
+`~/.local/state/audio-plugin-manager/yabridge.log`.
+
+**Wrapper-only:** the variable is exported by the generated wrappers above. A DAW started from a
+hand-edited or third-party launcher that bypasses them loses the variable, so its crashes are
+not recorded. The setup/apply step regenerates existing wrappers that lack the export.
+
 ## The two universes
 
 **Windows VST, via Wine/yabridge** — installed by running its installer in a prefix. The
@@ -290,7 +311,8 @@ Uninstall screen.
   Plugin-fixes chooser
 - `Tab` toggles the highlighted plugin, or a whole folder row
 - `←` `→` folds/unfolds the folder the cursor is in
-- `Enter` shows a row's detail
+- `Enter` shows a row's detail; a plugin killed by its yabridge Wine host also shows its crash
+  count here (and beside the row), see *Naming the plugin behind a Wine host crash*
 - leaving with changes prompts Save / Discard
 
 A hidden plugin stays managed but is excluded from DAW scans: a `.hidden` filename suffix plus a
@@ -503,6 +525,7 @@ it, and verify the result parses before writing it.
 | **Empty wine prefix temp folders** | a row directly under the drive-letter cleanup on *Windows VST Plugins*. Empties the contents of `<prefix>/drive_c/windows/temp` and each user's `AppData/Local/Temp` in every detected prefix; the folders themselves stay and nothing outside them is touched. Prefixes with a running client are skipped. Permanent (no quarantine), behind a confirmation, logged to `~/.config/audio-plugin-manager/prefix-temp-cleanup.log`. |
 | **File picker** | superfile, or the native/zenity chain. Shared by both install flows. |
 | **Plugin window handler** | `Classic (float + decorations)` or `Hyprland-managed`. Rewrites the **global** wine-editor window rules, so it is confirmation-gated; affects only windows opened from now on, and a per-plugin fix still overrides it. Also on `x` in the plugin list. |
+| **Crash log (yabridge)** | Turns the generated DAW wrappers' `YABRIDGE_DEBUG_FILE` export on/off (read by the wrapper at launch, so no rewrite is needed and already-open DAWs keep their setting) and clears `~/.local/state/audio-plugin-manager/yabridge.log`. Counts appear in the plugin list and detail popup. **Only works for DAWs started through the generated wrappers** — a hand-edited launcher loses the variable. |
 | **Rewrite applied fixes when installing** | when *On*, a fix **already applied** to that plugin is rewritten silently on each install (so a rule you hand-edited is restored). When *Off*, nothing is applied without being asked. Independent of the row below. |
 | **Ask "apply fixes now?" after an install** | the *discovery* step for a newly-installed plugin: shows the fixes page for the freshly installed plugin — or the whole vendor category when the whole suite was installed. *No* only **skips opening the page**; it never undoes a fix that was already written by the row above. |
 | **Rescan for untracked plugins** | re-runs the reconcile check that also runs once at startup. Native plugins need no equivalent — a directory scan is always current. |

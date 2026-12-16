@@ -276,8 +276,8 @@ Last reviewed: 2026-11-03.
 - [ ] `ScaleFinder.vst3`: decide whether to restore it from
       `~/.cache/vst-quarantine/` or remove it (lost via the old CrispyTuner
       uninstaller; awaiting the user's word).
-- [ ] **APM — crash watch: name the bridged plugin that killed its Wine host**
-      (idea from OmaVST, not started). APM already owns the DAW launchers
+- [x] **APM — crash watch: name the bridged plugin that killed its Wine host**
+      (idea from OmaVST, done). APM already owns the DAW launchers
       (`code/lib/wine-runtime-daw.bash` generates the REAPER, Bitwig and native
       Live wrappers), so export
       `YABRIDGE_DEBUG_FILE=$HOME/.local/state/audio-plugin-manager/yabridge.log`

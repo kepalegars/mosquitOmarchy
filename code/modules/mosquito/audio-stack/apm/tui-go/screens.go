@@ -324,6 +324,7 @@ type uninstallTreeItem struct {
 	Plugins   []Item
 	Subgroups []uninstallTreeItem
 	Formats   string
+	Crashes   int
 }
 
 func vendorNode(folder Item, children []Item) uninstallTreeItem {
@@ -383,6 +384,7 @@ func uninstallTree(items []Item) []uninstallTreeItem {
 			Value:   it.Value,
 			Display: it.Display,
 			Formats: it.Formats,
+			Crashes: it.Crashes,
 			Plugins: nil,
 		})
 	}
@@ -574,7 +576,7 @@ func treeRows(items []uninstallTreeItem, checked map[string]bool, expanded map[s
 			mark = "●"
 		}
 		row := tuikit.PickerItem{Display: mark + "  " + n.Display, Value: n.Value, Search: n.Formats}
-		row.Suffix = formatSuffix(n.Formats)
+		row.Suffix = formatSuffix(n.Formats) + crashSuffix(n.Crashes)
 		out = append(out, row)
 	}
 	return out
@@ -594,7 +596,7 @@ func pluginRow(p Item, checked map[string]bool, pad string, last bool, depth int
 		Value:   p.Value,
 		Search:  p.Formats + " " + p.Group,
 	}
-	row.Suffix = p.FormatSuffix()
+	row.Suffix = p.FormatSuffix() + crashSuffix(p.Crashes)
 	return row
 }
 
@@ -1128,7 +1130,7 @@ func pluginItemsAsItems(items []PluginItem) []Item {
 	out := make([]Item, len(items))
 	for i, it := range items {
 		out[i] = Item{Display: it.Display, Value: it.Value, Kind: it.Kind, Parent: it.Parent,
-			Formats: it.Formats, Group: it.Group}
+			Formats: it.Formats, Group: it.Group, Crashes: it.Crashes}
 	}
 	return out
 }
@@ -1566,6 +1568,14 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case scrSettings:
+		if cm, ok := msg.(crashClearedMsg); ok {
+			if cm.err != nil {
+				m.toast, _ = m.toast.SetErr(cm.err.Error())
+			} else {
+				m.toast, _ = m.toast.SetOK("Crash log cleared")
+			}
+			return m, fetchStatus()
+		}
 		if km, ok := msg.(tea.KeyMsg); ok {
 			switch km.String() {
 			case "r":
@@ -3229,6 +3239,14 @@ func (m model) handleAudioSettingsChoice(v string) (tea.Model, tea.Cmd) {
 		return m.cycleLoadedSetting(1)
 	case "backup_scope":
 		return m.cycleLoadedSetting(1)
+	case "toggle_crash_log":
+		return m.cycleLoadedSetting(1)
+	case "clear_crash_log":
+		if m.status.CrashLogSize == 0 {
+			m.toast, _ = m.toast.SetOK("Crash log is already empty")
+			return m, nil
+		}
+		return m, clearCrashLogCmd()
 	case "cleanup":
 		m.confirm = tuikit.NewConfirm(
 			"Clean up all plugin log/file inconsistencies?\n\nNon-destructive: missing plugins are kept in the log, untracked files on disk are registered into the log, and dangling menu entries are removed. Nothing is deleted — no real file or log entry is ever removed here.",

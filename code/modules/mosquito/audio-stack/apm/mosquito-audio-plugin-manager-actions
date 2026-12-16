@@ -60,6 +60,11 @@ case "$cmd" in
     qbase="$HOME/.cache/audio-plugin-manager-quarantine"
     [[ -d $qbase ]] && quarantine_prefix_snapshots=$(find "$qbase" -type f -name '*.tar.zst' 2>/dev/null | wc -l)
     state_prefixes="$(apm_state_prefixes | jq -R -s 'split("\n") | map(select(length > 0))')"
+    crash_log_file="$(crash_log_path)"
+    crash_log_size=0
+    [[ -f $crash_log_file ]] && crash_log_size="$(stat -c %s -- "$crash_log_file" 2>/dev/null || echo 0)"
+    crash_log_on=false
+    [[ $CRASH_LOG == on ]] && crash_log_on=true
     jq -nc --arg file_picker "$(current_file_picker)" \
       --argjson superfile_installed "$spf_installed" \
       --argjson hide_vst2 "$HIDE_VST2" --argjson hide_32bit "$HIDE_32BIT" \
@@ -85,7 +90,10 @@ case "$cmd" in
       --argjson drive_aliases "$(apm_drive_aliases_total)" \
       --argjson drive_alias_blocked "$(apm_drive_aliases_blocked_total)" \
       --arg drive_alias_blocked_names "$(apm_drive_aliases_blocked_names)" \
-      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wine_runtime:$wine_runtime,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,quarantine_prefix_snapshots:$quarantine_prefix_snapshots,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,backup_keep:$backup_keep,backup_compression:$backup_compression,backup_scope:$backup_scope,backup_before_install:$backup_before_install,state_prefixes:$state_prefixes,prefix_backup_count:$prefix_backup_count,prefix_has_drive_c:$prefix_has_drive_c}'
+      --argjson crash_log_on "$crash_log_on" \
+      --argjson crash_log_size "$crash_log_size" \
+      --arg crash_log_file "$crash_log_file" \
+      '{file_picker:$file_picker,superfile_installed:$superfile_installed,hide_vst2:$hide_vst2,hide_32bit:$hide_32bit,sort_mode:$sort_mode,downloads_dir:$downloads_dir,plugin_win_handler:$plugin_win_handler,wine_runtime:$wine_runtime,wizard_done:$wizard_done,quarantine_entries:$quarantine_entries,quarantine_prefix_snapshots:$quarantine_prefix_snapshots,auto_fix_on:$auto_fix_on,fix_prompt_on:$fix_prompt_on,auto_gui_input:$auto_gui_input,default_prefix:$default_prefix,default_prefix_set:$default_prefix_set,drive_aliases:$drive_aliases,drive_alias_blocked:$drive_alias_blocked,drive_alias_blocked_names:$drive_alias_blocked_names,crash_log_on:$crash_log_on,crash_log_size:$crash_log_size,crash_log_file:$crash_log_file,backup_keep:$backup_keep,backup_compression:$backup_compression,backup_scope:$backup_scope,backup_before_install:$backup_before_install,state_prefixes:$state_prefixes,prefix_backup_count:$prefix_backup_count,prefix_has_drive_c:$prefix_has_drive_c}'
     ;;
 
   wizard-finish)
@@ -145,6 +153,20 @@ case "$cmd" in
     case "${1:-}" in yes|no) ;; *) warn "before-install must be yes or no"; exit 1 ;; esac
     BACKUP_BEFORE_INSTALL="$1"
     save_prefs
+    ;;
+
+  set-crash-log)
+    case "${1:-}" in on|off) ;; *) warn "crash log must be on or off"; exit 1 ;; esac
+    CRASH_LOG="$1"
+    save_prefs
+    ;;
+
+  crash-status-json)
+    crash_watch_status_json
+    ;;
+
+  crash-clear-log)
+    crash_clear_log
     ;;
 
   set-default-prefix)
@@ -304,7 +326,14 @@ case "$cmd" in
 
   plugin-detail)
     target="${1:?}"
-    jq -nc --arg text "$(basename "$target")"$'\n\n'"$target" '{text:$text}'
+    detail_path="$target"
+    case "$target" in
+      vst:*)    detail_path="${target#vst:}"; detail_path="${detail_path#*:}" ;;
+      native:*) detail_path="${target#native:}" ;;
+    esac
+    detail_label="$(crash_plugin_name_from_value "$detail_path")"
+    detail_crashes="$(crash_count_for_name "$detail_label")"
+    jq -nc --arg text "$(basename "$detail_path")"$'\n\n'"$detail_path"$'\n\n'"Wine host crashes: $detail_crashes" '{text:$text}'
     ;;
 
   readme-text)
@@ -345,6 +374,7 @@ case "$cmd" in
 
   list-plugin-folders)
     apply_page_sort "${_apm_page:-plugins}"
+    crash_watch_load_counts
     _apm_g="${TMPDIR:-/tmp}/apm-groups.$$"
     _apm_v="${TMPDIR:-/tmp}/apm-vals.$$"
     plugin_group_rows > "$_apm_g"
@@ -370,8 +400,9 @@ case "$cmd" in
         vendor="$(vendor_display_name "${grp%%/*}")"
         subgroup=""
         [[ $grp == */* ]] && subgroup="${grp#*/}"
-        printf 'p\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-          "$_label" "$value" "$vendor" "$formats" "$enabled" "$_variants" "$(_wpm_parent_lookup "$value")" "$subgroup"
+        crashes="$(crash_count_for_name "$_label")"
+        printf 'p\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+          "$_label" "$value" "$vendor" "$formats" "$enabled" "$_variants" "$(_wpm_parent_lookup "$value")" "$subgroup" "$crashes"
       done < "$_apm_g"
       declare -A _apm_folders=()
       while IFS= read -r grp; do
@@ -391,7 +422,8 @@ case "$cmd" in
               {display: .[1], value: .[2], kind: "plugin", vendor: .[3],
                formats: .[4], enabled: (.[5] == "true"), variants: .[6],
                parent: ("vendor:" + .[3]), wineParent: .[7],
-               group: (if (.[8] // "") == "" then null else .[8] end)}
+               group: (if (.[8] // "") == "" then null else .[8] end),
+               crashes: (.[9] | tonumber)}
             end)[]'
     rm -f "$_apm_g" "$_apm_v"
     ;;

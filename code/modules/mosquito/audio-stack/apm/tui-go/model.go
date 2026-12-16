@@ -397,6 +397,17 @@ func settingsItems(s Status) []tuikit.PickerItem {
 	if s.BackupBeforeInstall {
 		beforeInstall = "On"
 	}
+	crashLog := "Off"
+	if s.CrashLogOn {
+		crashLog = "On"
+	}
+	clearCrashItem := tuikit.PickerItem{Display: "Clear the crash log", Value: "clear_crash_log"}
+	if s.CrashLogSize <= 0 {
+		clearCrashItem.Display = "Clear the crash log (already empty)"
+		clearCrashItem.Disabled = true
+	} else {
+		clearCrashItem.Display = "Clear the crash log (" + humanBytes(s.CrashLogSize) + ")"
+	}
 	return []tuikit.PickerItem{
 		{Display: "General", Heading: true, Section: true},
 		{Display: "File picker: " + fp, Value: "switch_file_picker"},
@@ -414,6 +425,8 @@ func settingsItems(s Status) []tuikit.PickerItem {
 		{Display: "Track the plugins already installed", Value: "adopt_plugins"},
 		{Display: "Rescan for untracked plugins", Value: "rescan"},
 		{Display: "Cleanup inconsistencies", Value: "cleanup"},
+		{Display: "Crash log (yabridge): " + crashLog, Value: "toggle_crash_log"},
+		clearCrashItem,
 		{Display: "Prefix snapshots", Heading: true, Section: true},
 		{Display: backupKeepLabel(keep), Value: "backup_keep"},
 		{Display: "Compression: " + compression, Value: "backup_compression"},
@@ -647,6 +660,8 @@ func (m model) effectiveStatus() Status {
 			s.BackupScope = p
 		case "toggle_backup_before_install":
 			s.BackupBeforeInstall = p == "on"
+		case "toggle_crash_log":
+			s.CrashLogOn = p == "on"
 		}
 	}
 	return s
@@ -720,6 +735,8 @@ func nextSettingValue(m model, row string, forward bool) (string, bool) {
 		return "full", true
 	case "toggle_backup_before_install":
 		return toggleTarget(!m.pendingOn(row, m.status.BackupBeforeInstall)), true
+	case "toggle_crash_log":
+		return toggleTarget(!m.pendingOn(row, m.status.CrashLogOn)), true
 	}
 	return "", false
 }
@@ -742,7 +759,7 @@ func defaultSettingValue(row string) (string, bool) {
 		return "ableton", true
 	case "toggle_plugin_handler":
 		return "hyprland", true
-	case "toggle_auto_gui_input", "toggle_auto_fix", "toggle_fix_prompt", "toggle_backup_before_install":
+	case "toggle_auto_gui_input", "toggle_auto_fix", "toggle_fix_prompt", "toggle_backup_before_install", "toggle_crash_log":
 		return "on", true
 	case "toggle_hide_vst2", "toggle_hide_32bit":
 		return "off", true
@@ -786,6 +803,8 @@ func (m model) settingTargetMatchesStatus(row, target string) bool {
 		return target == m.status.BackupScope
 	case "toggle_backup_before_install":
 		return (target == "on") == m.status.BackupBeforeInstall
+	case "toggle_crash_log":
+		return (target == "on") == m.status.CrashLogOn
 	}
 	return false
 }
@@ -841,6 +860,8 @@ func (m *model) applySettingPending(row string) tea.Cmd {
 		return setBackupPrefAndRefetch("set-backup-scope", target)
 	case "toggle_backup_before_install":
 		return setBackupPrefAndRefetch("set-backup-before-install", yesNo(target == "on"))
+	case "toggle_crash_log":
+		return setCrashLogAndRefetch(target == "on")
 	}
 	return nil
 }

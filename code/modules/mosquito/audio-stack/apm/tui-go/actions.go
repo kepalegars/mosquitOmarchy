@@ -69,6 +69,7 @@ type Item struct {
 	Formats string `json:"formats"`
 	Group   string `json:"group"`
 	Folder  string `json:"folder"`
+	Crashes int    `json:"crashes"`
 }
 
 func (i Item) FormatSuffix() string { return formatSuffix(i.Formats) }
@@ -97,6 +98,13 @@ func formatSuffix(formats string) string {
 		return ""
 	}
 	return "  [" + strings.Join(short, " ") + "]"
+}
+
+func crashSuffix(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("  %d %s", n, plural(n, "crash", "crashes"))
 }
 
 type PrefixItem struct {
@@ -130,6 +138,7 @@ type PluginItem struct {
 	Vendor   string `json:"vendor"`
 	Formats  string `json:"formats"`
 	Variants string `json:"variants"`
+	Crashes  int    `json:"crashes"`
 }
 
 func (p PluginItem) AllValues() []string {
@@ -174,6 +183,8 @@ type Status struct {
 	BackupCompression      string   `json:"backup_compression"`
 	BackupScope            string   `json:"backup_scope"`
 	BackupBeforeInstall    bool     `json:"backup_before_install"`
+	CrashLogOn             bool     `json:"crash_log_on"`
+	CrashLogSize           int64    `json:"crash_log_size"`
 	StatePrefixes          []string `json:"state_prefixes"`
 	PrefixBackupCount      int      `json:"prefix_backup_count"`
 	PrefixHasDriveC        bool     `json:"prefix_has_drive_c"`
@@ -800,6 +811,28 @@ func toggleHide32BitAndRefetch() tea.Cmd {
 	return func() tea.Msg {
 		_, _ = runQuick("toggle-hide-32bit")
 		return fetchStatusMsg()
+	}
+}
+
+func setCrashLogAndRefetch(on bool) tea.Cmd {
+	return func() tea.Msg {
+		mode := "off"
+		if on {
+			mode = "on"
+		}
+		_, _ = runQuick("set-crash-log", mode)
+		return fetchStatusMsg()
+	}
+}
+
+type crashClearedMsg struct{ err error }
+
+func clearCrashLogCmd() tea.Cmd {
+	return func() tea.Msg {
+		if _, err := runQuick("crash-clear-log"); err != nil {
+			return crashClearedMsg{err: err}
+		}
+		return crashClearedMsg{}
 	}
 }
 

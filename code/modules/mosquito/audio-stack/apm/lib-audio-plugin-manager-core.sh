@@ -4251,6 +4251,112 @@ suppress_launch_osd() {
   ( for _ in 1 2 3 4; do sleep 1; omarchy-shell -q osd close >/dev/null 2>&1; done ) &
 }
 
+APM_CRASH_COUNTS_LOADED=0
+declare -A APM_CRASH_COUNTS=()
+
+crash_log_path() {
+  printf '%s\n' "$HOME/.local/state/audio-plugin-manager/yabridge.log"
+}
+
+crash_watch_counts_json() {
+  local log="$1" limit=8388608 size=0
+  if [[ ! -f $log ]]; then
+    printf '{}\n'
+    return 0
+  fi
+  size="$(stat -c %s -- "$log" 2>/dev/null || echo 0)"
+  {
+    if (( size > limit )); then
+      tail -c "$limit" -- "$log" | tail -n +2
+    else
+      cat -- "$log"
+    fi
+  } | LC_ALL=C awk '
+    index($0, "The Wine host process has exited unexpectedly") == 0 { next }
+    {
+      name = "unknown plugin"
+      if (match($0, /^([^[:space:]]*[0-9][0-9]:[0-9][0-9]:[0-9][0-9][^[:space:]]*[[:space:]]+)?\[[^]]+\]/)) {
+        tag = substr($0, RSTART, RLENGTH)
+        sub(/^[^[]*\[/, "", tag)
+        sub(/\].*$/, "", tag)
+        pos = 0
+        for (i = 1; i <= length(tag); i++) {
+          if (substr(tag, i, 1) == "-") pos = i
+        }
+        if (pos > 0) {
+          candidate = substr(tag, 1, pos - 1)
+          if (candidate != "") name = candidate
+        }
+      }
+      counts[name]++
+    }
+    END {
+      for (n in counts) printf "%d\t%s\n", counts[n], n
+    }
+  ' | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {key: .[1], value: (.[0] | tonumber)}) | from_entries'
+}
+
+crash_watch_status_json() {
+  local log size=0 crashes='{}' total=0 enabled=false
+  log="$(crash_log_path)"
+  if [[ ${CRASH_LOG:-on} != off ]]; then
+    enabled=true
+  fi
+  if [[ -f $log ]]; then
+    size="$(stat -c %s -- "$log" 2>/dev/null || echo 0)"
+    crashes="$(crash_watch_counts_json "$log")"
+    total="$(printf '%s\n' "$crashes" | jq '[.[]] | add // 0' 2>/dev/null || echo 0)"
+  fi
+  jq -nc --argjson enabled "$enabled" --arg log_file "$log" \
+    --argjson log_size "$size" --argjson total "$total" --argjson crashes "$crashes" \
+    '{enabled:$enabled, log_file:$log_file, log_size:$log_size, total:$total, crashes:$crashes}'
+}
+
+crash_watch_load_counts() {
+  if [[ ${APM_CRASH_COUNTS_LOADED:-0} == 1 ]]; then
+    return 0
+  fi
+  APM_CRASH_COUNTS_LOADED=1
+  APM_CRASH_COUNTS=()
+  local k v
+  while IFS=$'\t' read -r k v; do
+    [[ -n $k ]] || continue
+    APM_CRASH_COUNTS["$k"]="$v"
+    APM_CRASH_COUNTS["${k,,}"]="$v"
+  done < <(crash_watch_counts_json "$(crash_log_path)" | jq -r 'to_entries[] | "\(.key)\t\(.value)"')
+}
+
+crash_count_for_name() {
+  local name="$1" c=""
+  [[ -n $name ]] || { printf '0\n'; return 0; }
+  crash_watch_load_counts
+  c="${APM_CRASH_COUNTS[$name]:-}"
+  [[ -n $c ]] || c="${APM_CRASH_COUNTS[${name,,}]:-}"
+  printf '%s\n' "${c:-0}"
+}
+
+crash_clear_log() {
+  local log
+  log="$(crash_log_path)"
+  rm -f -- "$log"
+  APM_CRASH_COUNTS_LOADED=0
+  APM_CRASH_COUNTS=()
+  jq -nc --arg log_file "$log" '{cleared:true, log_file:$log_file}'
+}
+
+crash_plugin_name_from_value() {
+  local base stem
+  base="$(basename "$1")"
+  stem="$base"
+  case "$stem" in
+    *.hidden) stem="${stem%.hidden}" ;;
+  esac
+  case "$stem" in
+    *.dll|*.vst3|*.clap|*.so|*.lv2) stem="${stem%.*}" ;;
+  esac
+  printf '%s\n' "$stem"
+}
+
 load_prefs() {
   HIDE_VST2="false"
   HIDE_32BIT="false"
@@ -4262,6 +4368,7 @@ load_prefs() {
   BACKUP_COMPRESSION="fastest"   # fastest | smallest
   BACKUP_SCOPE="plugins"   # plugins (filtered) | full (whole prefix)
   BACKUP_BEFORE_INSTALL="yes"   # yes | no — snapshot the prefix before a wine install
+  CRASH_LOG="on"   # on | off — yabridge debug log for the DAW launchers
   WIZARD_DONE=0   # 1 once the first-launch wizard has run (actions wizard-set-root)
   [[ -f $PREFS_FILE ]] && source "$PREFS_FILE" || true
   [[ ${WIZARD_DONE:-0} == 1 ]] && WIZARD_DONE=1 || WIZARD_DONE=0
@@ -4275,6 +4382,7 @@ load_prefs() {
   esac
   case "${BACKUP_SCOPE:-}" in plugins|full) ;; *) BACKUP_SCOPE="plugins" ;; esac
   case "${BACKUP_BEFORE_INSTALL:-}" in yes|no) ;; *) BACKUP_BEFORE_INSTALL="yes" ;; esac
+  case "${CRASH_LOG:-on}" in off) CRASH_LOG="off" ;; *) CRASH_LOG="on" ;; esac
   if [[ -n ${DEFAULT_PREFIX:-} && ! -d ${DEFAULT_PREFIX:-} ]]; then
     DEFAULT_PREFIX=""
     save_prefs
@@ -4300,6 +4408,7 @@ BACKUP_KEEP="$BACKUP_KEEP"
 BACKUP_COMPRESSION="$BACKUP_COMPRESSION"
 BACKUP_SCOPE="$BACKUP_SCOPE"
 BACKUP_BEFORE_INSTALL="$BACKUP_BEFORE_INSTALL"
+CRASH_LOG="$CRASH_LOG"
 WIZARD_DONE="$WIZARD_DONE"
 EOF
   write_dir_readme

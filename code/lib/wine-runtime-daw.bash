@@ -62,6 +62,14 @@ fi
 # A WINELOADER/WINESERVER inherited from another runtime (Wires sets both)
 # would override the PATH above inside yabridge's host launcher.
 unset WINELOADER WINESERVER
+# Crash watch: let yabridge name the plugin that killed its Wine host. The
+# preference is read at launch (APM Settings), so toggling needs no rewrite.
+if grep -qx 'CRASH_LOG="off"' "\${XDG_CONFIG_HOME:-\$HOME/.config}/audio-plugin-manager/prefs" 2>/dev/null; then
+  unset YABRIDGE_DEBUG_FILE
+else
+  mkdir -p "\$HOME/.local/state/audio-plugin-manager"
+  export YABRIDGE_DEBUG_FILE="\$HOME/.local/state/audio-plugin-manager/yabridge.log"
+fi
 # gdk-pixbuf 2.42 .cur decoder (fix-reaper-cursors.sh), needed on X11 and
 # native Wayland so REAPER's arrange-view cursor does not vanish.
 mosquitomarchy_reaper_cursor_lib() {
@@ -88,6 +96,12 @@ wrapper_pins_prefix() {
   local w="$1"
   [[ -f $w ]] || return 1
   grep -qE '^VST_PREFIX="[^"]+"' "$w" 2>/dev/null
+}
+
+wrapper_sets_crash_log() {
+  local w="$1"
+  [[ -f $w ]] || return 1
+  grep -qF 'YABRIDGE_DEBUG_FILE=' "$w" 2>/dev/null
 }
 
 wrapper_has_prelaunch() {
@@ -123,7 +137,7 @@ mosquitomarchy_apply_daw_wine_runtime() {
     local rbin="" w="$HOME/.local/bin/reaper-launch"
     [[ -x /usr/lib/REAPER/reaper ]] && rbin=/usr/lib/REAPER/reaper || rbin=/opt/REAPER/reaper
     if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w" \
-       || ! wrapper_has_prelaunch "$w" reaper; then
+       || ! wrapper_sets_crash_log "$w" || ! wrapper_has_prelaunch "$w" reaper; then
       mkdir -p "$HOME/.local/bin"
       if mosquitomarchy_write_daw_wrapper "$w" "$rbin" "" reaper; then
         changed=1
@@ -135,7 +149,8 @@ mosquitomarchy_apply_daw_wine_runtime() {
 
   if [[ -x /usr/bin/bitwig-studio ]]; then
     local w="$HOME/.local/bin/bitwig-studio"
-    if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w"; then
+    if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w" \
+       || ! wrapper_sets_crash_log "$w"; then
       if mosquitomarchy_write_daw_wrapper "$w" /usr/bin/bitwig-studio noscale ""; then
         changed=1
       else
@@ -148,7 +163,8 @@ mosquitomarchy_apply_daw_wine_runtime() {
   local live="$data/ableton-live-12/push3_opt/push3"
   if [[ -x $live/AbletonLive12 ]]; then
     local w="$HOME/.local/bin/ableton-live-native"
-    if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w"; then
+    if ! mosquitomarchy_daw_wrapper_points_at "$w" "$dir" || ! wrapper_pins_prefix "$w" \
+       || ! wrapper_sets_crash_log "$w"; then
       if mosquitomarchy_write_daw_wrapper "$w" "$live/AbletonLive12" noscale ""; then
         changed=1
       else
