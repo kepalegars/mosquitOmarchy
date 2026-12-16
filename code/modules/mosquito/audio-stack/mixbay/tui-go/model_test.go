@@ -510,9 +510,12 @@ func TestEvoPresetSearchFiltersAndClears(t *testing.T) {
 		t.Fatal("clearing the search should restore every preset")
 	}
 	m.evo.fileCursor = 0
-	m.evoPickerKey("D")
+	if cmd := m.evoPickerKey("D"); cmd != nil || m.top() == scrConfirm {
+		t.Fatalf("uppercase D must not delete a preset, top=%v", m.top())
+	}
+	m.evoPickerKey("d")
 	if m.top() != scrConfirm {
-		t.Fatalf("D on a preset should ask for confirmation, top=%v", m.top())
+		t.Fatalf("d on a preset should ask for confirmation, top=%v", m.top())
 	}
 	m.evo.mode = 1
 	m.evoPickerKey("ctrl+k")

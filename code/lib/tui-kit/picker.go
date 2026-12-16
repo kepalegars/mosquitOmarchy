@@ -527,8 +527,16 @@ func pickerSearchNorm(s string) string {
 	return b.String()
 }
 
-func pickerItemSearchText(it PickerItem) string {
-	return pickerSearchNorm(it.Display + " " + it.Sub + " " + it.Suffix + " " + it.Search)
+// SearchNorm is the query normalisation every mosquito search uses: lowercase,
+// letters and digits only, so spacing and punctuation never matter.
+func SearchNorm(s string) string { return pickerSearchNorm(s) }
+
+// SearchMatch reports whether text matches query with the Picker's rules. An
+// empty query matches everything. Hand-rolled pickers (mixbay's EVO preset
+// list) use it so ctrl+k behaves the same there.
+func SearchMatch(text, query string) bool {
+	q := pickerSearchNorm(query)
+	return q == "" || strings.Contains(pickerSearchNorm(text), q)
 }
 
 func (p Picker) listItemsFrom(items []PickerItem) []list.Item {
@@ -549,13 +557,12 @@ func (p Picker) applySearch(jumpFirst bool) Picker {
 		if src == nil {
 			src = p.allItems
 		}
-		q := pickerSearchNorm(p.searchQuery)
 		items = make([]PickerItem, 0, len(src))
 		for _, it := range src {
 			if it.Section || it.Heading {
 				continue
 			}
-			if strings.Contains(pickerItemSearchText(it), q) {
+			if SearchMatch(it.Display+" "+it.Sub+" "+it.Suffix+" "+it.Search, p.searchQuery) {
 				items = append(items, it)
 			}
 		}

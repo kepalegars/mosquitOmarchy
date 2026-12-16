@@ -1485,13 +1485,34 @@ prefix_backup_restore_full() { # <archive> <prefix>
   ok "prefix restored. Previous state kept at: $tmp"
 }
 
-prefix_backup_delete() { # <archive>
+prefix_backup_delete() { # <archive> permanent; retention prune only
   local archive dir
   dir="$(prefix_backup_dir)"
   archive="$(realpath -m "$1")"
   [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix snapshot: $archive"; return 1; }
   rm -f "$archive" "$(prefix_backup_sidecar "$archive")"
   ok "backup deleted: $archive"
+}
+
+# The TUI's delete key parks a snapshot in the quarantine instead of destroying
+# it: archive and sidecar move together, nothing is removed until the user
+# empties the quarantine.
+prefix_backup_quarantine() { # <archive>
+  local archive dir side qbase qdir
+  dir="$(prefix_backup_dir)"
+  archive="$(realpath -m "$1")"
+  [[ $archive == "$dir"/* && -f $archive ]] || { warn "not a Mixbay prefix snapshot: $archive"; return 1; }
+  qbase="$HOME/.cache/audio-plugin-manager-quarantine"
+  mkdir -p "$qbase" || return 1
+  qdir="$(mktemp -d "$qbase/$(date +%Y%m%d-%H%M%S)-prefix-snapshot.XXXXXX")" || return 1
+  side="$(prefix_backup_sidecar "$archive")"
+  if ! mv "$archive" "$qdir/"; then
+    rmdir "$qdir" 2>/dev/null
+    warn "could not quarantine $archive"
+    return 1
+  fi
+  [[ -f $side ]] && mv "$side" "$qdir/" || true
+  ok "snapshot moved to quarantine: $archive -> $qdir (nothing is destroyed; empty the quarantine to reclaim the space)"
 }
 
 prefix_backup_log() { # <archive>

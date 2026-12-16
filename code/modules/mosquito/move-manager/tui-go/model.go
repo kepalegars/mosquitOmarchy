@@ -513,9 +513,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if idx < 0 {
 			idx = 0
 		}
+		oldPicker := m.mainPicker
 		m.mainPicker = newNavPicker("", items).SetSize(m.mainContentSize()).
-			SetHelpKeys(key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")))
-		m.mainPicker = m.mainPicker.SelectIndex(idx)
+			SetHelpKeys(key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))).
+			carrySearch(oldPicker)
+		if !oldPicker.Searching() {
+			m.mainPicker = m.mainPicker.SelectIndex(idx)
+		}
 		if m.top() == scrSettings {
 			m.rebuildSettingsPicker()
 		}

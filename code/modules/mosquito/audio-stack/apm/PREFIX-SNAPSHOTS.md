@@ -182,7 +182,8 @@ existing log viewer (`scrInfo`).
 - Sidecar `<name>.json`: the manifest plus `archive`, `bytes`, `source_bytes`,
   so the list screen never opens an archive.
 - Actions: `prefix-backup-list`, `prefix-backup-create <prefix> <label> [scope]`,
-  `prefix-backup-restore <archive>`, `prefix-backup-delete <archive>`,
+  `prefix-backup-restore <archive>`, `prefix-backup-delete <archive>` (moves
+  the snapshot to the quarantine; `prefix_backup_quarantine`),
   `prefix-backup-log <archive>` (grouped list rendered from the manifest).
 
 ## Menu placement
@@ -217,8 +218,12 @@ and the prefix pickers only look at prefixes the state log names.
 - **Wine prefix snapshots…**: list, newest first, one row per snapshot:
   `2026-12-14 11:42 · before-install · plugins · 4.1 GB · 12 entries`.
   Keys: `Enter` log, `r` restore (confirm, then stream, then log), `d` delete
-  (confirm), `Esc` back. Deleting the last snapshot returns to the Wine menu. No checkbox/multi-select: deleting several snapshots at
-  once is not worth the state.
+  (confirm; the archive and sidecar move to
+  `~/.cache/audio-plugin-manager-quarantine/<time>-prefix-snapshot.XXXXXX`,
+  nothing is destroyed — "Empty the quarantine" in Settings deletes them and
+  says how many prefix snapshots it holds), `Esc` back. Deleting the last snapshot returns to the Wine menu. No checkbox/multi-select: deleting several snapshots at
+  once is not worth the state. Retention pruning (`BACKUP_KEEP`/cap) still
+  removes old snapshots permanently and never quarantines them.
 - Per-plugin detail popup: no snapshot row in this slice. Snapshotting a single
   plugin is what quarantine already does.
 

@@ -326,7 +326,7 @@ func (m model) libraryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.libraryTab == libInstalled {
 			return m.exportSelected()
 		}
-	case "d", "D":
+	case "d":
 		if m.libraryTab == libInstalled {
 			cmd := m.promptUninstall(m.actionIDs())
 			return m, cmd

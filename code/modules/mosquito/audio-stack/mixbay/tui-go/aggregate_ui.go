@@ -1515,7 +1515,7 @@ func (m model) aggregateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.confirmAggregateToggle(name)
 		}
 	}
-	if k == "d" || k == "D" {
+	if k == "d" {
 		if name, ok := m.selectedAggregate(); ok {
 			if m.aggregate.info.Locked && !m.aggregate.info.Unlocked {
 				m.toast, _ = m.toast.SetWarn("Aggregate devices are locked by Live Mode")

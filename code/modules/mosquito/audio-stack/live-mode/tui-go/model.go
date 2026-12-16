@@ -665,11 +665,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.settings.CloseAppsList = append(m.settings.CloseAppsList, name)
 			}
-			midx := m.appsPicker.Index()
+			old := m.appsPicker
 			m.appsPicker = tuikit.NewPicker("",
 				m.settings.allAppItems(),
-			).SetSize(m.contentSize())
-			m.appsPicker = m.appsPicker.SelectIndex(midx)
+			).SetSize(m.contentSize()).
+				WithSearchState(old.Searching(), old.SearchQuery()).
+				SelectValue(old.SelectedValue())
 			return m, nil
 		}
 		return m, nil

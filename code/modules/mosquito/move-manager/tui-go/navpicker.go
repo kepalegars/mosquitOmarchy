@@ -35,6 +35,22 @@ func (p navPicker) WithSearchState(open bool, query string) navPicker {
 	return p
 }
 
+// carrySearch keeps an open ctrl+k search (and its selected row) across a
+// picker rebuild, the way the main TUI, APM and live-mode do.
+func (p navPicker) carrySearch(old navPicker) navPicker {
+	if !old.Searching() {
+		return p
+	}
+	p = p.WithSearchState(true, old.SearchQuery())
+	sel := old.SelectedValue()
+	for i, it := range p.Items() {
+		if it.Value == sel {
+			return p.SelectIndex(i)
+		}
+	}
+	return p
+}
+
 func (p navPicker) Update(msg tea.Msg) (navPicker, tea.Cmd) {
 	var cmd tea.Cmd
 	p.Picker, cmd = p.Picker.Update(msg)

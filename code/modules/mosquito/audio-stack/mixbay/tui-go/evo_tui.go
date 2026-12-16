@@ -227,9 +227,8 @@ func (u *evoUI) setWindow(w int) {
 // search, then the "new preset" row (len(fileList)) in save mode.
 func (u *evoUI) pickerVisible() []int {
 	out := make([]int, 0, len(u.fileList)+1)
-	q := strings.ToLower(u.fileQuery)
 	for i, f := range u.fileList {
-		if q == "" || strings.Contains(strings.ToLower(f), q) {
+		if tuikit.SearchMatch(f, u.fileQuery) {
 			out = append(out, i)
 		}
 	}
@@ -2773,7 +2772,7 @@ func (m *model) evoPickerKey(k string) tea.Cmd {
 	case "tab":
 		u.pickerMove(1, true)
 		moved = true
-	case "d", "D":
+	case "d":
 		if u.mode != 2 || u.renaming {
 			return nil
 		}

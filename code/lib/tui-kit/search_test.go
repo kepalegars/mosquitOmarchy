@@ -202,3 +202,19 @@ func TestPickerSearchWithSearchStateRestoredAndFiltered(t *testing.T) {
 		t.Fatalf("filtered rows = %+v selected = %q", p.Items(), p.SelectedValue())
 	}
 }
+
+func TestSearchMatchIgnoresCaseAndPunctuation(t *testing.T) {
+	for _, tc := range []struct {
+		text, query string
+		want        bool
+	}{
+		{"FabFilter Pro-Q 4", "pro q", true},
+		{"FabFilter Pro-Q 4", "PROQ4", true},
+		{"Sublab XL", "beta", false},
+		{"anything", "", true},
+	} {
+		if got := SearchMatch(tc.text, tc.query); got != tc.want {
+			t.Errorf("SearchMatch(%q, %q) = %v, want %v", tc.text, tc.query, got, tc.want)
+		}
+	}
+}

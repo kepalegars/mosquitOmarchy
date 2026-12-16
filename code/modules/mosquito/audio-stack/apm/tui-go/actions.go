@@ -163,6 +163,7 @@ type Status struct {
 	DownloadsDir           string   `json:"downloads_dir"`
 	WizardDone             bool     `json:"wizard_done"`
 	QuarantineEntries      int      `json:"quarantine_entries"`
+	QuarantineSnapshots    int      `json:"quarantine_prefix_snapshots"`
 	DefaultPrefix          string   `json:"default_prefix"`
 	DefaultPrefixSet       string   `json:"default_prefix_set"`
 	AutoGuiInput           bool     `json:"auto_gui_input"`
