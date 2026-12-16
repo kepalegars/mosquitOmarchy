@@ -62,7 +62,7 @@ Last reviewed: 2026-11-03.
       `install_plugin` takes a `before-install` snapshot right before it runs
       a Windows installer; `uninstall_target` takes a
       `before-uninstall-<plugin>` snapshot right before it runs the vendor
-      uninstaller, shares one snapshot across a multi-plugin suite for 60 s,
+      uninstaller, shares one snapshot across a multi-plugin suite for 15 s,
       and names the archive after the plugin. Native plugins never reach
       either path. A failed snapshot warns and the install/uninstall
       continues; scope, compression and keep-N apply. The manual menu row

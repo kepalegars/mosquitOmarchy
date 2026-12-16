@@ -283,7 +283,7 @@ compression and keep-N rules are the same as a manual snapshot.
 When `Snapshot before each uninstall` is on (default off),
 `uninstall_target` takes a snapshot right before it runs the vendor
 uninstaller, with the plugin name in the label and archive filename
-(`before-uninstall-<plugin>`). A 60 s skip window prevents a multi-plugin
+(`before-uninstall-<plugin>`). A 15 s skip window prevents a multi-plugin
 suite from taking one archive per plugin; the first label wins for the suite.
 A failed snapshot warns and the uninstall continues.
 

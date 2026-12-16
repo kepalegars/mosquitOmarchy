@@ -1450,8 +1450,8 @@ prefix_backup_uninstall_stamp_file() {
 # A multi-plugin suite runs several targets back to back: one snapshot protects
 # the whole prefix until the short window expires.
 prefix_backup_recent_uninstall() { # <prefix> -> 0 when a recent snapshot covers it
-  local prefix="${1%/}" window="${APM_BEFORE_UNINSTALL_WINDOW:-60}" stamp last_ts last_prefix now
-  case "$window" in ''|*[!0-9]*) window=60 ;; esac
+  local prefix="${1%/}" window="${APM_BEFORE_UNINSTALL_WINDOW:-15}" stamp last_ts last_prefix now
+  case "$window" in ''|*[!0-9]*) window=15 ;; esac
   (( window > 0 )) || return 1
   stamp="$(prefix_backup_uninstall_stamp_file)"
   [[ -f $stamp ]] || return 1
