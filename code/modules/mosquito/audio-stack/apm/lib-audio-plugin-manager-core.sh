@@ -1443,27 +1443,16 @@ prefix_backup_uninstall_plugin_name() { # <pick> -> plugin name used in the labe
   printf '%s\n' "${name:-plugin}"
 }
 
-prefix_backup_uninstall_stamp_file() {
-  printf '%s\n' "$(dirname "$(prefix_backup_dir)")/before-uninstall.stamp"
-}
-
-# A multi-plugin suite runs several targets back to back: one snapshot protects
-# the whole prefix until the short window expires.
-prefix_backup_recent_uninstall() { # <prefix> -> 0 when a recent snapshot covers it
-  local prefix="${1%/}" window="${APM_BEFORE_UNINSTALL_WINDOW:-15}" stamp last_ts last_prefix now
-  case "$window" in ''|*[!0-9]*) window=15 ;; esac
-  (( window > 0 )) || return 1
-  stamp="$(prefix_backup_uninstall_stamp_file)"
-  [[ -f $stamp ]] || return 1
-  IFS=$'\t' read -r last_ts last_prefix < "$stamp" || return 1
-  [[ ${last_prefix%/} == "$prefix" && $last_ts =~ ^[0-9]+$ ]] || return 1
-  now="$(date +%s)"
-  (( now >= last_ts && now - last_ts < window ))
+# One batch uninstalls several targets back to back: the first target snapshots
+# the prefix, later targets in the same batch reuse it.
+prefix_backup_uninstall_seen() { # <prefix> -> 0 when this batch already snapshotted it
+  local prefix="${1%/}"
+  [[ -n ${APM_BEFORE_UNINSTALL_SEEN:-} && $APM_BEFORE_UNINSTALL_SEEN == *"|$prefix|"* ]]
 }
 
 prefix_backup_before_uninstall() { # <prefix> <plugin name>
-  local prefix="${1%/}" plugin="${2:-plugin}" label base n=2 archive stamp
-  prefix_backup_recent_uninstall "$prefix" && return 0
+  local prefix="${1%/}" plugin="${2:-plugin}" label base n=2 archive
+  prefix_backup_uninstall_seen "$prefix" && return 0
   label="before-uninstall-$plugin"
   base="$label"
   while prefix_backup_label_taken "$prefix" "$label"; do
@@ -1473,8 +1462,8 @@ prefix_backup_before_uninstall() { # <prefix> <plugin name>
   msg "Snapshotting $(basename "$prefix") before uninstalling $plugin…" >&2
   if archive="$(APM_BACKUP_FORCE=1 prefix_backup_create "$prefix" "$label")"; then
     msg "snapshot kept: $(basename "$archive")" >&2
-    stamp="$(prefix_backup_uninstall_stamp_file)"
-    mkdir -p "$(dirname "$stamp")" && printf '%s\t%s\n' "$(date +%s)" "$prefix" > "$stamp"
+    APM_BEFORE_UNINSTALL_SEEN="${APM_BEFORE_UNINSTALL_SEEN:-}|$prefix|"
+    export APM_BEFORE_UNINSTALL_SEEN
   else
     warn "could not snapshot the prefix before uninstalling $plugin — continuing" >&2
   fi

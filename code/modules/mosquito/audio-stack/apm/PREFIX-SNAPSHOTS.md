@@ -283,9 +283,9 @@ compression and keep-N rules are the same as a manual snapshot.
 When `Snapshot before each uninstall` is on (default off),
 `uninstall_target` takes a snapshot right before it runs the vendor
 uninstaller, with the plugin name in the label and archive filename
-(`before-uninstall-<plugin>`). A 15 s skip window prevents a multi-plugin
-suite from taking one archive per plugin; the first label wins for the suite.
-A failed snapshot warns and the uninstall continues.
+(`before-uninstall-<plugin>`). A multi-plugin batch takes one snapshot per
+prefix, before its first plugin; later batches take a new one. A failed
+snapshot warns and the uninstall continues.
 
 ## Remaining work
 
@@ -297,7 +297,7 @@ A failed snapshot warns and the uninstall continues.
 5. Done: the two menu rows, the list screen (`scrPrefixBackups`, `r` restore /
    `d` delete / `enter` log), the prefix picker and the label prompt.
 6. Done: auto snapshot before each Windows install and uninstall (settings,
-   plugin-named uninstall archive, shared suite skip window, same retention).
+   plugin-named uninstall archive, one snapshot per batch, same retention).
 
 ## Review of the first slice
 

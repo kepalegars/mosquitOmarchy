@@ -62,8 +62,8 @@ grep -qF "$offdir/unins000.exe" "$FAKE_WINE_LOG" || {
 [[ $(snapshot_count) == 0 ]] || {
   echo "fail: off setting still took a snapshot" >&2; exit 1; }
 
-# On: snapshot before the uninstaller, named after the plugin. Two plugins of
-# one suite in the same batch share a single snapshot window.
+# On: snapshot before the uninstaller, named after the plugin. Two plugins
+# uninstalled in the same batch share a single snapshot.
 run_actions set-backup-before-uninstall yes
 d1="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3/VendorOne"
 d2="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3/VendorTwo"
@@ -87,16 +87,16 @@ archive="$(find "$XDG_STATE_HOME/audio-plugin-manager/prefix-backups" \
 jq -e '.label == "before-uninstall-PluginOne"' "${archive%.tar.zst}.json" >/dev/null || {
   echo "fail: snapshot label does not name the plugin" >&2; exit 1; }
 
-# After the skip window, another uninstall takes a fresh snapshot.
+# A later uninstall batch takes a fresh snapshot.
 d3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3/VendorThree"
 p3="$d3/PluginThree.vst3"
 mkdir -p "$d3"; printf 'three\n' > "$p3"; printf 'three\n' > "$d3/unins000.exe"
-APM_BEFORE_UNINSTALL_WINDOW=0 run_actions uninstall-batch "vst:vst3:$p3" >/dev/null || {
+run_actions uninstall-batch "vst:vst3:$p3" >/dev/null || {
   echo "fail: post-window uninstall failed" >&2; exit 1; }
 [[ $(snapshot_count) == 2 ]] || {
-  echo "fail: expected a fresh snapshot after the window, got $(snapshot_count)" >&2; exit 1; }
+  echo "fail: expected a fresh snapshot for the next batch, got $(snapshot_count)" >&2; exit 1; }
 find "$XDG_STATE_HOME/audio-plugin-manager/prefix-backups" -maxdepth 1 \
   -type f -name '*before-uninstall-PluginThree.tar.zst' | grep -q . || {
   echo "fail: second snapshot not named after its plugin" >&2; exit 1; }
 
-echo 'ok: uninstall snapshots are off by default, named after the plugin and share a suite window'
+echo 'ok: uninstall snapshots are off by default, named after the plugin and one per batch'
