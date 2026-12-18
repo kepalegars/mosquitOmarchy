@@ -9,6 +9,8 @@ ln -s "$(command -v grep)" "$TMP/bin/grep"
 ln -s "$(command -v dirname)" "$TMP/bin/dirname"
 ln -s "$(command -v readlink)" "$TMP/bin/readlink"
 ln -s "$(command -v wc)" "$TMP/bin/wc"
+ln -s "$(command -v timeout)" "$TMP/bin/timeout"
+ln -s "$(command -v env)" "$TMP/bin/env"
 cat > "$TMP/bin/pacman-conf" <<'SH'
 #!/bin/bash
 case ${1:-} in

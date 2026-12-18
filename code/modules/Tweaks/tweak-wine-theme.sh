@@ -8,7 +8,8 @@ warn(){ printf "${Y} !${N} %s\n" "$*"; }
 err(){ printf "${R} ✗${N} %s\n" "$*" >&2; }
 
 REAL_HOME="${HOME}"
-STATE_DIR="$REAL_HOME/.local/state/mosquitomarchy/wine-theme"
+STATE_HOME="${XDG_STATE_HOME:-$REAL_HOME/.local/state}"
+STATE_DIR="$STATE_HOME/mosquitomarchy/wine-theme"
 MODE_FILE="$STATE_DIR/mode"
 BACKUP_DIR="$STATE_DIR/backups"
 HOOK_DIR="${XDG_CONFIG_HOME:-$REAL_HOME/.config}/omarchy/hooks/theme-set.d"
@@ -31,7 +32,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 theme_mode(){
-  local toml="$REAL_HOME/.local/state/omarchy/current/theme/colors.toml"
+  local toml="$STATE_HOME/omarchy/current/theme/colors.toml"
   if [[ -r $toml ]]; then
     awk -F'"' '/^[[:space:]]*mode[[:space:]]*=/{print $2; exit}' "$toml"
   fi
@@ -183,8 +184,20 @@ while i < n:
     i += 1
 
 if changed:
-    with open(reg, "w", encoding="utf-8", errors="surrogateescape") as fh:
-        fh.writelines(out)
+    import os, tempfile
+    st = os.stat(reg)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(reg), prefix=".user.reg.", suffix=".tmp")
+    try:
+        os.fchmod(fd, st.st_mode & 0o7777)
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as fh:
+            fh.writelines(out)
+        os.replace(tmp, reg)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 print("changed" if changed else "unchanged")
 PY
 }
@@ -250,11 +263,16 @@ apply(){
   printf '%s\n' "$mode" > "$MODE_FILE"
 
   mkdir -p "$HOOK_DIR"
+  local self_esc="$SELF"
+  self_esc="${self_esc//\\/\\\\}"
+  self_esc="${self_esc//\"/\\\"}"
+  self_esc="${self_esc//\$/\\\$}"
+  self_esc="${self_esc//\`/\\\`}"
   cat > "$HOOK_FILE" <<EOF
 #!/usr/bin/env bash
 # Installed by mosquitOmarchy (tweak-wine-theme.sh): keep native Wine windows on
 # the desktop's dark/light palette after every Omarchy theme change.
-exec "$SELF" --quiet
+exec "$self_esc" --quiet
 EOF
   chmod +x "$HOOK_FILE"
 

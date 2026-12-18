@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/marker-strip.bash"
+
 HYPR_DIALOG_MARK="-- >>> mosquito-dialogs"
 
 HYPR_DIALOG_WORDS=(
@@ -97,7 +99,7 @@ hypr_dialogs_remove(){
   local app="$1" f
   f="$(hypr_dialogs_file)"
   [[ -f $f ]] || return 0
-  sed -i "/^${HYPR_DIALOG_MARK}-${app} >>>/,/^-- <<< mosquito-dialogs-${app} <<</d" "$f"
+  marker_strip "$f" "${HYPR_DIALOG_MARK}-${app} >>>" "-- <<< mosquito-dialogs-${app} <<<"
 }
 
 hypr_dialogs_status(){

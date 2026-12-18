@@ -60,7 +60,7 @@ confirm() {
 	fi
 }
 
-vm_installed() { [[ -f $OMPOSE ]]; }
+vm_installed() { [[ -f $COMPOSE ]]; }
 
 run_omarchy_install() {
   if ! command -v omarchy-windows-vm >/dev/null 2>&1; then

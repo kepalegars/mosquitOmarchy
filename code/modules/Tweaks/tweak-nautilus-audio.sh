@@ -5,12 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../../lib/common.bash"
 
-MAKESFZ_URL="https://raw.githubusercontent.com/rock-hopper/makesfz/master/makesfz"
+MAKESFZ_URL="${MAKESFZ_URL:-https://raw.githubusercontent.com/rock-hopper/makesfz/f060c4b4c6f2d547f0f45d02375ad14f912b3e1c/makesfz}"
+MAKESFZ_SHA256="${MAKESFZ_SHA256:-1fae25903d3bcd54fb38b88077a96ccb04aac81f3140ab1c57f978f56336c040}"
 BIN_DIR="$HOME/.local/bin"
 MAKESFZ="$BIN_DIR/makesfz"
 CONVERT_BIN="$BIN_DIR/mosquitomarchy-audio-convert"
 TUI_DIR="$SCRIPT_DIR/nautilus-audio/tui-go"
-NAUTILUS_DIR="$HOME/.local/share/nautilus/scripts"
+NAUTILUS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nautilus/scripts"
 PACPL_SCRIPT="$NAUTILUS_DIR/Convert Audio (PACPL)"
 SFZ_SCRIPT="$NAUTILUS_DIR/Make SFZ"
 MARK="# managed by mosquitOmarchy (tweak-nautilus-audio)"
@@ -50,7 +51,8 @@ install_makesfz() {
   local tmp
   tmp="$(mktemp "$BIN_DIR/.makesfz.XXXXXX")"
   if curl -fsSL --max-time 30 "$MAKESFZ_URL" -o "$tmp" \
-     && [[ -s $tmp ]] && head -1 "$tmp" | grep -q 'bash'; then
+     && [[ -s $tmp ]] && head -1 "$tmp" | grep -q 'bash' \
+     && printf '%s  %s\n' "$MAKESFZ_SHA256" "$tmp" | sha256sum -c --status -; then
     chmod 755 "$tmp"
     mv -f "$tmp" "$MAKESFZ"
     ok "makesfz: $MAKESFZ"

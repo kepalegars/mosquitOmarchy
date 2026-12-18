@@ -12,15 +12,18 @@ TUI_TMP_OUT="${TUI_TMP_OUT:-}"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 TUI_BIN="$BIN_DIR/mosquitomarchy-tui"
 DISPATCHER_DST="$BIN_DIR/mosquitomarchy"
-HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+HYPR_DIR="$CONFIG_DIR/hypr"
 HYPRLAND="$HYPR_DIR/hyprland.lua"
 FLOAT_BEGIN="-- >>> mosquitomarchy-tui-floating >>>"
 FLOAT_END="-- <<< mosquitomarchy-tui-floating <<<"
-SHELL_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
+SHELL_JSON="$CONFIG_DIR/omarchy/shell.json"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy"
-HOOK_DIR="$HOME/.config/omarchy/hooks/post-boot.d"
+HOOK_DIR="$CONFIG_DIR/omarchy/hooks/post-boot.d"
 HOOK_FILE="$HOOK_DIR/zzz-mosquitomarchy-update-check"
-APPS_DIR="$HOME/.local/share/applications"
+POST_HOOK="$CONFIG_DIR/omarchy/hooks/post-update.d/zzz-mosquitomarchy-plugin-clones"
+APPS_DIR="$DATA_DIR/applications"
 MOSQ_APP_DIR="$REPO/code/main tui"
 ACTIONS_SRC="$MOSQ_APP_DIR/mosquitomarchy-actions"
 AGENT_CRASH_SRC="$MOSQ_APP_DIR/mosquitomarchy-agent-crash"
@@ -202,13 +205,15 @@ install_post_boot_hook() {
     return 0
   fi
   warn "mosquitomarchy-update module unavailable — minimal hook instead."
+  local hook_actions="$BIN_DIR/mosquitomarchy-actions"
   mkdir -p "$HOOK_DIR"
-  cat > "$HOOK_FILE" <<'HOOK'
+  cat > "$HOOK_FILE" <<HOOK
 #!/usr/bin/env bash
 # mosquitOmarchy update-check (minimal fallback): notify when the GitHub
 # scripts have moved ahead of the local clone.
 command -v omarchy >/dev/null || exit 0
-"$HOME/.local/bin/mosquitomarchy" --status 2>/dev/null | jq -e '.updateAvailable' >/dev/null 2>&1 \
+command -v jq >/dev/null || exit 0
+"$hook_actions" update-check 2>/dev/null | jq -e '.repo_update or ((.modules // []) | length > 0)' >/dev/null 2>&1 \
   && omarchy-notification-send --urgency low "update available for mosquitomarchy" "click this to open the update page" --exec mosquitomarchy --update \
   || true
 HOOK
@@ -238,8 +243,8 @@ install_menu_entry() {
 strip_shell_entry() {
   [[ -f $SHELL_JSON ]] || return 0
   grep -qF 'install.mosquitomarchy' "$SHELL_JSON" || return 0
-  python3 - "$SHELL_JSON" <<'PY'
-import json, os, sys
+  if python3 - "$SHELL_JSON" <<'PY'
+import json, os, stat, sys, tempfile
 p = sys.argv[1]
 try:
     with open(p) as fh:
@@ -255,11 +260,22 @@ for side in ("left", "center", "right"):
         removed += 1
 if not removed:
     sys.exit(0)
-with open(p, "w") as fh:
-    json.dump(data, fh, indent=2)
-    fh.write("\n")
+d = os.path.dirname(os.path.abspath(p))
+fd, tmp = tempfile.mkstemp(prefix=".shell.json.", dir=d)
+try:
+    with os.fdopen(fd, "w") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, stat.S_IMODE(os.stat(p).st_mode))
+    os.replace(tmp, p)
+except BaseException:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PY
-  if [[ $? == 0 ]]; then
+  then
     ok "Removed the dangling 'install.mosquitomarchy' bar entry (it pointed at a deleted .desktop)."
   else
     warn "Could not clean the stale 'install.mosquitomarchy' entry from shell.json."
@@ -267,7 +283,7 @@ PY
 }
 
 menu_entry_present() {
-  local menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  local menu="$CONFIG_DIR/omarchy/extensions/omarchy-menu.jsonc"
   [[ -f $menu ]] || return 1
   grep -qF '"setup.mosquito"' "$menu"
 }
@@ -283,6 +299,7 @@ do_status() {
   echo "dispatcher      : $([[ -x $DISPATCHER_DST ]] && echo "present" || echo absent)"
   echo "hyprland float   : $(grep -qF -e "$FLOAT_BEGIN" "$HYPRLAND" 2>/dev/null && echo installed || echo absent)"
   echo "post-boot hook   : $([[ -x $HOOK_FILE ]] && echo installed || echo absent)"
+  echo "post-update hook : $([[ -x $POST_HOOK ]] && echo installed || echo absent)"
   echo "menu entry       : $(menu_entry_present && echo "registered (Setup ▸ mosquito)" || echo "ABSENT — run the 'mosquitomarchy' module")"
   if [[ -f $SHELL_JSON ]] && grep -qF 'install.mosquitomarchy' "$SHELL_JSON"; then
     echo "stale bar entry  : YES — shell.json still asks for install.mosquitomarchy (no such .desktop)"
@@ -302,23 +319,19 @@ do_remove() {
     "$HOME/.agents/skills/mosquitomarchy-crash" && ok "Backend/crash links removed."
   rm -f "$APPS_DIR/install.mosquitomarchy.desktop" && update-desktop-database "$APPS_DIR" 2>/dev/null || true
   ok "Desktop entry removed."
-  local menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
+  local menu="$CONFIG_DIR/omarchy/extensions/omarchy-menu.jsonc"
   local ms="// >>> mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
   local me="// <<< mosquitOmarchy - mosquitOmarchy setup (managed by mosquitomarchy-setup.sh)"
   if [[ -f $menu ]] && grep -qF "$ms" "$menu"; then
-    local tmp; tmp="$(mktemp)"
-    awk -v s="$ms" -v e="$me" '$0==s{inb=1;next} $0==e{inb=0;next} !inb{print}' "$menu" > "$tmp" && mv "$tmp" "$menu"
+    marker_strip "$menu" "$ms" "$me"
     omarchy menu refresh >/dev/null 2>&1 || true
     ok "Omarchy menu entry removed."
   fi
   strip_shell_entry
   ok "Shell entry removed."
-  rm -f "$HOOK_FILE" && ok "Post-boot hook removed."
+  rm -f "$HOOK_FILE" "$POST_HOOK" && ok "Update hooks removed."
   if [[ -f $HYPRLAND ]] && grep -qF -e "$FLOAT_BEGIN" "$HYPRLAND"; then
-    local tmp; tmp="$(mktemp)"
-    awk -v b="$FLOAT_BEGIN" -v e="$FLOAT_END" '
-      $0~b {inb=1; next} $0~e {inb=0; next} !inb {print}
-    ' "$HYPRLAND" > "$tmp" && mv "$tmp" "$HYPRLAND"
+    marker_strip "$HYPRLAND" "$FLOAT_BEGIN" "$FLOAT_END"
     hyprctl reload >/dev/null 2>&1 || true
     ok "Hyprland float rule removed."
   fi

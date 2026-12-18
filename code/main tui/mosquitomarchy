@@ -23,12 +23,11 @@ if [[ ! -x $TUI ]]; then
   exit 1
 fi
 
-REBUILD_FLAG="$HOME/.local/state/mosquitomarchy/rebuild-pending"
+REBUILD_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/rebuild-pending"
 if [[ ${1:-} != "--status" && ${1:-} != "status" && -f $REBUILD_FLAG && -n $_REPO ]]; then
-  rm -f "$REBUILD_FLAG"
   LOG="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/rebuild.log"
   if GUI_RUN_EXEC=1 MQ_TUI_NO_ELEVATE=1 bash "$_REPO/code/main tui/install-tui.sh" -y >"$LOG" 2>&1; then
-    :
+    rm -f "$REBUILD_FLAG"
   else
     echo "mosquitomarchy: rebuild failed (see $LOG) — launching the previous build." >&2
   fi

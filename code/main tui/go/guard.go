@@ -11,10 +11,18 @@ func liveGuardActive() bool {
 	if err != nil {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(home, ".local", "state", "live-mode", "active")); err != nil {
+	stateDir := os.Getenv("XDG_STATE_HOME")
+	if stateDir == "" {
+		stateDir = filepath.Join(home, ".local", "state")
+	}
+	configDir := os.Getenv("XDG_CONFIG_HOME")
+	if configDir == "" {
+		configDir = filepath.Join(home, ".config")
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "live-mode", "active")); err != nil {
 		return false
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".config", "live-mode", "settings"))
+	data, err := os.ReadFile(filepath.Join(configDir, "live-mode", "settings"))
 	if err != nil {
 		return true // absent settings mean the guard's default: on
 	}

@@ -3991,7 +3991,7 @@ un_shared_menu(){
 }
 
 uninstall_module(){
-  local id="$1"
+  local id="$1" rc=0
   if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
     sudo -n -v >/dev/null 2>&1 || true
   fi
@@ -4043,15 +4043,20 @@ handbrake) un_handbrake ;;
     mixbay) un_mixbay ;;
     mosquitomarchy) un_mosquitomarchy ;;
     *) err "Unknown module: $id"; return 1 ;;
-  esac
+  esac || rc=$?
   if [[ -f "$SCRIPT_DIR/code/lib/hypr-tui.sh" ]]; then
     bash "$SCRIPT_DIR/code/lib/hypr-tui.sh" verify || warn "Hyprland config needs attention after uninstalling $id"
   fi
-  if [[ $pre == ok || $pre == partial ]]; then
-    record_excluded "$id"
+  if ((rc == 0)); then
+    if [[ $pre == ok || $pre == partial ]]; then
+      record_excluded "$id"
+    fi
+    rm -f "$(update_baseline_file "$id" 2>/dev/null || true)" 2>/dev/null || true
+  else
+    err "Uninstall of '$id' failed — its state was left as it was."
   fi
-  rm -f "$(update_baseline_file "$id" 2>/dev/null || true)" 2>/dev/null || true
   hr
+  return "$rc"
 }
 
 uninstall_chooser(){
@@ -4078,21 +4083,23 @@ uninstall_chooser(){
       done
     fi
   fi
-  [[ ${#selected[@]} == 0 ]] && { warn "Nothing selected."; return 1; }
+  [[ ${#selected[@]} == 0 ]] && { warn "Nothing selected."; return 0; }
   echo "Uninstalling: ${selected[*]}"
   read -rp "Confirm? [y/N] " r
-  [[ ${r:-n} =~ ^[oOyY] ]] || { warn "Cancelled."; return 1; }
-  local id
-  for id in "${selected[@]}"; do uninstall_module "$id"; done
+  [[ ${r:-n} =~ ^[oOyY] ]] || { warn "Cancelled."; return 0; }
+  local id failed=0
+  for id in "${selected[@]}"; do uninstall_module "$id" || failed=$((failed + 1)); done
   un_shared_menu
+  ((failed == 0)) || { err "$failed module(s) failed to uninstall."; return 1; }
 }
 
 uninstall_all(){
   info "Uninstalling ALL modules"
   if (( ! PURGE )); then warn "Data (VST/VM/prefixes) kept. Add --purge to delete everything."; fi
-  local row
-  for row in "${MODULES[@]}"; do uninstall_module "${row%%:*}"; done
+  local row failed=0
+  for row in "${MODULES[@]}"; do uninstall_module "${row%%:*}" || failed=$((failed + 1)); done
   un_shared_menu
+  ((failed == 0)) || { err "$failed module(s) failed to uninstall."; return 1; }
 }
 
 RESULTS=()
@@ -5120,10 +5127,10 @@ main(){
     hr; msg "Per-module uninstall"
     if ((YES)); then
       uninstall_all
-      exit 0
+      exit $?
     fi
-    uninstall_chooser || true
-    exit 0
+    uninstall_chooser
+    exit $?
   fi
 
   ((YES)) && install_menu_entry

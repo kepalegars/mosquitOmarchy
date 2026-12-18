@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 
 mosquitomarchy_nspa_wine_dir() {
-  local c d
+  local c d found=""
   for c in "$HOME"/.local/opt/wine-d2d1-nspa-*/bin; do
     [[ -x $c/wine ]] || continue
     d="$(basename "$(dirname "$c")")"
     [[ $d =~ ^wine-d2d1-nspa-[0-9]+(\.[0-9]+)*$ ]] || continue
-    mosquitomarchy_nspa_wine_dir="$c"
+    found="$c"
   done
-  printf '%s' "${mosquitomarchy_nspa_wine_dir:-}"
+  printf '%s' "$found"
 }
 
 _mosquitomarchy_apm_paths="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../modules/mosquito/audio-stack/apm/apm-paths.bash"
@@ -49,16 +49,20 @@ mosquitomarchy_reaper_cursor_lib() {
 }
 
 mosquitomarchy_write_daw_wrapper() {
-  local w="$1" bin="$2" mode="${3:-}" pre="${4:-}" dir exec_line prefix
+  local w="$1" bin="$2" mode="${3:-}" pre="${4:-}" dir exec_line prefix qdir qbin qprefix
   dir="$(mosquitomarchy_nspa_wine_dir)"
   if [[ -z $dir ]]; then
     return 1
   fi
   prefix="$(mosquitomarchy_vst_prefix)" || prefix=""
+  dq_escape(){ local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//\$/\\\$}; s=${s//\`/\\\`}; printf '%s' "$s"; }
+  qdir="$(dq_escape "$dir")"
+  printf -v qbin '%q' "$bin"
+  qprefix="$(dq_escape "$prefix")"
   if [[ $mode == noscale ]]; then
-    exec_line="exec $bin \"\$@\""
+    exec_line="exec $qbin \"\$@\""
   else
-    exec_line="exec /usr/bin/env -u GDK_SCALE -u GDK_DPI_SCALE -u QT_SCALE_FACTOR $bin \"\$@\""
+    exec_line="exec /usr/bin/env -u GDK_SCALE -u GDK_DPI_SCALE -u QT_SCALE_FACTOR $qbin \"\$@\""
   fi
 
   cat > "$w" <<EOF
@@ -67,7 +71,7 @@ mosquitomarchy_write_daw_wrapper() {
 # Patched wine runtime first in PATH: a DComp VST3 editor (Serum 2) cannot be
 # created under stock wine-staging. Regenerate by re-running the setup, do not
 # hand-edit -- an edit that drops this block turns the crash back on.
-AWINE_DIR="$dir"
+AWINE_DIR="$qdir"
 if [ -x "\$AWINE_DIR/wine" ]; then
   export PATH="\$AWINE_DIR:\$PATH"
 fi
@@ -95,7 +99,7 @@ mosquitomarchy_reaper_cursor_lib
 # falls back to ~/.wine, which is the gaming prefix: no HeartCore, no iZotope
 # Cores, and a patched-runtime re-init that kills yabridge's host and aborts
 # the whole DAW. ~/.wine stays the gaming prefix because that is what it is for.
-VST_PREFIX="$prefix"
+VST_PREFIX="$qprefix"
 if [ -d "\$VST_PREFIX/drive_c" ]; then
   export WINEPREFIX="\$VST_PREFIX"
 fi
@@ -130,7 +134,9 @@ mosquitomarchy_point_desktop_at() {
   local entry="$1" exec_path="$2"
   [[ -f $entry ]] || return 0
   grep -qF "Exec=\"$exec_path\"" "$entry" && return 0
-  sed -i "s|^Exec=.*|Exec=\"$exec_path\" %U|" "$entry"
+  local esc
+  esc="$(printf '%s' "$exec_path" | sed -e 's/[\\&|]/\\&/g')"
+  sed -i "s|^Exec=.*|Exec=\"$esc\" %U|" "$entry"
 }
 
 mosquitomarchy_apply_daw_wine_runtime() {

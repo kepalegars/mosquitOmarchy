@@ -1,14 +1,20 @@
 #!/bin/bash
+set -euo pipefail
 
 echo "=== Fix Omarchy menu (blank rows / empty Apps) ==="
 
-PLUGINS="$HOME/.config/omarchy/plugins"
-SHELL_JSON="$HOME/.config/omarchy/shell.json"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+PLUGINS="$CONFIG_HOME/omarchy/plugins"
+SHELL_JSON="$CONFIG_HOME/omarchy/shell.json"
+MENU_DIR="${MOSQUITOMARCHY_MENU_DIR:-$CONFIG_HOME/omarchy/extensions}"
+MENU="$MENU_DIR/omarchy-menu.jsonc"
 
 removed_any=0
 clone_ids=()
 if command -v omarchy >/dev/null 2>&1; then
   while IFS= read -r id; do
+    [[ -n $id ]] || continue
     clone_ids+=("$id")
     echo "  • Removing cloned menu plugin: $id"
     omarchy plugin remove "$id" --yes >/dev/null 2>&1 || { rm -rf "$PLUGINS/$id"; }
@@ -16,7 +22,7 @@ if command -v omarchy >/dev/null 2>&1; then
   done < <(
     for mf in "$PLUGINS"/*/manifest.json; do
       [[ -f $mf ]] || continue
-      if grep -q '"clonedFrom": *"omarchy.menu"' "$mf" 2>/dev/null; then
+      if grep -Eq '"clonedFrom"[[:space:]]*:[[:space:]]*"omarchy\.menu"' "$mf" 2>/dev/null; then
         basename "$(dirname "$mf")"
       fi
     done
@@ -34,14 +40,32 @@ if command -v omarchy >/dev/null 2>&1; then
   fi
 
   if [[ -f $SHELL_JSON && ${#clone_ids[@]} -gt 0 ]]; then
+    changed=false
     for pattern in "${clone_ids[@]}"; do
-      if grep -q "\"$pattern\"" "$SHELL_JSON" 2>/dev/null; then
-        cp "$SHELL_JSON" "$SHELL_JSON.bak.fix-menu-$(date +%s)"
-        sed -i "s/$pattern/omarchy.menu/g" "$SHELL_JSON"
-        echo "  ✓ Bar reference repainted to omarchy.menu (backup kept)."
+      if grep -qF "\"$pattern\"" "$SHELL_JSON" 2>/dev/null; then
+        changed=true
         break
       fi
     done
+    if [[ $changed == true ]]; then
+      cp "$SHELL_JSON" "$SHELL_JSON.bak.fix-menu-$(date +%s)"
+      python3 - "$SHELL_JSON" "${clone_ids[@]}" <<'PY'
+import json, os, sys
+path, ids = sys.argv[1], sys.argv[2:]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+updated = text
+for cid in ids:
+    updated = updated.replace(json.dumps(cid), json.dumps("omarchy.menu")).replace('"' + cid + '"', '"omarchy.menu"')
+if updated != text:
+    tmp = path + ".fix-menu.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(updated)
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+    os.replace(tmp, path)
+PY
+      echo "  ✓ Bar reference repainted to omarchy.menu (backup kept)."
+    fi
   fi
 
   if omarchy restart shell >/dev/null 2>&1; then
@@ -55,7 +79,6 @@ else
   exit 1
 fi
 
-MENU="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 if [[ -f $MENU ]]; then
   menu_ok=1
@@ -66,15 +89,17 @@ t = re.sub(r'^\s*//[^\n]*', '', t, flags=re.M)
 t = re.sub(r',(\s*[}\]])', r'\1', t)
 json.loads(t)
 PY
-  has_launcher=1; grep -q '"install.mosquitomarchy"' "$MENU" || has_launcher=0
+  has_launcher=1
+  grep -qE '"(setup\.mosquito\.manager|install\.mosquitomarchy)"' "$MENU" || has_launcher=0
   if (( !menu_ok || !has_launcher )); then
     newest="$(ls -1t "$MENU".bak* 2>/dev/null | head -1)"
     if (( !menu_ok )) && [[ -n $newest ]]; then
       cp -f "$newest" "$MENU"
       echo "  ✓ omarchy-menu.jsonc restored from $(basename "$newest")"
+      grep -qE '"(setup\.mosquito\.manager|install\.mosquitomarchy)"' "$MENU" && has_launcher=1
     fi
-    if [[ -f "$REPO/mosquitomarchy-setup.sh" ]] && ! grep -q '"install.mosquitomarchy"' "$MENU"; then
-      ( export GUI_RUN_EXEC=1 MOSQUITOMARCHY_LIB_ONLY=1
+    if [[ -f "$REPO/mosquitomarchy-setup.sh" ]] && (( !has_launcher )); then
+      ( export GUI_RUN_EXEC=1 MOSQUITOMARCHY_LIB_ONLY=1 MOSQUITOMARCHY_MENU_DIR="$MENU_DIR"
         # shellcheck source=/dev/null
         source "$REPO/mosquitomarchy-setup.sh"; install_menu_entry ) >/dev/null 2>&1 \
         && echo "  ✓ mosquitOmarchy menu entry re-registered" \
@@ -91,6 +116,6 @@ if omarchy-shell shell ping >/dev/null 2>&1 || omarchy shell shell ping >/dev/nu
 else
   echo "  ! Shell not reachable yet — wait a few seconds and re-open the menu." >&2
 fi
-desktops=$(find /usr/share/applications "$HOME/.local/share/applications" -name '*.desktop' 2>/dev/null | wc -l)
+desktops=$( { find /usr/share/applications "$DATA_HOME/applications" -name '*.desktop' 2>/dev/null || true; } | wc -l )
 echo "  • $desktops .desktop entries present (Apps should list them again)."
 echo "Fix Omarchy menu done. Open the menu to confirm."

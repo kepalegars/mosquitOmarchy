@@ -29,8 +29,15 @@ status() {
 }
 
 apply() {
-  marker_strip "$HYPR" "$BEGIN" "$END" 2>/dev/null || true
-  cat >>"$HYPR" <<'EOF'
+  local tmp
+  tmp="$(mktemp "$HYPR.XXXXXX")" || return 1
+  cp -- "$HYPR" "$tmp" || { rm -f "$tmp"; return 1; }
+  if ! marker_strip "$tmp" "$BEGIN" "$END"; then
+    rm -f "$tmp"
+    err "Could not safely edit $HYPR — markers are inconsistent; file left unchanged."
+    return 1
+  fi
+  cat >>"$tmp" <<'EOF'
 
 -- >>> mosquito-no-autofocus >>> native focus, no pointer warp
 -- Hyprland decides focus as usual (new window, activation, pointer-follow).
@@ -42,8 +49,14 @@ hl.config({
 -- <<< mosquito-no-autofocus <<<
 EOF
   if command -v luac >/dev/null 2>&1; then
-    luac -p "$HYPR" 2>/dev/null || { err "hyprland.lua is not valid Lua — block left as-is"; return 1; }
+    if ! luac -p "$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      err "hyprland.lua would not be valid Lua — block not applied, file left unchanged."
+      return 1
+    fi
   fi
+  chmod --reference="$HYPR" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$HYPR"
   if command -v hyprctl >/dev/null 2>&1; then
     hyprctl reload >/dev/null 2>&1 || true
     local errors
@@ -54,10 +67,27 @@ EOF
 }
 
 remove() {
-  marker_strip "$HYPR" "$BEGIN" "$END"
-  if command -v luac >/dev/null 2>&1; then
-    luac -p "$HYPR" 2>/dev/null || warn "hyprland.lua did not parse after removal — check it by hand."
+  if ! grep -qF -- "$BEGIN" "$HYPR"; then
+    ok "Nothing to remove — the auto-focus fix is not installed."
+    return 0
   fi
+  local tmp
+  tmp="$(mktemp "$HYPR.XXXXXX")" || return 1
+  cp -- "$HYPR" "$tmp" || { rm -f "$tmp"; return 1; }
+  if ! marker_strip "$tmp" "$BEGIN" "$END"; then
+    rm -f "$tmp"
+    err "Could not safely edit $HYPR — markers are inconsistent; file left unchanged."
+    return 1
+  fi
+  if command -v luac >/dev/null 2>&1; then
+    if ! luac -p "$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      err "hyprland.lua would not be valid Lua — block not removed, file left unchanged."
+      return 1
+    fi
+  fi
+  chmod --reference="$HYPR" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$HYPR"
   command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
   ok "Pointer warps restored (previous Hyprland behaviour)."
 }

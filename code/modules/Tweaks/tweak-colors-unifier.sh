@@ -9,12 +9,14 @@ err(){ printf "${R} ✗${N} %s\n" "$*" >&2; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENGINE="$SCRIPT_DIR/colors-unifier.py"
-STATE_DIR="$HOME/.local/state/mosquitomarchy/colors-unifier"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+STATE_DIR="$STATE_HOME/mosquitomarchy/colors-unifier"
 ACCORD_STATE="$STATE_DIR/accord"
-HOOK_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/hooks/theme-set.d"
+HOOK_DIR="$CONFIG_HOME/omarchy/hooks/theme-set.d"
 HOOK_FILE="$HOOK_DIR/colors-unifier"
 ACCORD_ID="io.github.vonsensey.accord"
-ACCORD_REPO="$HOME/.config/omarchy/plugins/$ACCORD_ID"
+ACCORD_REPO="$CONFIG_HOME/omarchy/plugins/$ACCORD_ID"
 
 STATUS_ONLY=false REMOVE=false QUIET=false NO_PROMPT=false
 while [[ $# -gt 0 ]]; do
@@ -89,12 +91,17 @@ restore_accord(){
 
 install_hook(){
   mkdir -p "$HOOK_DIR"
+  local script_esc="$SCRIPT_DIR"
+  script_esc="${script_esc//\\/\\\\}"
+  script_esc="${script_esc//\"/\\\"}"
+  script_esc="${script_esc//\$/\\\$}"
+  script_esc="${script_esc//\`/\\\`}"
   cat > "$HOOK_FILE" <<EOF
 #!/usr/bin/env bash
 # Installed by mosquitOmarchy (tweak-colors-unifier.sh): keep GTK apps on the
 # active Omarchy theme after every theme change. \$1 = the theme's snake-cased
 # name; unused — the engine always re-reads the CURRENT theme.
-script="$SCRIPT_DIR/tweak-colors-unifier.sh"
+script="$script_esc/tweak-colors-unifier.sh"
 # A repo rename used to leave this hook pointing at a path that no longer
 # existed, so every theme switch silently kept the old palette. Follow the
 # deployed actions symlink into the checkout when that happens.
@@ -127,12 +134,17 @@ fi
 
 if [[ $REMOVE == true ]]; then
   msg "Removing colors-unifier"
+  local_rc=0
   remove_hook
-  engine --revert || warn "engine revert reported a problem"
-  restore_accord
-  rm -f "$ACCORD_STATE"
-  ok "colors-unifier removed"
-  exit 0
+  engine --revert || { warn "engine revert reported a problem"; local_rc=1; }
+  restore_accord || local_rc=1
+  if (( local_rc == 0 )); then
+    rm -f "$ACCORD_STATE"
+    ok "colors-unifier removed"
+  else
+    err "colors-unifier removal was incomplete — state kept for a retry"
+  fi
+  exit "$local_rc"
 fi
 
 msg "Applying colors-unifier"

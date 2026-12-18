@@ -11,7 +11,7 @@ mkfifo "$TMP/mq/req" "$TMP/mq/resp"
 : > "$TMP/mq/ready"
 bash "$ROOT/code/lib/mq-root-helper.sh" "$TMP/mq" >/dev/null 2>&1 &
 hp=$!
-printf 'bash\0-c\0touch %s\0\0' "$TMP/ok" > "$TMP/mq/req"
+printf 'nonce\0bash\0-c\0touch %s\0\0' "$TMP/ok" > "$TMP/mq/req"
 for _ in $(seq 1 50); do
   [[ -e $TMP/ok ]] && break
   sleep 0.1

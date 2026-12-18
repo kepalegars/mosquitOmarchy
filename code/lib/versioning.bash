@@ -131,10 +131,14 @@ version_bump_files(){
       printf '%s\n' "$line"
     fi
   done < "$file" > "$tmp"
-  mv "$tmp" "$file"
+  chmod --reference="$file" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file" || { rm -f "$tmp"; return 1; }
   if [[ -n ${want[mosquitomarchy]:-} && -f $root/VERSION ]]; then
     old="$(tr -d '[:space:]' < "$root/VERSION")"
     new="$(version_bump_semver "$old" "$level")" || return 1
-    printf '%s\n' "$new" > "$root/VERSION"
+    tmp="$(mktemp "$root/VERSION.XXXXXX")" || return 1
+    printf '%s\n' "$new" > "$tmp"
+    chmod --reference="$root/VERSION" "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$root/VERSION" || { rm -f "$tmp"; return 1; }
   fi
 }

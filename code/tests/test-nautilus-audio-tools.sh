@@ -7,6 +7,12 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 export HOME="$TMP/home"
+export XDG_DATA_HOME="$HOME/.local/share"
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_STATE_HOME="$HOME/.local/state"
+export MAKESFZ_FIXTURE='#!/bin/bash
+# makesfz fixture'
+export MAKESFZ_SHA256="$(printf '%s\n' "$MAKESFZ_FIXTURE" | sha256sum | awk '{print $1}')"
 mkdir -p "$HOME" "$TMP/bin"
 
 cat > "$TMP/bin/yay" <<'EOF'
@@ -25,7 +31,7 @@ EOF
 cat > "$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 out="${*: -1}"
-printf '#!/bin/bash\n# makesfz fixture\n' > "$out"
+printf '%s\n' "$MAKESFZ_FIXTURE" > "$out"
 EOF
 cat > "$TMP/bin/go" <<'EOF'
 #!/usr/bin/env bash

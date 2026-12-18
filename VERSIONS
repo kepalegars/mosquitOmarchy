@@ -17,8 +17,8 @@
 # Add a line here when adding a new script id; never hand-bump existing ones.
 
 # manager / watchdog
-mosquitomarchy=2.0.9
-mosquitomarchy-update=1.1.0
+mosquitomarchy=2.0.10
+mosquitomarchy-update=1.1.1
 
 # modules — stable
 audio=1.0.1
@@ -28,7 +28,7 @@ ableton-wires-x11=1.6.0
 ableton-move-manager=0.6.2
 ableton-native=0.2.0
 achraf67=1.2.0
-apps=1.0.1
+apps=1.0.2
 battery-management=2.0.0
 better-pip=1.1.0
 betterbird=1.0.1
@@ -60,32 +60,32 @@ strata=0.1.0
 superfile=1.1.1
 taskq=1.0.0
 tidal=1.0.2
-touchpad=0.0.2
+touchpad=0.0.3
 whatsapp-native=1.2.1
-windows-vm=1.1.0
+windows-vm=1.1.1
 zen=1.1.0
 
 # fixes
 1px-seam=1.0.0
-ableton-fullscreen=1.0.0
-bluetooth=1.1.0
+ableton-fullscreen=1.0.1
+bluetooth=1.1.1
 chromium-google-api-key=0.9.0
-hyprland-autofocus=1.0.1
+hyprland-autofocus=1.0.2
 hyprland-crash=1.0.0
-omarchy-menu=1.0.0
+omarchy-menu=1.0.1
 quickshell-bar=0.9.1
-reaper-cursors=0.9.0
+reaper-cursors=0.9.1
 
 # tweaks
 amdgpu-compute-timeout=0.9.0
-colors-unifier=1.1.0
-nautilus-audio=0.9.0
+colors-unifier=1.1.1
+nautilus-audio=0.9.1
 terminal-padding=1.0.0
 tui-theme=1.1.0
 wine-apps=1.0.0
 wine-bg=1.0.0
 wine-menu=1.0.0
-wine-theme=1.0.0
+wine-theme=1.0.1
 
 # TUIs (package ids from code/modules/TUIs)
 aria2=1.0.0

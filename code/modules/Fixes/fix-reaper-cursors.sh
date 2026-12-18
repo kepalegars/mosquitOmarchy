@@ -7,6 +7,7 @@ source "$HERE/../../lib/wine-runtime-daw.bash"  # mosquitomarchy_apply_daw_wine_
 LIBDIR="${REAPER_CURSOR_LIBDIR:-$HOME/.local/lib/reaper-cursors}"
 LIBNAME="libgdk_pixbuf-2.0.so.0.4200.12"
 URL="${REAPER_CURSOR_LIB_URL:-https://archive.archlinux.org/packages/g/gdk-pixbuf2/gdk-pixbuf2-2.42.12-1-x86_64.pkg.tar.zst}"
+PKG_SHA256="1b1c6495a2439222760f535ddd2da9b56e0c70fa43c90e93cb1b640f86debb47"
 WRAPPER="$HOME/.local/bin/reaper-launch"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -66,6 +67,9 @@ do_apply(){
   tmp="$(mktemp -d)"
   if ! curl -fsSL --max-time 180 -o "$tmp/pkg.tar.zst" "$URL"; then
     err "Download failed: $URL"; rm -rf "$tmp"; return 1
+  fi
+  if ! printf '%s  %s\n' "$PKG_SHA256" "$tmp/pkg.tar.zst" | sha256sum -c --status -; then
+    err "Checksum mismatch for $URL — refusing to install it."; rm -rf "$tmp"; return 1
   fi
   mkdir -p "$tmp/pkg"
   if ! tar --zstd -xf "$tmp/pkg.tar.zst" -C "$tmp/pkg" "usr/lib/$LIBNAME" 2>/dev/null; then

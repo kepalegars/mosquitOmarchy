@@ -4,7 +4,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/gui-run.bash"  #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOKS_DIR="$HOME/.config/omarchy/hooks"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+HOOKS_DIR="$CONFIG_HOME/omarchy/hooks"
 DEST_DIR="$HOOKS_DIR/post-boot.d"
 DEST="$DEST_DIR/zzz-mosquitomarchy-update-check"
 POST_DIR="$HOOKS_DIR/post-update.d"
@@ -189,7 +190,7 @@ ok "  $POST_DEST"
 ok "At each boot: scripts-repo update check first, then pending Omarchy update → persistent notification + opencode review action."
 ok "After each 'omarchy update': drifted plugin clones are rebuilt (only untouched ones)."
 echo
-echo "  Debug/state (transient): ~/.local/state/omarchy-update-check/"
-echo "  Clone refresh log:       ~/.local/state/mosquitomarchy/plugin-clones.log"
+echo "  Debug/state (transient): ${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-update-check/"
+echo "  Clone refresh log:       ${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/plugin-clones.log"
 echo "  Uninstall:                ./mosquitomarchy-setup.sh --uninstall  (module: mosquitomarchy-update)"
 hr

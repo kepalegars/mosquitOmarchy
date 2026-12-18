@@ -12,7 +12,7 @@ WRAPPER_DST="$HOME/.local/bin/caligula-ui"
 ICON_SRC="$SCRIPT_DIR/caligula-logo.png"
 ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/caligula.png"
 DESKTOP_DST="$HOME/.local/share/applications/caligula.desktop"
-MENU_DIR="$HOME/.config/omarchy/extensions"
+MENU_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
 BLOCK_START="// >>> mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
 BLOCK_END="// <<< mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
@@ -142,11 +142,23 @@ def main():
         sys.exit(0 if valid else 1)
 
     if mode == "write":
-        with open(path, 'w') as f:
-            f.write(new_text)
         if not valid:
-            print("JSONC INVALID after write: {}".format(err), file=sys.stderr)
+            print("JSONC INVALID, not written: {}".format(err), file=sys.stderr)
             sys.exit(1)
+        import os, tempfile
+        st = os.stat(path)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".omarchy-menu.")
+        try:
+            os.fchmod(fd, st.st_mode & 0o7777)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(new_text)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
         print("ok")
 
 if __name__ == "__main__":
@@ -177,10 +189,11 @@ if [[ $REMOVE == true ]]; then
     start_line=$(grep -nF "$BLOCK_START" "$MENU" | cut -d: -f1 | head -1)
     end_line=$(grep -nF "$BLOCK_END" "$MENU" | cut -d: -f1 | head -1)
     if [[ -n $start_line && -n $end_line && $end_line -gt $start_line ]]; then
-      tmp=$(mktemp)
+      tmp=$(mktemp "$MENU.XXXXXX") || exit 1
+      chmod --reference="$MENU" "$tmp" 2>/dev/null || true
       head -n $((start_line - 1)) "$MENU" > "$tmp"
       tail -n +$((end_line + 1)) "$MENU" >> "$tmp"
-      mv "$tmp" "$MENU"
+      mv -f "$tmp" "$MENU"
       ok "Caligula entry removed from the Omarchy menu"
     else
       warn "Inconsistent markers in $MENU, nothing removed."
@@ -221,14 +234,16 @@ elif grep -qF "$BLOCK_START" "$MENU"; then
     warn "Inconsistent markers in $MENU, manual correction needed."
     exit 1
   fi
-  tmp=$(mktemp)
+  tmp=$(mktemp "$MENU.XXXXXX") || { rm -f "$BLOCK_TMP"; exit 1; }
+  chmod --reference="$MENU" "$tmp" 2>/dev/null || true
   head -n $((start_line - 1)) "$MENU" > "$tmp"
   cat "$BLOCK_TMP" >> "$tmp"
   tail -n +$((end_line + 1)) "$MENU" >> "$tmp"
-  mv "$tmp" "$MENU"
+  mv -f "$tmp" "$MENU"
 else
   close_line=$(grep -n "^}" "$MENU" | cut -d: -f1 | tail -1 || true)
-  tmp=$(mktemp)
+  tmp=$(mktemp "$MENU.XXXXXX") || { rm -f "$BLOCK_TMP"; exit 1; }
+  chmod --reference="$MENU" "$tmp" 2>/dev/null || true
   if [[ -n ${close_line:-} ]]; then
     head -n $((close_line - 1)) "$MENU" > "$tmp"
     cat "$BLOCK_TMP" >> "$tmp"
@@ -238,7 +253,7 @@ else
     cat "$BLOCK_TMP" >> "$tmp"
     echo "}" >> "$tmp"
   fi
-  mv "$tmp" "$MENU"
+  mv -f "$tmp" "$MENU"
 fi
 rm -f "$BLOCK_TMP"
 

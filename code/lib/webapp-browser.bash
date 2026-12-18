@@ -12,7 +12,8 @@ mq_webapp_is_chromium(){
 }
 
 mq_webapp_desktop_exec(){
-  local desktop="${1:-}" dir entry line
+  local desktop="${1:-}" dir entry line found="" tok="" quote="" ch i len idx n
+  local -a toks=()
   MQ_WEBAPP_EXEC=""
   [[ -n $desktop ]] || return 1
   IFS=: read -ra _mq_wb_dirs <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -22,12 +23,45 @@ mq_webapp_desktop_exec(){
     while IFS= read -r line || [[ -n $line ]]; do
       line=${line%$'\r'}
       [[ $line == Exec=* ]] || continue
-      MQ_WEBAPP_EXEC=${line#Exec=}
-      MQ_WEBAPP_EXEC=${MQ_WEBAPP_EXEC%% *}
+      found=${line#Exec=}
       break
     done <"$entry"
-    break
+    [[ -n $found ]] && break
   done
+  [[ -n $found ]] || return 1
+
+  len=${#found}
+  for ((i = 0; i < len; i++)); do
+    ch=${found:i:1}
+    if [[ -n $quote ]]; then
+      if [[ $ch == "$quote" ]]; then
+        quote=""
+      elif [[ $quote == '"' && $ch == '\\' && $((i + 1)) -lt $len ]]; then
+        i=$((i + 1)); tok+=${found:i:1}
+      else
+        tok+=$ch
+      fi
+    else
+      case $ch in
+        ' '|$'\t')
+          [[ -n $tok ]] && { toks+=("$tok"); tok=""; } ;;
+        '"'|"'") quote=$ch ;;
+        '\\')
+          if ((i + 1 < len)); then i=$((i + 1)); tok+=${found:i:1}; fi ;;
+        *) tok+=$ch ;;
+      esac
+    fi
+  done
+  [[ -n $tok ]] && toks+=("$tok")
+
+  n=${#toks[@]}
+  idx=0
+  if ((n)) && [[ ${toks[0]##*/} == env ]]; then
+    idx=1
+    while ((idx < n)) && [[ ${toks[idx]} == *=* ]]; do idx=$((idx + 1)); done
+  fi
+  ((idx < n)) || return 1
+  MQ_WEBAPP_EXEC=${toks[idx]}
   [[ -n $MQ_WEBAPP_EXEC ]] && command -v "$MQ_WEBAPP_EXEC" >/dev/null 2>&1
 }
 

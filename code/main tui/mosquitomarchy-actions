@@ -30,10 +30,38 @@ source "$APP_DIR/code/lib/plugin-clone.bash"
 # shellcheck source=../../lib/webapp-browser.bash
 source "$APP_DIR/code/lib/webapp-browser.bash"
 
-json_esc(){ local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+json_esc(){
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  s=${s//$'\b'/\\b}
+  s=${s//$'\f'/\\f}
+  if [[ $s == *[[:cntrl:]]* ]]; then
+    local i c
+    for ((i = 1; i < 32; i++)); do
+      printf -v c "\\x$(printf '%02x' "$i")"
+      [[ $s == *"$c"* ]] || continue
+      s=${s//"$c"/$(printf '\\u%04x' "$i")}
+    done
+  fi
+  printf '%s' "$s"
+}
 json_str(){ printf '"%s"' "$(json_esc "$1")"; }
 
-json_str_into(){ local s=${1//\\/\\\\}; JS="\"${s//\"/\\\"}\""; }
+json_str_into(){ JS="\"$(json_esc "$1")\""; }
+
+atomic_write_file(){ # <path> <content>
+  local f="$1" content="$2" tmp
+  mkdir -p "$(dirname "$f")" 2>/dev/null || return 1
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if printf '%s' "$content" > "$tmp"; then
+    mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+  else
+    rm -f "$tmp"; return 1
+  fi
+}
 
 json_obj(){
   local out='{'
@@ -245,12 +273,31 @@ cmd_addons_apply(){
   done
   local -a current=()
   [[ -f "$(addons_state_file)" ]] && mapfile -t current < "$(addons_state_file)"
-  local -A want=() have=()
-  for name in "${selected[@]:-}"; do [[ -n $name ]] && want["$name"]=1; done
-  for name in "${current[@]:-}"; do [[ -n $name ]] && have["$name"]=1; done
+  local -A want=() have=() known=()
+  local failed_init=0
+  local -a known_order=()
+  local kname kdir kcat kdesc
+  while IFS=$'\t' read -r kname kdir kcat kdesc; do
+    [[ -n $kname ]] || continue
+    known["$kname"]=1
+    known_order+=("$kname")
+  done < <(addons_rows)
+  for name in "${selected[@]:-}"; do
+    [[ -n $name ]] || continue
+    if [[ -z ${known[$name]:-} ]]; then
+      warn "unknown addon '$name' — skipped."
+      failed_init=1
+      continue
+    fi
+    want["$name"]=1
+  done
+  for name in "${current[@]:-}"; do
+    [[ -n $name ]] && have["$name"]=1
+  done
 
-  local addname removed=0 changed=0 failed=0
-  for addname in "${!want[@]}"; do
+  local addname removed=0 changed=0 failed="${failed_init:-0}"
+  for addname in "${known_order[@]}"; do
+    [[ -n ${want[$addname]:-} ]] || continue
     [[ -n ${have[$addname]:-} ]] && continue
     if [[ ! -x "$dir/$addname/install.sh" ]]; then
       warn "addon '$addname' not found — skipped."
@@ -271,7 +318,8 @@ cmd_addons_apply(){
       failed=1
     fi
   done
-  for addname in "${!have[@]}"; do
+  for addname in "${known_order[@]}"; do
+    [[ -n ${have[$addname]:-} ]] || continue
     [[ -n ${want[$addname]:-} ]] && continue
     removed=1
     if [[ -x "$dir/$addname/remove.sh" ]]; then
@@ -288,6 +336,12 @@ cmd_addons_apply(){
       warn "addon '$addname' has no remove.sh — kept installed."
       failed=1
     fi
+  done
+  for name in "${current[@]:-}"; do
+    [[ -n $name && -z ${known[$name]:-} ]] || continue
+    warn "unknown installed addon '$name' — dropped from the state."
+    addon_record "$name" remove
+    failed=1
   done
   ((changed)) || ok "No addon change."
   ((removed)) && ok "Addon selection applied."
@@ -355,11 +409,7 @@ cmd_backup_opts(){
       ;;
     set)
       [[ -n $arg ]] || { err "backup-opts set needs a JSON payload"; return 1; }
-      mkdir -p "$(dirname "$f")" 2>/dev/null || true
-      if ! printf '%s\n' "$arg" > "$f"; then
-        err "cannot write $f"
-        return 1
-      fi
+      atomic_write_file "$f" "$arg"$'\n' || { err "cannot write $f"; return 1; }
       ;;
     clear|"")
       rm -f "$f"
@@ -380,8 +430,7 @@ cmd_backup_sel(){
       return 0 ;;
     set)
       [[ -n $arg ]] || { err "backup-sel set needs a JSON payload"; return 1; }
-      mkdir -p "$(dirname "$f")" 2>/dev/null || true
-      printf '%s\n' "$arg" > "$f" || { err "cannot write $f"; return 1; } ;;
+      atomic_write_file "$f" "$arg"$'\n' || { err "cannot write $f"; return 1; } ;;
     clear|"") rm -f "$f" ;;
   esac
 }
@@ -395,8 +444,7 @@ cmd_theme_default_dir(){
       ;;
     set)
       [[ -n $arg ]] || { err "theme-default-dir set needs a folder"; exit 2; }
-      mkdir -p "$(dirname "$f")" 2>/dev/null || true
-      printf '%s\n' "$arg" > "$f"
+      atomic_write_file "$f" "$arg"$'\n' || { err "cannot write $f"; return 1; }
       ;;
     auto|"")
       rm -f "$f"
@@ -484,11 +532,10 @@ cmd_theme_remove(){
 }
 
 cmd_theme_restore_stock(){
-  local src="$HOME/.local/share/omarchy/themes"
-  local dest="$HOME/.config/omarchy/themes"
+  local dest="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/themes"
   local base
   [[ -d /usr/share/omarchy/themes ]] || { err "no stock themes directory"; return 1; }
-  [[ -d $src ]] || { mkdir -p "$src" || return 1; }
+  mkdir -p "$dest" || return 1
   local n=0
   while IFS= read -r base; do
     [[ -n $base ]] || continue
@@ -504,7 +551,7 @@ cmd_theme_restore_stock(){
     printf '  "%s": %s' "$base" "$([[ -e "$dest/$base" ]] && echo true || echo false)"
   done < <(find /usr/share/omarchy/themes -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
   printf '\n}\n'
-  ok "restored $n stock theme(s)"
+  printf 'restored %s stock theme(s)\n' "$n" >&2
 }
 
 cmd_theme_apply(){
@@ -1377,6 +1424,19 @@ _davinci_state_file(){ printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/mosq
 _davinci_state_field(){ local f; f="$(_davinci_state_file)"; [[ -r "$f" ]] || return 0; sed -n "s/^$1=//p" "$f" | head -n1; }
 _davinci_version(){ local f=/opt/resolve/docs/ReadMe.html; [[ -r "$f" ]] || return 0; sed -n 's:.*<title>DaVinci Resolve \([0-9][0-9.]*\)</title>.*:\1:p' "$f" | head -n1; }
 
+update_module_candidate_paths(){
+  local id="$1" p base
+  shift
+  for p in "$@"; do
+    [[ -n $p && "$(module_of_path "$p")" == "$id" ]] && printf '%s\n' "$p"
+  done
+  base="$(update_baseline_commit "$id")"
+  [[ -n $base && -d "$REPO_DIR/.git" ]] || return 0
+  while IFS= read -r p || [[ -n $p ]]; do
+    [[ -n $p && "$(module_of_path "$p")" == "$id" ]] && printf '%s\n' "$p"
+  done < <(git -C "$REPO_DIR" diff --name-only "$base" HEAD 2>/dev/null || true)
+}
+
 cmd_update_check(){
   local old_head="" new_head="" base="" p m row id full_state state detail applied
   local -a changed=() cand=() ids=()
@@ -1412,11 +1472,7 @@ cmd_update_check(){
     is_excluded "$id" && continue
     full_state="$(module_state "$id" 2>/dev/null || true)"; state="${full_state%%:*}"
     [[ $state == ok || $state == partial ]] || continue
-    mapfile -t owned < <(
-      for p in "${changed[@]:-}"; do
-        [[ -n $p && "$(module_of_path "$p")" == "$id" ]] && printf '%s\n' "$p"
-      done
-    )
+    mapfile -t owned < <(update_module_candidate_paths "$id" "${changed[@]:-}")
     mapfile -t pending < <(update_pending_paths_for "$id" "${owned[@]:-}")
     if ((${#pending[@]})); then
       cand+=("$id")
@@ -1433,11 +1489,7 @@ cmd_update_check(){
   local i=0 files_json changes_json
   for row in "${ids[@]}"; do
     id="${row%%:*}"
-    mapfile -t owned < <(
-      for p in "${changed[@]:-}"; do
-        [[ -n $p && "$(module_of_path "$p")" == "$id" ]] && printf '%s\n' "$p"
-      done
-    )
+    mapfile -t owned < <(update_module_candidate_paths "$id" "${changed[@]:-}")
     mapfile -t pending < <(update_pending_paths_for "$id" "${owned[@]:-}")
     update_module_change_details "$id" "${CAND_STATE[$id]}" "$base" "${CAND_APPLIED[$id]}" "${pending[@]:-}"
     files_json="$(json_str_array UPDATE_DETAIL_FILES)"
@@ -2193,14 +2245,15 @@ cmd_update_modules(){
   load_excluded
   apply_includes
   local -a ids=()
+  local -a owned=() pending=()
   for row in "${MODULES[@]}"; do
     id="${row%%:*}"
     is_excluded "$id" && continue
     state="$(module_state "$id")"
     [[ $state == ok || $state == partial ]] || continue
-    for p in "${changed[@]:-}"; do
-      [[ -n $p && "$(module_of_path "$p")" == "$id" ]] && { ids+=("$id"); break; }
-    done
+    mapfile -t owned < <(update_module_candidate_paths "$id" "${changed[@]:-}")
+    mapfile -t pending < <(update_pending_paths_for "$id" "${owned[@]:-}")
+    ((${#pending[@]})) && ids+=("$id")
   done
 
   if ((${#only[@]})); then
@@ -2604,7 +2657,9 @@ cmd_kb_list(){
   local k label cmd type def
   for k in "${KB_OWN_ORDER[@]}"; do
     [[ -n "$k" ]] || continue
-    IFS='|' read -r label cmd type <<<"${KB_OURS[$k]}"
+    label="${KB_LABEL[$k]:-}"
+    cmd="${KB_CMD[$k]:-}"
+    type="${KB_TYPE[$k]:-cmd}"
     def="$(kb_friendly_default "$k")"
     printf '{"key":%s,"label":%s,"cmd":%s,"type":%s,"replaces":%s}\n' \
       "$(json_str "$k")" "$(json_str "$label")" "$(json_str "$cmd")" \
@@ -2640,6 +2695,8 @@ cmd_kb_add(){ # <combo> <label> <cmd> <type> [force]
   local combo="$1" label="$2" cmd="$3" type="$4" force="${5:-}" where
   combo="$(tr 'a-z' 'A-Z' <<< "$combo" | sed -E 's/ *\+ */ + /g; s/^ +//; s/ +$//')"
   [[ "$combo" =~ ^([A-Z0-9_]+( +\+ )?)+[A-Z0-9_]+$ ]] || { err "Invalid combo format: $combo"; return 1; }
+  case "$type" in cmd|launch) ;; *) err "Invalid keybinding type: $type"; return 1 ;; esac
+  [[ $label != *$'\n'* && $cmd != *$'\n'* ]] || { err "Keybinding labels/commands must be single-line"; return 1; }
   kb_bound_elsewhere "$combo"
   local where="$KB_CONFLICT_WHERE"
   if [[ -n "$where" ]]; then
@@ -2652,18 +2709,18 @@ cmd_kb_add(){ # <combo> <label> <cmd> <type> [force]
       return 1
     fi
   fi
-  kb_ensure "$combo" "$label" "$cmd" "$type"
+  kb_ensure "$combo" "$label" "$cmd" "$type" || { err "Could not write $KB_CONF"; return 1; }
   ok "Bound: $combo → $label (force=${force:-no})"
 }
 
 cmd_kb_remove(){ # combo…
   (($#)) || { err "Usage: kb-remove <combo>…"; return 1; }
-  kb_remove "$@"
+  kb_remove "$@" || { err "Could not update $KB_CONF"; return 1; }
   ok "Keybinding removal done."
 }
 
 cmd_kb_reset(){
-  kb_reset
+  kb_reset || { err "Could not update $KB_CONF"; return 1; }
   ok "All mosquitOmarchy-managed keybindings removed."
 }
 
@@ -2675,7 +2732,10 @@ cmd_add_shortcut(){
   YES=1
   mkdir -p "$HOME/.local/state/mosquitomarchy" 2>/dev/null || true
   printf 'accepted\n' > "$HOME/.local/state/mosquitomarchy/shortcut-prompted" 2>/dev/null || true
-  kb_ensure "SUPER + ALT + M" "mosquitOmarchy" "$HOME/.local/bin/mosquitomarchy" cmd
+  if ! kb_ensure "SUPER + ALT + M" "mosquitOmarchy" "$HOME/.local/bin/mosquitomarchy" cmd; then
+    err "Could not write $KB_CONF"
+    return 1
+  fi
   if (( KB_CHANGED )); then
     kb_reload || warn "Hyprland reload reported an issue."
   else
@@ -3307,7 +3367,7 @@ cmd_space(){
 sub="${1:-}"
 shift || true
 case $sub in
-  space|status|categories|candidates|missing-assets|patches|health|cleanup-preview|kb-list|kb-free|kb-check|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-list|theme-list-any|crash-notify|webapp-browsers|ai-removed|menu-entries|asset-download-status|asset-missing|assets-ready|backup-sel|clones) : ;;
+  space|status|categories|candidates|missing-assets|patches|health|cleanup|cleanup-preview|kb-list|kb-free|kb-check|kb-add|kb-remove|kb-reset|kb-reload|fixes|tweaks|setup|uninstall-tree|preinstalls|backup-options|backup-opts|backup-sel|backups|backup-manifest|restore-update-check|update-check|addons-list|reaper-addons-status|reaper-running|theme-images|theme-default-dir|theme-pick|theme-create|theme-list|theme-remove|theme-restore-stock|theme-list-any|theme-remove-any|theme-apply|crash-notify|webapp-browsers|ai-removed|menu-entry|menu-entries|add-shortcut|asset-download-status|asset-missing|assets-ready|open-download-page|download-assets|clones) : ;;
   *)
     if ! mq_elevate_once; then
       printf 'mosquitomarchy: elevation failed — sudo/polkit authentication was cancelled or could not be completed; no action was run.\n' >&2
@@ -3503,8 +3563,9 @@ cmd_menu_entries() {
         mega-caffeine)  bash "$MEGA_CAFFEINE_DIR/setup-mega-caffeine.sh" >/dev/null 2>&1 \
           && ok "menu re-added: mega-caffeine" || warn "restore failed: mega-caffeine" ;;
         live-mode-toggle)
-          if bash "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh" --status >/dev/null 2>&1; then
-            bash "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh" >/dev/null 2>&1 \
+          local lm="$REPO_DIR/code/modules/mosquito/audio-stack/live-mode/setup-live-mode.sh"
+          if bash "$lm" --status >/dev/null 2>&1; then
+            bash "$lm" >/dev/null 2>&1 \
               && ok "menu re-added: live-mode toggle" || warn "restore failed: live-mode toggle"
           else
             warn "live-mode is not installed — run the live-mode module first"
@@ -3529,7 +3590,7 @@ cmd_theme_list_any(){
     jq -nc --arg name "$n" --argjson current "$([[ "$(norm "$n")" == "$want" ]] && echo true || echo false)" \
       --argjson stock "$is_symlink" \
       '{name:$name, current:$current, stock:$stock}'
-  done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
+  done < <(find -L "$dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort -f)
 }
 
 cmd_theme_remove_any(){

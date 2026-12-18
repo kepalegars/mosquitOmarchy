@@ -36,6 +36,8 @@ import tomllib
 from pathlib import Path
 
 HOME = Path.home()
+_CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or (HOME / ".config"))
+_STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or (HOME / ".local/state"))
 
 
 def _env_path(name: str, default: Path) -> Path:
@@ -44,13 +46,12 @@ def _env_path(name: str, default: Path) -> Path:
 
 
 def _state_default() -> Path:
-    base = os.environ.get("XDG_STATE_HOME")
-    return (Path(base) if base else HOME / ".local/state") / "mosquitomarchy/colors-unifier"
+    return _STATE_HOME / "mosquitomarchy/colors-unifier"
 
 
-THEME_DIR = _env_path("COLORS_UNIFIER_THEME_DIR", HOME / ".local/state/omarchy/current/theme")
-GTK4_CSS = _env_path("COLORS_UNIFIER_GTK4_CSS", HOME / ".config/gtk-4.0/gtk.css")
-GTK3_CSS = _env_path("COLORS_UNIFIER_GTK3_CSS", HOME / ".config/gtk-3.0/gtk.css")
+THEME_DIR = _env_path("COLORS_UNIFIER_THEME_DIR", _STATE_HOME / "omarchy/current/theme")
+GTK4_CSS = _env_path("COLORS_UNIFIER_GTK4_CSS", _CONFIG_HOME / "gtk-4.0/gtk.css")
+GTK3_CSS = _env_path("COLORS_UNIFIER_GTK3_CSS", _CONFIG_HOME / "gtk-3.0/gtk.css")
 STATE_DIR = _env_path("COLORS_UNIFIER_STATE_DIR", _state_default())
 STATE_FILE = STATE_DIR / "state.json"
 PROMPT_PID_FILE = STATE_DIR / "nautilus-prompt.pid"
@@ -87,10 +88,14 @@ def read_file(path: Path) -> str:
 def atomic_write(path: Path, text: str, enc=None):
     kw = ENC if enc is None else enc
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o7777
+    except OSError:
+        mode = 0o644
     fd, tmp = tempfile.mkstemp(dir=str(path.parent),
                                prefix=f".{path.name}.", suffix=".colors-unifier-tmp")
     try:
-        os.fchmod(fd, 0o644)
+        os.fchmod(fd, mode)
         with os.fdopen(fd, "w", **kw) as f:
             f.write(text)
         os.replace(tmp, path)
@@ -108,7 +113,10 @@ def find_block_span(text: str, begin: str, end: str):
         return None
     e = text.find(end, b)
     if e < 0:
-        return b, len(text)
+        # Malformed block: drop only the start-marker line, never the rest
+        # of the user's stylesheet.
+        nl = text.find("\n", b)
+        return b, (len(text) if nl < 0 else nl + 1)
     e += len(end)
     if e < len(text) and text[e] == "\n":
         e += 1

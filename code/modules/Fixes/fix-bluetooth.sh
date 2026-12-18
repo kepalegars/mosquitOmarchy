@@ -9,7 +9,7 @@ warn() { printf ' \033[1;33m!\033[0m %s\n' "$*"; }
 err()  { printf ' \033[1;31m✗\033[0m %s\n' "$*" >&2; }
 
 REAL_HOME="${HOME}"
-STATE_DIR="$REAL_HOME/.local/state/omarchy-bluetooth"
+STATE_DIR="${XDG_STATE_HOME:-$REAL_HOME/.local/state}/omarchy-bluetooth"
 BACKUP_DIR="$STATE_DIR/backups"
 OWNER="$(id -un)"
 
@@ -183,6 +183,9 @@ set_policy_key() {
     priv sed -i "s/^#${key}=.*/${key}=${value}/" /etc/bluetooth/main.conf
   elif grep -q '^\[Policy\]' /etc/bluetooth/main.conf; then
     priv sed -i "/^\[Policy\]/a ${key}=${value}" /etc/bluetooth/main.conf
+  else
+    printf '\n[Policy]\n%s=%s\n' "$key" "$value" |
+      priv tee -a /etc/bluetooth/main.conf >/dev/null
   fi
 }
 

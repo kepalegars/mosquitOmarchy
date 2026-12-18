@@ -11,7 +11,7 @@ plugin_clone_tree_hash(){
   [[ -d $dir ]] || return 1
   (
     cd "$dir" || return 1
-    find . -type f ! -name "$PLUGIN_CLONE_STAMP" -print0 |
+    find . -type f ! -name "$PLUGIN_CLONE_STAMP" ! -name '.mosquito-upstream.*' -print0 |
       LC_ALL=C sort -z |
       xargs -0 -r sha256sum |
       sha256sum |
@@ -88,12 +88,23 @@ plugin_clone_untouched(){
   [[ $old_inst == "$now" ]]
 }
 
+_plugin_clone_write_stamp(){
+  local stamp="$1" upstream="$2" installed="$3" tmp
+  tmp="$(mktemp "$(dirname "$stamp")/.mosquito-upstream.XXXXXX")" || return 1
+  if ! printf '%s\n%s\n' "$upstream" "$installed" >"$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$stamp"
+}
+
 plugin_clone_write_stamp(){
   local dir="$1" upstream="$2" stamp installed
   [[ -d $dir && -n $upstream ]] || return 1
   installed="$(plugin_clone_tree_hash "$dir")" || return 1
   stamp="$(plugin_clone_stamp_file "$dir")"
-  printf '%s\n%s\n' "$upstream" "$installed" >"$stamp"
+  _plugin_clone_write_stamp "$stamp" "$upstream" "$installed"
 }
 
 plugin_clone_update_stamp(){
@@ -103,5 +114,5 @@ plugin_clone_update_stamp(){
   old_up="$(sed -n '1p' "$stamp" 2>/dev/null)"
   [[ -n $old_up ]] || return 1
   installed="$(plugin_clone_tree_hash "$dir")" || return 1
-  printf '%s\n%s\n' "$old_up" "$installed" >"$stamp"
+  _plugin_clone_write_stamp "$stamp" "$old_up" "$installed"
 }
