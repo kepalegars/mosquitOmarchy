@@ -2,22 +2,23 @@
 set -uo pipefail
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
-UI="$CONF/mosquitomixbay/ui.json"
-SEEN="$CONF/mosquitomixbay/watcher-connected.json"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-$CONF/mosquitomixbay}"
+UI="$MIXBAY_CONF/ui.json"
+SEEN="$MIXBAY_CONF/watcher-connected.json"
 BIN="${HOME}/.local/bin"
 ACTIONS="$BIN/mosquito-mixbay-actions"
 FOUNDATION="$BIN/mixbay-audio-foundation"
 STARTUP="$BIN/mixbay-startup"
 MOVE_AUDIO="$BIN/move-audio"          # Mixbay's Move profile helper
-MOVE_STATE="$CONF/mosquitomixbay/watcher-move"
+MOVE_STATE="$MIXBAY_CONF/watcher-move"
 MOVE_AT="$(dirname "$MOVE_STATE")/move-connected-at"
 MOVE_PREV="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy/move-previous-default"
 LEVELS_HELPER="$BIN/levels-guard"
 LEVELS_PLUGIN="$CONF/omarchy/plugins/mosquito.levels-guard"
 LEVELS_PLUGIN_ID="mosquito.levels-guard"
 SHELL_JSON="$CONF/omarchy/shell.json"
-LEVELS_STATE="$CONF/mosquitomixbay/watcher-levels-guard"
-LEVELS_STOP="$CONF/mosquitomixbay/levels-guard-off"
+LEVELS_STATE="$MIXBAY_CONF/watcher-levels-guard"
+LEVELS_STOP="$MIXBAY_CONF/levels-guard-off"
 
 pref(){
   local key="$1" def="$2"

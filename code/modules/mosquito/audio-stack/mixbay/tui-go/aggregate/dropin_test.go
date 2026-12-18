@@ -1,6 +1,8 @@
 package aggregate
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -148,3 +150,28 @@ func TestRestoreRemovesStaleDropinWithoutActiveRecipe(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestActivateRollsBackWhenRuntimeWriteFails(t *testing.T) {
+	useEngine(t)
+	p := testPreset(t)
+	restart := restartPipeWire
+	wait := waitForNodes
+	defer func() { restartPipeWire, waitForNodes = restart, wait }()
+	restartPipeWire = func() error { return nil }
+	waitForNodes = func([]string, bool) error { return nil }
+	if err := os.MkdirAll(runtimePath(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimePath(), "block"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Activate(p, true); err == nil {
+		t.Fatal("activation succeeded though runtime state could not be written")
+	}
+	if dropinExists() {
+		t.Fatal("rollback must remove the generated drop-in")
+	}
+	if name, _ := ActiveName(); name != "" {
+		t.Fatalf("rollback must clear active, got %q", name)
+	}
+}

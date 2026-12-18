@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="${MOSQUITOMIXBAY_ROOT:-@MIXBAY_ROOT@}"
-if [[ ! -d $ROOT_DIR ]]; then
-  ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-fi
-STATE="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/onboarding.json"
+_repo_root(){
+  local self dir actions root
+  self="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+  dir="$(cd "$(dirname "$self")" && pwd)"
+  if [[ -f $dir/setup-mosquitomixbay.sh ]]; then printf '%s\n' "$dir"; return 0; fi
+  if [[ -f $dir/../setup-mosquitomixbay.sh ]]; then (cd "$dir/.." && pwd); return 0; fi
+  actions="$(command -v mosquitomarchy-actions 2>/dev/null || true)"
+  [[ -n $actions ]] || actions="$HOME/.local/bin/mosquitomarchy-actions"
+  if [[ -e $actions ]]; then
+    root="$(cd "$(dirname "$(readlink -f "$actions")")/../.." 2>/dev/null && pwd || true)"
+    if [[ -n $root && -f $root/code/modules/mosquito/audio-stack/mixbay/setup-mosquitomixbay.sh ]]; then
+      printf '%s\n' "$root/code/modules/mosquito/audio-stack/mixbay"; return 0
+    fi
+  fi
+  return 1
+}
+ROOT_DIR="${MOSQUITOMIXBAY_ROOT:-}"
+[[ -n $ROOT_DIR && -d $ROOT_DIR ]] || ROOT_DIR="$(_repo_root || true)"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay}"
+STATE="$MIXBAY_CONF/onboarding.json"
 
 _lm_guard="${LIVE_MODE_GUARD_LIB:-$HOME/.local/lib/mosquitomarchy/live-mode-guard.bash}"
-[[ -r $_lm_guard ]] || _lm_guard="$ROOT_DIR/../live-mode/live-mode-guard.bash"
+[[ -r $_lm_guard ]] || { [[ -n $ROOT_DIR ]] && _lm_guard="$ROOT_DIR/../live-mode/live-mode-guard.bash"; }
 [[ -r $_lm_guard ]] && source "$_lm_guard"
 if ! declare -F lm_guard_check >/dev/null 2>&1; then
   lm_guard_check() { return 0; }
@@ -92,11 +107,15 @@ needs_for() { # device id -> newline-separated missing pieces (empty = none)
 
 install_move_audio(){
   local src="$ROOT_DIR/watcher/move-audio" dst="$HOME/.local/bin/move-audio"
-  if [[ ! -f $src ]]; then
-    warn "watcher/move-audio not found under $ROOT_DIR — cannot install the Move profile."
+  mkdir -p "$HOME/.local/bin"
+  if [[ -x $dst ]] && "$dst" --self-test >/dev/null 2>&1; then
+    ok "Move profile already installed: $dst"
+    return 0
+  fi
+  if [[ -z $ROOT_DIR || ! -f $src ]]; then
+    warn "watcher/move-audio not found${ROOT_DIR:+ under $ROOT_DIR} — cannot install the Move profile."
     return 1
   fi
-  mkdir -p "$HOME/.local/bin"
   install -m 755 "$src" "$dst" || return 1
   if "$dst" --self-test >/dev/null 2>&1; then
     ok "Move profile installed: $dst"
@@ -116,29 +135,28 @@ apply() {
     install_move_audio || return 1
     return 0
   fi
-  if [[ $dev == fireface-ucx2 ]]; then
-    if [[ -f "$ROOT_DIR/foundation/audio-foundation.sh" ]]; then
-      info "Applying the audio foundation for $dev (system floor + oscmix)"
-      bash "$ROOT_DIR/foundation/audio-foundation.sh" --apply --device "$dev" --restart
-    else
-      warn "foundation/audio-foundation.sh not found under $ROOT_DIR — cannot apply."
-      return 1
-    fi
-  elif [[ -f "$ROOT_DIR/setup-mosquitomixbay.sh" ]]; then
-    if command -v mosquito-mixbay-actions >/dev/null 2>&1; then
-      info "Installing the $dev profile"
-      mosquito-mixbay-actions profiles-import "$dev" >/dev/null 2>&1 \
-        || warn "could not install the $dev profile (offline?) — continuing"
-    fi
-    info "Running the Mixbay installer for $dev (one-time system steps)"
-    bash "$ROOT_DIR/setup-mosquitomixbay.sh" -y
-    if command -v mixbay-audio-foundation >/dev/null 2>&1; then
-      mixbay-audio-foundation --apply --device "$dev" --restart \
-        || warn "$dev foundation setup reported a problem"
-    fi
-  else
-    warn "setup-mosquitomixbay.sh not found under $ROOT_DIR — cannot apply."
+  if command -v mosquito-mixbay-actions >/dev/null 2>&1; then
+    info "Installing the $dev profile"
+    mosquito-mixbay-actions profiles-import "$dev" >/dev/null 2>&1 \
+      || warn "could not install the $dev profile (offline?) — continuing"
+  fi
+  local foundation=""
+  foundation="$(command -v mixbay-audio-foundation 2>/dev/null || true)"
+  [[ -n $foundation ]] || foundation="$HOME/.local/bin/mixbay-audio-foundation"
+  if [[ ! -x $foundation && -n $ROOT_DIR && -f "$ROOT_DIR/foundation/audio-foundation.sh" ]]; then
+    foundation="$ROOT_DIR/foundation/audio-foundation.sh"
+  fi
+  if [[ -z $foundation || ( ! -x $foundation && ! -f $foundation ) ]]; then
+    warn "mixbay-audio-foundation not found — cannot apply the $dev setup."
     return 1
+  fi
+  info "Applying the audio foundation for $dev"
+  if [[ -x $foundation ]]; then
+    "$foundation" --apply --device "$dev" --restart \
+      || warn "$dev foundation setup reported a problem"
+  else
+    bash "$foundation" --apply --device "$dev" --restart \
+      || warn "$dev foundation setup reported a problem"
   fi
   local missing
   missing="$(needs_for "$dev")"
@@ -185,14 +203,18 @@ missing="$(needs_for "$DEV" || true)"
 if accepted "$DEV"; then
   case $MODE in
     status) echo ok; exit 0 ;;
-    needs|prompt) exit 1 ;;
+    needs) exit 0 ;;
+    prompt) exit 1 ;;
   esac
 fi
 
 case $MODE in
   needs)
-    [[ -n $missing ]] || exit 1
-    printf '%s\n' "$missing"
+    if [[ -n $missing ]]; then
+      printf '%s\n' "$missing"
+      exit 1
+    fi
+    exit 0
     ;;
   status)
     if [[ -n $missing ]]; then printf 'missing: %s\n' "$(tr '\n' ';' <<< "$missing")"; else echo ok; fi

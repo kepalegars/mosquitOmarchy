@@ -114,9 +114,24 @@ func (o *Options) normalize() {
 		}
 		o.StateFile = filepath.Join(data, "mosquitomixbay", "release.json")
 	}
-	if o.Client == nil {
-		o.Client = &http.Client{Timeout: 60 * time.Second}
+	client := http.Client{Timeout: 60 * time.Second}
+	if o.Client != nil {
+		client = *o.Client
 	}
+	next := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if err := checkURL(req.URL.String()); err != nil {
+			return err
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		return nil
+	}
+	o.Client = &client
 }
 
 func (o *Options) assetSuffix() string {
@@ -206,20 +221,28 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	changed, err := installBinaries(opt.BinDir, files, opt.DryRun)
+	tx, err := stageBinaries(opt.BinDir, files, opt.DryRun)
 	if err != nil {
 		return res, err
 	}
-	res.Changed = changed
-	res.Installed = !opt.DryRun
 	if opt.DryRun {
+		res.Changed = tx.changed
+		res.Installed = false
 		return res, nil
+	}
+	if err := tx.commit(); err != nil {
+		tx.rollback()
+		return res, err
 	}
 	if err := writeState(opt.StateFile, State{
 		Version: res.Version, Tag: res.Tag, Asset: asset, SHA256: want,
 	}); err != nil {
+		tx.rollback()
 		return res, err
 	}
+	tx.cleanup()
+	res.Changed = tx.changed
+	res.Installed = true
 	return res, nil
 }
 
@@ -233,6 +256,9 @@ func findRelease(ctx context.Context, opt *Options) (ghRelease, error) {
 		}
 		if rel.Draft {
 			return rel, fmt.Errorf("%s: draft release", tag)
+		}
+		if rel.Prerelease {
+			return rel, fmt.Errorf("%s: prerelease refused", tag)
 		}
 		return rel, nil
 	}
@@ -351,49 +377,147 @@ func extractBinaries(path string) (map[string][]byte, error) {
 	return out, nil
 }
 
-func installBinaries(binDir string, files map[string][]byte, dry bool) ([]string, error) {
+type binaryTx struct {
+	changed []string
+	steps   []binaryStep
+}
+
+type binaryStep struct {
+	name       string
+	tmp        string
+	dest       string
+	backup     string
+	hadOld     bool
+	backupDone bool
+	installed  bool
+}
+
+func stageBinaries(binDir string, files map[string][]byte, dry bool) (*binaryTx, error) {
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	var changed []string
-	for _, name := range names {
-		dest := filepath.Join(binDir, name)
-		if old, err := os.ReadFile(dest); err == nil && bytes.Equal(old, files[name]) {
-			continue
-		}
-		changed = append(changed, name)
-		if dry {
-			continue
-		}
+	tx := &binaryTx{}
+	if !dry {
 		if err := os.MkdirAll(binDir, 0o755); err != nil {
 			return nil, err
 		}
+	}
+	cleanupTmps := func() {
+		for _, st := range tx.steps {
+			if st.tmp != "" {
+				_ = os.Remove(st.tmp)
+			}
+		}
+	}
+	for _, name := range names {
+		dest := filepath.Join(binDir, name)
+		if info, err := os.Lstat(dest); err == nil {
+			if !info.Mode().IsRegular() {
+				cleanupTmps()
+				return nil, fmt.Errorf("%s: refusing to replace non-regular file", dest)
+			}
+			old, err := os.ReadFile(dest)
+			if err != nil {
+				cleanupTmps()
+				return nil, err
+			}
+			if bytes.Equal(old, files[name]) {
+				continue
+			}
+		} else if !os.IsNotExist(err) {
+			cleanupTmps()
+			return nil, err
+		}
+		tx.changed = append(tx.changed, name)
+		if dry {
+			continue
+		}
 		tmp, err := os.CreateTemp(binDir, "."+name+".new-")
 		if err != nil {
+			cleanupTmps()
 			return nil, err
 		}
 		if _, err := tmp.Write(files[name]); err != nil {
 			tmp.Close()
 			os.Remove(tmp.Name())
+			cleanupTmps()
 			return nil, err
 		}
 		if err := tmp.Chmod(0o755); err != nil {
 			tmp.Close()
 			os.Remove(tmp.Name())
+			cleanupTmps()
 			return nil, err
 		}
 		if err := tmp.Close(); err != nil {
 			os.Remove(tmp.Name())
+			cleanupTmps()
 			return nil, err
 		}
-		if err := os.Rename(tmp.Name(), dest); err != nil {
-			os.Remove(tmp.Name())
-			return nil, err
+		tx.steps = append(tx.steps, binaryStep{name: name, tmp: tmp.Name(), dest: dest})
+	}
+	return tx, nil
+}
+
+func (tx *binaryTx) commit() error {
+	for i := range tx.steps {
+		st := &tx.steps[i]
+		if info, err := os.Lstat(st.dest); err == nil {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("%s: refusing to replace non-regular file", st.dest)
+			}
+			backup, err := os.CreateTemp(filepath.Dir(st.dest), "."+st.name+".old-")
+			if err != nil {
+				return err
+			}
+			backupPath := backup.Name()
+			_ = backup.Close()
+			if err := os.Remove(backupPath); err != nil {
+				return err
+			}
+			if err := os.Rename(st.dest, backupPath); err != nil {
+				return err
+			}
+			st.backup, st.hadOld, st.backupDone = backupPath, true, true
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.Rename(st.tmp, st.dest); err != nil {
+			return err
+		}
+		st.tmp = ""
+		st.installed = true
+	}
+	return nil
+}
+
+func (tx *binaryTx) rollback() {
+	for i := len(tx.steps) - 1; i >= 0; i-- {
+		st := tx.steps[i]
+		if st.installed {
+			_ = os.Remove(st.dest)
+		}
+		if st.backupDone {
+			_ = os.Rename(st.backup, st.dest)
+		}
+		if st.tmp != "" {
+			_ = os.Remove(st.tmp)
 		}
 	}
-	return changed, nil
+	tx.cleanup()
+}
+
+func (tx *binaryTx) cleanup() {
+	for _, st := range tx.steps {
+		if st.tmp != "" {
+			_ = os.Remove(st.tmp)
+		}
+		if st.backup != "" {
+			_ = os.Remove(st.backup)
+		}
+	}
 }
 
 func readState(path string) (State, error) {

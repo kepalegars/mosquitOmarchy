@@ -1,12 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MIXBAY_ROOT="${MIXBAY_ROOT:-@MIXBAY_ROOT@}"
-if [[ ! -d $MIXBAY_ROOT ]]; then
-  MIXBAY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_repo_root(){
+  local self dir actions root
+  self="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+  dir="$(cd "$(dirname "$self")" && pwd)"
+  if [[ -f $dir/setup-mosquitomixbay.sh ]]; then printf '%s\n' "$dir"; return 0; fi
+  if [[ -f $dir/../setup-mosquitomixbay.sh ]]; then (cd "$dir/.." && pwd); return 0; fi
+  actions="$(command -v mosquitomarchy-actions 2>/dev/null || true)"
+  [[ -n $actions ]] || actions="$HOME/.local/bin/mosquitomarchy-actions"
+  if [[ -e $actions ]]; then
+    root="$(cd "$(dirname "$(readlink -f "$actions")")/../.." 2>/dev/null && pwd || true)"
+    if [[ -n $root && -f $root/code/modules/mosquito/audio-stack/mixbay/setup-mosquitomixbay.sh ]]; then
+      printf '%s\n' "$root/code/modules/mosquito/audio-stack/mixbay"; return 0
+    fi
+  fi
+  return 1
+}
+MIXBAY_ROOT="${MIXBAY_ROOT:-}"
+[[ -n $MIXBAY_ROOT && -d $MIXBAY_ROOT ]] || MIXBAY_ROOT="$(_repo_root || true)"
+ELEVATE=""
+if [[ -n $MIXBAY_ROOT ]]; then
+  ELEVATE="$(cd "$MIXBAY_ROOT/../../../.." 2>/dev/null && pwd)/lib/elevate.bash"
 fi
-ELEVATE="$(cd "$MIXBAY_ROOT/../../../.." 2>/dev/null && pwd)/lib/elevate.bash"
-if [[ -f $ELEVATE ]]; then
+if [[ -n $ELEVATE && -f $ELEVATE ]]; then
   # shellcheck source=/dev/null
   source "$ELEVATE"
 else
@@ -16,18 +33,19 @@ declare -F lm_guard_check >/dev/null 2>&1 || lm_guard_check() { return 0; }
 
 HOME_DIR="${HOME}"
 CONF="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-$CONF/mosquitomixbay}"
 PW_DIR="$CONF/pipewire/pipewire.conf.d"
 WP_DIR="$CONF/wireplumber/wireplumber.conf.d"
-SYS_USER="$HOME_DIR/.config/systemd/user"
+SYS_USER="$CONF/systemd/user"
 BIN_DIR="$HOME_DIR/.local/bin"
-STATE="$CONF/mosquitomixbay/foundation.json"
-CONNLOG="$CONF/mosquitomixbay/connected-interfaces.json"
+STATE="$MIXBAY_CONF/foundation.json"
+CONNLOG="$MIXBAY_CONF/connected-interfaces.json"
 
-profile_card_dir(){ printf '%s/mosquitomixbay/cards/%s' "$CONF" "$1"; }
+profile_card_dir(){ printf '%s/cards/%s' "$MIXBAY_CONF" "$1"; }
 profile_installed(){ [[ -f "$(profile_card_dir "$1")/upstream/card.json" ]]; }
 profile_id_for_name(){
   local n=$1 f
-  for f in "$CONF"/mosquitomixbay/cards/*/upstream/card.json; do
+  for f in "$MIXBAY_CONF"/cards/*/upstream/card.json; do
     [[ -f $f ]] || continue
     jq -r --arg n "$n" '
       .spec | (.display // "") as $d
@@ -85,7 +103,8 @@ card_setup(){
     ssl12) echo douze; return ;;
   esac
   f="$(profile_card_dir "$id")/upstream/card.json"
-  [[ -f $f ]] && jq -r '.spec.setup // ""' "$f" 2>/dev/null
+  [[ -f $f ]] || return 0
+  jq -r '.spec.setup // ""' "$f" 2>/dev/null || true
 }
 
 run_card_setup(){
@@ -97,12 +116,16 @@ run_card_setup(){
       local s; s="$(integration_script evo-raw)" || return 1
       bash "$s" ;;
     douze)
-      local s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
-      [[ -f $s ]] || { warn "douze module not found ($s)"; return 1; }
+      local s=""
+      [[ -n $MIXBAY_ROOT ]] && s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
+      [[ -n $s && -f $s ]] || { warn "douze module not found${s:+ ($s)}"; return 1; }
       bash "$s" -y --update --no-restart ;;
     move)
-      local c="$MIXBAY_ROOT/compat/interface-onboarding.sh"
-      [[ -f $c ]] || { warn "Move profile helper not found ($c)"; return 1; }
+      local c=""
+      c="$(command -v mosquito-mixbay-compat 2>/dev/null || true)"
+      [[ -n $c ]] || c="$BIN_DIR/mosquito-mixbay-compat"
+      [[ -x $c ]] || c="${MIXBAY_ROOT:+$MIXBAY_ROOT/compat/interface-onboarding.sh}"
+      [[ -n $c && -f $c ]] || { warn "Move profile helper not found"; return 1; }
       bash "$c" --apply move ;;
     *)
       warn "unknown card setup: $1" ; return 1 ;;
@@ -117,8 +140,9 @@ remove_card_setup(){
       bash "$s" --uninstall ;;
     evo-raw) : ;;
     douze)
-      local s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
-      [[ -f $s ]] || { warn "douze module not found ($s)"; return 1; }
+      local s=""
+      [[ -n $MIXBAY_ROOT ]] && s="$MIXBAY_ROOT/../../../Apps/douze/setup-douze.sh"
+      [[ -n $s && -f $s ]] || { warn "douze module not found${s:+ ($s)}"; return 1; }
       bash "$s" --remove ;;
     *) : ;;
   esac
@@ -261,6 +285,12 @@ display_name_for_id(){
     *) echo "" ;;
   esac
 }
+connlog_init(){
+  mkdir -p "$(dirname "$CONNLOG")"
+  [[ -f $CONNLOG ]] && return 0
+  local tmp; tmp="$(mktemp "$CONNLOG.XXXXXX")" || return 1
+  printf '[]\n' > "$tmp" && mv -f "$tmp" "$CONNLOG" || { rm -f "$tmp"; return 1; }
+}
 connlog_write(){
   local tmp; tmp="$(mktemp "$CONNLOG.XXXXXX")" || return 1
   if jq "$@" "$CONNLOG" > "$tmp"; then
@@ -272,8 +302,7 @@ connlog_write(){
 }
 seed_log_once(){
   [[ -s $CONNLOG ]] && return 0
-  mkdir -p "$(dirname "$CONNLOG")"
-  printf '[]\n' > "$CONNLOG"
+  connlog_init
   local id name match version
   while IFS= read -r id; do
     case $id in
@@ -294,8 +323,7 @@ track_connections(){
   command -v pactl >/dev/null 2>&1 || return 0
   command -v jq >/dev/null 2>&1 || return 0
   seed_log_once
-  mkdir -p "$(dirname "$CONNLOG")"
-  [[ -f $CONNLOG ]] || printf '[]\n' > "$CONNLOG"
+  connlog_init
   local name desc match id native version existing
   while IFS=$'\t' read -r name desc match; do
     [[ -n $name || -n $desc ]] || continue
@@ -783,12 +811,13 @@ install_defaults(){
 # sink/source. The card is read from foundation.json (first card set up wins;
 # Settings can change it). Runs at login and after a foundation apply.
 set -u
-STATE="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/foundation.json"
-CONNLOG="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/connected-interfaces.json"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay}"
+STATE="$MIXBAY_CONF/foundation.json"
+CONNLOG="$MIXBAY_CONF/connected-interfaces.json"
 command -v jq >/dev/null 2>&1 || exit 0
 # An aggregate is a user choice made in the audio panel. Re-applying the
 # per-card default here would silently replace it at login or after a hotplug.
-[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/aggregate/active.json" ]] && exit 0
+[[ -f "$MIXBAY_CONF/aggregate/active.json" ]] && exit 0
 [[ -f $STATE ]] || exit 0
 card="$(jq -r '.default // ""' "$STATE" 2>/dev/null)"
 # No default chosen yet: leave PipeWire's own choice alone. Applying the
@@ -808,7 +837,7 @@ case "$card" in
   *)
     # A downloaded card may declare its own nodes ("foundation": {sink,
     # source}); otherwise fall back to its connection-log match.
-    card_file="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/cards/$card/upstream/card.json"
+    card_file="$MIXBAY_CONF/cards/$card/upstream/card.json"
     if [[ -f $card_file ]]; then
       sink_match="$(jq -r '.spec.foundation.sink // ""' "$card_file" 2>/dev/null)"
       src_match="$(jq -r '.spec.foundation.source // ""' "$card_file" 2>/dev/null)"
@@ -1024,9 +1053,9 @@ setup_card(){
 
 setup_users(){
   local setup="$1" skip="$2" f id
-  for f in "$CONF"/mosquitomixbay/cards/*/upstream/card.json; do
+  for f in "$MIXBAY_CONF"/cards/*/upstream/card.json; do
     [[ -f $f ]] || continue
-    id="${f#"$CONF"/mosquitomixbay/cards/}"
+    id="${f#"$MIXBAY_CONF"/cards/}"
     id="${id%%/*}"
     [[ $id == "$skip" ]] && continue
     [[ "$(jq -r '.spec.setup // ""' "$f" 2>/dev/null)" == "$setup" ]] && printf '%s ' "$id"
@@ -1070,7 +1099,6 @@ remove_device(){
         if [[ -n $kind ]]; then
           remove_setup_if_unused "$kind" "$dev"
         fi
-        rm -rf "$(profile_card_dir "$dev")"
       else
         warn "Unknown device: $dev"
         return 1
@@ -1118,7 +1146,11 @@ remove_all(){
       || warn "could not remove the EVO 8 capture helper (needs sudo)"
   fi
   state_init
-  printf '{"default":"","devices":{}}\n' > "$STATE"
+  local tmp_state
+  tmp_state="$(mktemp "$STATE.XXXXXX")" \
+    && printf '{"default":"","devices":{}}\n' > "$tmp_state" \
+    && mv -f "$tmp_state" "$STATE" \
+    || rm -f "${tmp_state:-}"
   ok "foundation files removed (pipewire-settings config untouched)"
   (( RESTART )) && restart_audio || true
 }
@@ -1189,7 +1221,14 @@ case $MODE in
   track) track_connections ;;
   evo-split-run) evo_split_run ;;
   reset-history)
-    printf '[]\n' > "$CONNLOG"
+    connlog_init
+    connlog_reset() {
+      local tmp; tmp="$(mktemp "$CONNLOG.XXXXXX")" \
+        && printf '[]\n' > "$tmp" \
+        && mv -f "$tmp" "$CONNLOG" \
+        || rm -f "${tmp:-}"
+    }
+    connlog_reset
     ok "connected-interface history cleared (installed configs are kept)"
     ;;
 esac

@@ -1,6 +1,8 @@
 package aggregate
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"mosquitomarchy.local/mosquitomixbay-tui/config"
@@ -88,5 +90,30 @@ func TestStoreUsesConfigRoot(t *testing.T) {
 	useStore(t)
 	if Dir() != config.Dir()+"/aggregate" {
 		t.Fatalf("Dir = %q", Dir())
+	}
+}
+
+func TestSetLockFailureKeepsUnlockMarker(t *testing.T) {
+	useStore(t)
+	if err := SetLock(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetUnlocked(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(lockPath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lockPath(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lockPath(), "block"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetLock(true); err == nil {
+		t.Fatal("SetLock succeeded though the lock file could not be written")
+	}
+	if _, err := os.Stat(unlockPath()); err != nil {
+		t.Fatalf("unlock marker was dropped before the lock write failed: %v", err)
 	}
 }

@@ -50,7 +50,7 @@ func libraryIndexCmd() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		ix, err := profiles.FetchIndex(ctx)
-		return libraryIndexMsg{ix: ix, upstream: profiles.CheckUpstreams(ctx), err: err}
+		return libraryIndexMsg{ix: ix, upstream: profiles.CheckUpstreamsWithIndex(ctx, ix), err: err}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"mosquitomarchy.local/mosquitomixbay-tui/config"
 	"mosquitomarchy.local/mosquitomixbay-tui/profiles"
 )
 
@@ -292,8 +293,7 @@ func defaultMixerCells(spec Spec) map[string]MixerCell {
 }
 
 func (d *evoDriver) demoFile() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "mosquitomixbay", d.spec.ID, "demo.json")
+	return filepath.Join(config.Dir(), d.spec.ID, "demo.json")
 }
 
 func (d *evoDriver) ensureDemo() *demoState {

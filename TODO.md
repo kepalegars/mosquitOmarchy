@@ -161,15 +161,19 @@ Last reviewed: 2026-11-03.
       9. Uninstall Mixbay: foundation files/udev/default service removed,
          capture helper removed, `pipewire-settings` config untouched.
 - [x] **Mixbay — architecture review** (delivered 2026-11-19:
-      `mixbay/docs/ARCHITECTURE-REVIEW.md`). Follow-ups it ranked, still open:
-      `setup-mosquitomixbay.sh:81` `local` outside a function aborts
-      `--uninstall` after the foundation was already removed;
-      `/usr/share/omarchy-platform/audio.json` overwritten and deleted without
-      a backup (`audio-foundation.sh:688,1203`); `--needs` exit status inverted
-      (`:1248`); four disagreeing status surfaces; `MIXBAY_CONFIG_DIR` honoured
-      only by `profiles.ConfigDir`; harness `--match` uses the ALSA name while
-      the harness matches USB strings; `SetRepoURL` accepts `http://`; EVO
-      `LoadFrom` applies before validating and snapshot writes are not atomic.
+      `mixbay/docs/ARCHITECTURE-REVIEW.md`; follow-up 2026-12-13 closed the
+      first 12 items, and a 2026-12-18 read-only re-review checked the current
+      code). Fixed in current code: `--uninstall`, platform audio backup,
+      `SetRepoURL` https, status delegation, patchbay rollback, EVO validation
+      + atomic writes, harness/`propose`, named interfaces, single scanner.
+      The 2026-12-18 pass (see `ARCHITECTURE-REVIEW.md` §13) also closed the
+      XDG/`MIXBAY_CONFIG_DIR` split, `--needs` unification, hermetic startup
+      tests, redirect-guarded HTTPS, explicit prerelease refusal, transactional
+      release install, integration/deploy atomicity, aggregate lock/runtime
+      rollback, self-contained deployment, safe Hyprland strip, and profile
+      card-dir ownership. Still open: douze driver tests (invalid `mixOut` not
+      rejected), hardware validation, and the cross-language presence-probe
+      duplication between shell helpers and Go drivers.
 - [x] **Mixbay — pro-audio protocol reference** (delivered 2026-10-31:
       `code/modules/mosquito/audio-stack/mixbay/docs/AUDIO-PROTOCOLS-LINUX.md`).
       It covers Dante, ADAT, MADI, AES3/S/PDIF, AES67/RAVENNA, AVB/MILAN,

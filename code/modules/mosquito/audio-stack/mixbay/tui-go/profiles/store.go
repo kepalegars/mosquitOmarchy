@@ -271,9 +271,16 @@ func HasUserUI(id string) bool {
 	return err == nil
 }
 
-func UserUIBackupDir() string {
+func dataHome() string {
+	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
+		return dir
+	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "mosquitomixbay", "backups")
+	return filepath.Join(home, ".local", "share")
+}
+
+func UserUIBackupDir() string {
+	return filepath.Join(dataHome(), "mosquitomixbay", "backups")
 }
 
 func BackupUserUI(id string) (string, error) {
@@ -387,6 +394,10 @@ func InstallLocalCard(id, name, match string) (Card, error) {
 }
 
 func WriteFileAtomic(path string, data []byte) error {
+	return WriteFileAtomicMode(path, data, 0o644)
+}
+
+func WriteFileAtomicMode(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -408,7 +419,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(name, 0o644); err != nil {
+	if err := os.Chmod(name, mode); err != nil {
 		return err
 	}
 	return os.Rename(name, path)

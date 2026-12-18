@@ -55,7 +55,6 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 DEBUGFS = Path("/sys/kernel/debug/usb/usbmon")
-STATE_DIR = Path(".config/mosquitomixbay/reverse")
 ADDR_RE = re.compile(r"^(?P<kind>[A-Za-z])(?P<dir>[io]):(?P<bus>\d+):(?P<dev>\d+):(?P<ep>\d+)$")
 HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
 
@@ -110,7 +109,12 @@ def invoking_home() -> Path:
 
 
 def state_root() -> Path:
-    return invoking_home() / STATE_DIR
+    cfg = os.environ.get("MIXBAY_CONFIG_DIR")
+    if cfg:
+        return Path(cfg).expanduser() / "reverse"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg).expanduser() if xdg else invoking_home() / ".config"
+    return base / "mosquitomixbay" / "reverse"
 
 
 def ensure_root(argv: Sequence[str]) -> None:

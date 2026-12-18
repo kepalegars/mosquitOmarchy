@@ -174,7 +174,7 @@ func Activate(p Preset, bypassLock bool) error {
 	}
 	rt := runtimeState{Name: p.Name, Links: snapshotLinks(p)}
 	if err := writeRuntime(rt); err != nil {
-		return err
+		return fail(err)
 	}
 	toggleGuard(true)
 	return nil

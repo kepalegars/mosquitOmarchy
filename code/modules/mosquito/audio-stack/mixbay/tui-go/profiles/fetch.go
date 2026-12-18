@@ -129,18 +129,46 @@ func normalizeRepoURL(u string) string {
 
 var HTTPClient = &http.Client{Timeout: 15 * time.Second}
 
-func get(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func checkFetchURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", raw, err)
+	}
+	if u.Scheme == "https" || (u.Scheme == "http" && loopbackHost(u.Hostname())) {
+		return nil
+	}
+	return fmt.Errorf("%s: profile URLs must be https (http only for a loopback mirror)", raw)
+}
+
+func get(ctx context.Context, raw string) ([]byte, error) {
+	if err := checkFetchURL(raw); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := HTTPClient.Do(req)
+	client := *HTTPClient
+	next := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if err := checkFetchURL(req.URL.String()); err != nil {
+			return err
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("%s: HTTP %d", raw, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -163,7 +191,7 @@ func ValidateIndex(ix Index) error {
 		}
 		seen[c.ID] = true
 		if !strings.HasPrefix(c.Path, "cards/") || !strings.HasSuffix(c.Path, "/card.json") ||
-			strings.Contains(c.Path, "..") {
+			!safeRelPath(c.Path) {
 			return fmt.Errorf("index: unsafe path %q for %s", c.Path, c.ID)
 		}
 		if len(c.SHA256) != 64 || strings.Trim(c.SHA256, "0123456789abcdef") != "" {
@@ -177,14 +205,14 @@ func ValidateIndex(ix Index) error {
 		if !ValidID(name) {
 			return fmt.Errorf("index: invalid integration name %q", name)
 		}
-		if integ.Path != "integrations/"+name || strings.Contains(integ.Path, "..") {
+		if integ.Path != "integrations/"+name || !safeRelPath(integ.Path) {
 			return fmt.Errorf("index: unsafe integration path %q for %s", integ.Path, name)
 		}
 		if len(integ.Files) == 0 || len(integ.Files) > 32 {
 			return fmt.Errorf("index: integration %s needs 1-32 files", name)
 		}
 		for file, sum := range integ.Files {
-			if file == "" || file != filepath.Base(file) || strings.Contains(file, "..") {
+			if file == "" || file == "." || strings.HasPrefix(file, ".") || file != filepath.Base(file) || strings.Contains(file, "..") {
 				return fmt.Errorf("index: unsafe integration file %q in %s", file, name)
 			}
 			if len(sum) != 64 || strings.Trim(sum, "0123456789abcdef") != "" {
@@ -195,13 +223,27 @@ func ValidateIndex(ix Index) error {
 	return nil
 }
 
-func IntegrationDir(name string) string {
-	dir := os.Getenv("XDG_DATA_HOME")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".local", "share")
+func safeRelPath(p string) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") {
+		return false
 	}
-	return filepath.Join(dir, "mosquitomixbay", "integrations", name)
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+			return false
+		}
+	}
+	return true
+}
+
+func IntegrationDir(name string) string {
+	return filepath.Join(dataHome(), "mosquitomixbay", "integrations", name)
+}
+
+func integrationFileMode(file string) os.FileMode {
+	if strings.HasSuffix(file, ".sh") || strings.HasSuffix(file, ".py") || strings.HasPrefix(file, "launch-") {
+		return 0o755
+	}
+	return 0o644
 }
 
 func EnsureIntegration(ctx context.Context, name string) (string, error) {
@@ -224,10 +266,8 @@ func EnsureIntegration(ctx context.Context, name string) (string, error) {
 	if integrationReady(dir, integ) {
 		return dir, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
 	base := strings.TrimSuffix(RepoURL(), "/") + "/" + integ.Path
+	bodies := make(map[string][]byte, len(integ.Files))
 	for file, want := range integ.Files {
 		body, err := get(ctx, base+"/"+file)
 		if err != nil {
@@ -237,20 +277,46 @@ func EnsureIntegration(ctx context.Context, name string) (string, error) {
 		if got := hex.EncodeToString(sum[:]); got != want {
 			return "", fmt.Errorf("%s/%s: sha256 mismatch (index %s, download %s)", name, file, want, got)
 		}
-		path := filepath.Join(dir, file)
-		if err := WriteFileAtomic(path, body); err != nil {
-			return "", err
+		bodies[file] = body
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	manifestPath := filepath.Join(dir, ".manifest.json")
+	manifest, _ := json.MarshalIndent(integ, "", "  ")
+	type prevFile struct {
+		path string
+		data []byte
+		had  bool
+	}
+	var written []prevFile
+	restore := func() {
+		for i := len(written) - 1; i >= 0; i-- {
+			p := written[i]
+			if p.had {
+				_ = WriteFileAtomicMode(p.path, p.data, integrationFileMode(filepath.Base(p.path)))
+			} else {
+				_ = os.Remove(p.path)
+			}
 		}
-		mode := os.FileMode(0o644)
-		if strings.HasSuffix(file, ".sh") || strings.HasSuffix(file, ".py") || strings.HasPrefix(file, "launch-") {
-			mode = 0o755
+	}
+	writeOne := func(path string, data []byte, mode os.FileMode) error {
+		old, rerr := os.ReadFile(path)
+		prev := prevFile{path: path, data: old, had: rerr == nil}
+		if err := WriteFileAtomicMode(path, data, mode); err != nil {
+			return err
 		}
-		if err := os.Chmod(path, mode); err != nil {
+		written = append(written, prev)
+		return nil
+	}
+	for file, body := range bodies {
+		if err := writeOne(filepath.Join(dir, file), body, integrationFileMode(file)); err != nil {
+			restore()
 			return "", err
 		}
 	}
-	marker, _ := json.MarshalIndent(integ, "", "  ")
-	if err := WriteFileAtomic(filepath.Join(dir, ".manifest.json"), append(marker, '\n')); err != nil {
+	if err := writeOne(manifestPath, append(manifest, '\n'), 0o644); err != nil {
+		restore()
 		return "", err
 	}
 	return dir, nil
@@ -303,8 +369,15 @@ func FetchUpstreamCard(ctx context.Context, id, url string) (Card, error) {
 }
 
 func CheckUpstreams(ctx context.Context) map[string]Card {
+	ix, err := FetchIndex(ctx)
+	if err != nil || ix.SchemaVersion == 0 {
+		ix, _ = CachedIndex()
+	}
+	return CheckUpstreamsWithIndex(ctx, ix)
+}
+
+func CheckUpstreamsWithIndex(ctx context.Context, ix Index) map[string]Card {
 	out := map[string]Card{}
-	ix, _ := FetchIndex(ctx)
 	if ix.SchemaVersion == 0 {
 		ix, _ = CachedIndex()
 	}
@@ -336,7 +409,11 @@ func DeployCard(c Card) error {
 		return fmt.Errorf("%s: %s", c.Spec.ID, errs[0])
 	}
 	sum := sha256.Sum256(Encode(c))
-	return deployCard(c, IndexCard{ID: c.Spec.ID, SHA256: hex.EncodeToString(sum[:])}, "upstream")
+	revision := readMeta(c.Spec.ID).Revision
+	if revision == "" {
+		revision = "upstream"
+	}
+	return deployCard(c, IndexCard{ID: c.Spec.ID, SHA256: hex.EncodeToString(sum[:])}, revision)
 }
 
 func FetchIndex(ctx context.Context) (Index, error) {
@@ -552,12 +629,24 @@ func Import(ctx context.Context, ids []string) ([]ImportResult, error) {
 	return out, nil
 }
 
+func restoreFile(path string, data []byte, existed bool) {
+	if existed {
+		_ = WriteFileAtomic(path, data)
+		return
+	}
+	_ = os.Remove(path)
+}
+
 func deployCard(c Card, ic IndexCard, revision string) error {
 	id := c.Spec.ID
 	if err := os.MkdirAll(filepath.Dir(upstreamFile(id)), 0o755); err != nil {
 		return err
 	}
-	if err := WriteFileAtomic(upstreamFile(id), Encode(c)); err != nil {
+	upPath, metaPath, remPath := upstreamFile(id), metaFile(id), removedFile(id)
+	oldUp, upErr := os.ReadFile(upPath)
+	oldMeta, metaErr := os.ReadFile(metaPath)
+	oldRem, remErr := os.ReadFile(remPath)
+	if err := WriteFileAtomic(upPath, Encode(c)); err != nil {
 		return err
 	}
 	best := readMeta(id)
@@ -567,8 +656,16 @@ func deployCard(c Card, ic IndexCard, revision string) error {
 	best.ID, best.Display, best.Vendor = id, c.Spec.Display, c.Spec.Vendor
 	best.Version, best.Native = c.Spec.Version, false
 	best.Source, best.Revision, best.SHA256 = "repo", revision, ic.SHA256
-	_ = os.Remove(removedFile(id))
-	return writeMeta(id, best)
+	_ = os.Remove(remPath)
+	if err := writeMeta(id, best); err != nil {
+		restoreFile(upPath, oldUp, upErr == nil)
+		restoreFile(metaPath, oldMeta, metaErr == nil)
+		if remErr == nil {
+			_ = WriteFileAtomic(remPath, oldRem)
+		}
+		return err
+	}
+	return nil
 }
 
 type Offer struct {

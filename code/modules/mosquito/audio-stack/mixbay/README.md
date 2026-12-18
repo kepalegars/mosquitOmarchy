@@ -396,9 +396,9 @@ silently left in DEMO:
 
 ```bash
 mosquito-mixbay-compat --status evo8   # ok | offline | missing: …
-mosquito-mixbay-compat --needs evo8    # exit 0 + the list of missing steps
+mosquito-mixbay-compat --needs evo8    # exit 1 + the list of missing steps (0 = ready)
 mosquito-mixbay-compat --prompt evo8   # Set up / Later (gum)
-mosquito-mixbay-compat --apply evo8    # reuses setup-mosquitomixbay.sh -y
+mosquito-mixbay-compat --apply evo8    # applies the deployed audio foundation
 mosquito-mixbay-compat --accept evo8   # stop asking for this interface
 ```
 
@@ -581,7 +581,7 @@ makes the PipeWire graph predictable underneath.
 ```bash
 mixbay-audio-foundation --status          # readable state
 mixbay-audio-foundation --status --json   # for the TUI / scripts
-mixbay-audio-foundation --needs evo8      # what is missing for this card
+mixbay-audio-foundation --needs evo8      # exit 1 + what is missing (0 = ready)
 mixbay-audio-foundation --setup --device ID  # card-specific setup, without the base
 mixbay-audio-foundation --apply [--restart]
 mixbay-audio-foundation --remove

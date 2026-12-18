@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"mosquitomarchy.local/mosquitomixbay-tui/config"
 	"mosquitomarchy.local/mosquitomixbay-tui/release"
 )
 
@@ -77,11 +78,7 @@ func envOr(name, fallback string) string {
 }
 
 func defaultPrivateKey() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".config", "mosquitomixbay", "keys", release.DefaultKeyID+".key")
+	return filepath.Join(config.Dir(), "keys", release.DefaultKeyID+".key")
 }
 
 func readKey(path string) ed25519.PrivateKey {

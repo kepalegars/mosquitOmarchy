@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestCompatNameCoversOnboardingDevices(t *testing.T) {
 	for _, dev := range []string{"evo8", "evo4", "ssl12", "fireface-ucx2"} {
@@ -46,5 +50,30 @@ func TestCompatNeedsIgnoresEmptyOrOtherDevice(t *testing.T) {
 	next, _ = m.Update(compatNeedsMsg{dev: "evo8"})
 	if got := next.(model).top(); got != scrControls {
 		t.Fatalf("nothing missing: screen = %v, want scrControls", got)
+	}
+}
+
+func TestCompatNeedsCmdFollowsExitCodeContract(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "mosquito-mixbay-compat")
+	script := "#!/usr/bin/env bash\ncase \"$1:$2\" in\n" +
+		"  --needs:ready) exit 0 ;;\n" +
+		"  --needs:evo8) echo udev; echo levels; exit 1 ;;\n" +
+		"  *) exit 2 ;;\nesac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	msg, ok := compatNeedsCmd("ready")().(compatNeedsMsg)
+	if !ok || len(msg.items) != 0 {
+		t.Fatalf("ready device produced %+v", msg)
+	}
+	msg, ok = compatNeedsCmd("evo8")().(compatNeedsMsg)
+	if !ok || len(msg.items) != 2 || msg.items[0] != "udev" {
+		t.Fatalf("needs output = %+v", msg)
+	}
+	msg, ok = compatNeedsCmd("other")().(compatNeedsMsg)
+	if !ok || len(msg.items) != 0 {
+		t.Fatalf("unexpected helper failure must not prompt: %+v", msg)
 	}
 }

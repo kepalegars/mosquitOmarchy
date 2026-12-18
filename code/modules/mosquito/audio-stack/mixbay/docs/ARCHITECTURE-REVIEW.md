@@ -412,3 +412,64 @@ order of the default services remain to be validated on a machine. The
 rendering (`evo_tui.go`, `view.go`) was only re-read along its state and key
 paths, not line by line. `docs/AUDIO-PROTOCOLS-LINUX.md` (1 000 lines) was only
 checked for its structure and for the sections that duplicate the code.
+
+---
+
+## 13. Addendum (2026-12-18)
+
+A read-only re-review of the code after §12 found the first twelve items still
+closed, plus a set of remaining defects from §4–§9. This pass fixed them
+(except the douze driver, explicitly deferred):
+
+- **One config/data root** (`§P1-3`): `config.Dir()` now resolves
+  `MIXBAY_CONFIG_DIR`, then `XDG_CONFIG_HOME`, then `~/.config/mosquitomixbay`;
+  `profiles` uses `XDG_DATA_HOME` for backups, integrations and exports;
+  `drivers/evo.go` demo files and `cmd/releasesig` default key follow
+  `config.Dir()`. Shell helpers (`setup-mosquitomixbay.sh`,
+  `foundation/audio-foundation.sh`, `compat/interface-onboarding.sh`,
+  `startup/mixbay-startup`, `watcher/mixbay-card-watcher`,
+  `watcher/move-audio`, generated `mixbay-audio-defaults`) resolve
+  `MIXBAY_CONFIG_DIR`/`XDG_CONFIG_HOME` and `XDG_DATA_HOME` consistently;
+  `harness/mixbay-reverse.py` stores sessions under the same config root.
+- **`--needs` contract** (`§P1-1`): exit 0 = ready, exit 1 + missing steps on
+  stdout for foundation and compat; `compat_ui.go` only prompts on exit 1;
+  READMEs updated. Foundation's `card_setup` no longer exits the script under
+  `set -e` when a profile is not installed yet.
+- **HTTP trust** (`§P1-7`): release and profiles clients enforce a 10-hop
+  redirect limit and re-validate every hop (`https`, `http` loopback only),
+  including when a custom client is supplied; profiles `get()` also validates
+  the initial URL. `findRelease` now refuses an explicit prerelease as well as
+  a draft.
+- **Rollback and atomicity** (`§8`): release binary replacement is staged,
+  backs up existing binaries, refuses non-regular destinations, rolls back on
+  a failed rename or failed `release.json` write; `EnsureIntegration`
+  downloads and verifies every file before writing, writes each with its final
+  mode atomically, and restores previous files on failure; `deployCard`
+  restores upstream/meta/removed state if metadata writing fails, and
+  `DeployCard` preserves the existing index revision; aggregate lock/unlock
+  markers are written atomically and `Activate` rolls back on `writeRuntime`
+  failure; `remove_all` and the foundation connection log write atomically.
+- **Validation and ownership** (`§5`, `§6`): profile index validation rejects
+  hidden/dot path segments and hidden integration files; `libraryIndexCmd`
+  reuses the fetched index instead of double-fetching `index.json`; the
+  foundation's `remove_device` no longer `rm -rf`s profile-owned card
+  directories; `connected-interfaces.json` is written only atomically by the
+  foundation (detection/reset) and `profiles.Remove` (prune removed IDs).
+- **Deployment** (`§P1-5`, `§P1-6`): deployed `mosquito-mixbay-compat` and
+  `mixbay-audio-foundation` are copied as-is and resolve the checkout at
+  runtime through `mosquitomarchy-actions` / their own location;
+  `mixbay-setup-ssl12` resolves `setup-douze.sh` at runtime too; the Hyprland
+  control block is removed by a strict marker parser that leaves the file
+  untouched on incomplete markers.
+- **Tests**: Go tests cover the new paths (redirect rejection, prerelease
+  refusal, transactional release rollback, hidden index paths, integration
+  all-or-nothing, card rollback and revision, aggregate lock/runtime
+  rollback, compat exit-code contract, config precedence); startup shell tests
+  isolate `XDG_STATE_HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`, and Go packages
+  clear ambient XDG variables in `TestMain`.
+
+Still open: the douze driver (deferred at the user's request — invalid
+`mixOut` and its tests), hardware validation as listed in §11, and the
+cross-language "interface plugged in" probe duplication between the shell
+helpers and Go drivers, which remains structural rather than a behavioural
+bug.

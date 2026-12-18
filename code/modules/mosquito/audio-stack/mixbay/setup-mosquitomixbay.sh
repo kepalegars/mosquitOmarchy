@@ -18,23 +18,43 @@ for a in "$@"; do case "$a" in
   *) warn "unknown option ignored: $a" ;;
 esac; done
 
-sed_escape() { printf '%s' "$1" | sed 's/[\\&|]/\\&/g'; }
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+XDG_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-$XDG_CONF/mosquitomixbay}"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_DIR="$HOME/.local/bin"
+strip_hypr_block(){
+  local f="$1" tmp
+  grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$f" 2>/dev/null || return 0
+  if ! grep -qF -- '-- <<< mosquito-mixbay-tui-setup <<<' "$f" 2>/dev/null; then
+    warn "Hyprland block in $f has no end marker; leaving the file untouched"
+    return 0
+  fi
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if awk -v s='-- >>> mosquito-mixbay-tui-setup >>>' -v e='-- <<< mosquito-mixbay-tui-setup <<<' '
+        !skip && index($0, s) { skip = 1; next }
+        skip && index($0, e) { skip = 0; next }
+        !skip { print }
+      ' "$f" > "$tmp"; then
+    mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+  else
+    rm -f "$tmp"; return 1
+  fi
+}
+
 mixbay_status(){
   local tui="$BIN_DIR/mosquito-mixbay-tui" disp="$BIN_DIR/mosquito-mixbay"
   [[ -x $disp && -x $tui ]] || { echo missing; return; }
   local miss=""
-  grep -qF "mosquito-mixbay-tui-setup" "$HOME/.config/hypr/hyprland.lua" 2>/dev/null || miss="${miss:+$miss, }hyprland float rule"
+  grep -qF "mosquito-mixbay-tui-setup" "$XDG_CONF/hypr/hyprland.lua" 2>/dev/null || miss="${miss:+$miss, }hyprland float rule"
   if [[ -e /dev/evo8 || -e /dev/evo4 ]] \
      || jq -e '(.devices.evo8.installed == true) or (.devices.evo4.installed == true)' \
-          "$HOME/.config/mosquitomixbay/foundation.json" >/dev/null 2>&1; then
+          "$MIXBAY_CONF/foundation.json" >/dev/null 2>&1; then
     [[ -e /dev/evo8 || -e /dev/evo4 ]] || miss="${miss:+$miss, }evo_raw kmod (demo mode only)"
   fi
   if jq -e '.devices | to_entries | any(.value.installed == true)' \
-       "$HOME/.config/mosquitomixbay/foundation.json" >/dev/null 2>&1; then
-    [[ -f "$HOME/.config/wireplumber/wireplumber.conf.d/50-mixbay-interfaces.conf" ]] \
+       "$MIXBAY_CONF/foundation.json" >/dev/null 2>&1; then
+    [[ -f "$XDG_CONF/wireplumber/wireplumber.conf.d/50-mixbay-interfaces.conf" ]] \
       || miss="${miss:+$miss, }audio foundation (WirePlumber/udev/rate)"
   fi
   [[ -x "$BIN_DIR/mixbay-reverse" ]] || miss="${miss:+$miss, }reverse harness (usbmon)"
@@ -52,7 +72,7 @@ if ((UNINSTALL)); then
     bash "$SCRIPT_DIR/foundation/audio-foundation.sh" --remove \
       || warn "audio foundation removal reported a problem"
   fi
-  integ="${XDG_DATA_HOME:-$HOME/.local/share}/mosquitomixbay/integrations"
+  integ="$DATA_DIR/mosquitomixbay/integrations"
   keep_integ=0
   if [[ -f "$integ/oscmix/setup-oscmix.sh" ]]; then
     bash "$integ/oscmix/setup-oscmix.sh" --uninstall \
@@ -65,34 +85,33 @@ if ((UNINSTALL)); then
     ok "profile integrations removed ($integ)"
   fi
   [[ -x "$BIN_DIR/mixbay-startup" ]] && "$BIN_DIR/mixbay-startup" --remove || true
-  rm -f "$HOME/.config/mosquitomixbay/aggregate/lock" "$HOME/.config/mosquitomixbay/aggregate/unlocked"
-  [[ -x "$BIN_DIR/mosquito-mixbay-actions" ]] && [[ -f "$HOME/.config/mosquitomixbay/aggregate/active.json" ]] \
+  rm -f "$MIXBAY_CONF/aggregate/lock" "$MIXBAY_CONF/aggregate/unlocked"
+  [[ -x "$BIN_DIR/mosquito-mixbay-actions" ]] && [[ -f "$MIXBAY_CONF/aggregate/active.json" ]] \
     && "$BIN_DIR/mosquito-mixbay-actions" aggregate-deactivate >/dev/null 2>&1 || true
   systemctl --user disable --now mixbay-autostart.service mixbay-aggregate-guard.service mixbay-aggregate.service mixbay-card-watcher.service >/dev/null 2>&1 || true
-  rm -f "$HOME/.config/systemd/user/mixbay-autostart.service" "$HOME/.config/systemd/user/mixbay-aggregate.service" "$HOME/.config/systemd/user/mixbay-aggregate-guard.service" "$HOME/.config/systemd/user/mixbay-card-watcher.service"
+  rm -f "$XDG_CONF/systemd/user/mixbay-autostart.service" "$XDG_CONF/systemd/user/mixbay-aggregate.service" "$XDG_CONF/systemd/user/mixbay-aggregate-guard.service" "$XDG_CONF/systemd/user/mixbay-card-watcher.service"
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   rm -f "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid" "${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay.pid"
   rm -f "$BIN_DIR/mosquito-mixbay" "$BIN_DIR/mosquito-mixbay-actions" "$BIN_DIR/mosquito-mixbay-tui" "$BIN_DIR/mixbay-integration" "$BIN_DIR/mixbay-update" "$BIN_DIR/mosquito-mixbay-compat" "$BIN_DIR/mixbay-audio-foundation" "$BIN_DIR/mixbay-audio-defaults" "$BIN_DIR/mixbay-setup-ssl12" "$BIN_DIR/mixbay-oscmix-gtk" "$BIN_DIR/mixbay-oscmix-qt" "$BIN_DIR/mixbay-startup" "$BIN_DIR/mixbay-reverse" "$BIN_DIR/mixbay-card-watcher" "$BIN_DIR/mixbay-aggregate-guard" "$BIN_DIR/move-audio"
   ok "binaries removed from $BIN_DIR"
-  if [[ -f "$HOME/.config/hypr/hyprland.lua" ]]; then
-    if grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$HOME/.config/hypr/hyprland.lua" \
-       && grep -qF -- '-- <<< mosquito-mixbay-tui-setup <<<' "$HOME/.config/hypr/hyprland.lua"; then
-      sed -i '/-- >>> mosquito-mixbay-tui-setup >>>/,/-- <<< mosquito-mixbay-tui-setup <<</d' "$HOME/.config/hypr/hyprland.lua"
-      hyprctl reload >/dev/null 2>&1 || true
+  if [[ -f "$XDG_CONF/hypr/hyprland.lua" ]]; then
+    if grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$XDG_CONF/hypr/hyprland.lua" \
+       && grep -qF -- '-- <<< mosquito-mixbay-tui-setup <<<' "$XDG_CONF/hypr/hyprland.lua"; then
+      strip_hypr_block "$XDG_CONF/hypr/hyprland.lua" && hyprctl reload >/dev/null 2>&1 || true
       ok "Hyprland float rule removed"
     else
-      warn "Hyprland block markers are incomplete; edit ~/.config/hypr/hyprland.lua by hand"
+      warn "Hyprland block markers are incomplete; edit $XDG_CONF/hypr/hyprland.lua by hand"
     fi
   fi
-  rm -f "$HOME/.local/share/applications/mosquito-mixbay.desktop"
-  command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+  rm -f "$DATA_DIR/applications/mosquito-mixbay.desktop"
+  command -v update-desktop-database >/dev/null && update-desktop-database "$DATA_DIR/applications" 2>/dev/null || true
   if [[ -f /etc/udev/rules.d/99-evo8-capture.rules || -f /usr/local/lib/mosquitomixbay/evo8-capture-enable.py ]]; then
     mq_sudo bash -c 'rm -f /etc/udev/rules.d/99-evo8-capture.rules /usr/local/lib/mosquitomixbay/evo8-capture-enable.py; udevadm control --reload-rules' \
       && ok "EVO 8 capture helper removed" \
       || warn "could not remove the EVO 8 capture helper (needs sudo)"
   fi
   [[ -e /dev/evo8 || -e /dev/evo4 ]] && warn "evo_raw kmod left in place ($(ls /dev/evo* 2>/dev/null | tr '\n' ' ')) — sudo modprobe -r evo_raw to unload it."
-  ok "mosquitomixbay uninstalled — demo/device state kept under ~/.config/"
+  ok "mosquitomixbay uninstalled — demo/device state kept under $MIXBAY_CONF"
   exit 0
 fi
 
@@ -110,7 +129,7 @@ done
 
 if [[ -f "$SCRIPT_DIR/compat/interface-onboarding.sh" ]]; then
   COMPAT_TMP="$(mktemp "$BIN_DIR/.mosquito-mixbay-compat.XXXXXX")"
-  sed "s|@MIXBAY_ROOT@|$(sed_escape "$SCRIPT_DIR")|g" "$SCRIPT_DIR/compat/interface-onboarding.sh" > "$COMPAT_TMP"
+  cp "$SCRIPT_DIR/compat/interface-onboarding.sh" "$COMPAT_TMP"
   chmod +x "$COMPAT_TMP"
   bash -n "$COMPAT_TMP" || { rm -f "$COMPAT_TMP"; die "Invalid syntax: mosquito-mixbay-compat"; }
   mv -f "$COMPAT_TMP" "$BIN_DIR/mosquito-mixbay-compat"
@@ -119,7 +138,7 @@ fi
 
 if [[ -f "$SCRIPT_DIR/foundation/audio-foundation.sh" ]]; then
   FOUNDATION_TMP="$(mktemp "$BIN_DIR/.mixbay-audio-foundation.XXXXXX")"
-  sed "s|@MIXBAY_ROOT@|$(sed_escape "$SCRIPT_DIR")|g" "$SCRIPT_DIR/foundation/audio-foundation.sh" > "$FOUNDATION_TMP"
+  cp "$SCRIPT_DIR/foundation/audio-foundation.sh" "$FOUNDATION_TMP"
   chmod +x "$FOUNDATION_TMP"
   bash -n "$FOUNDATION_TMP" || { rm -f "$FOUNDATION_TMP"; die "Invalid syntax: mixbay-audio-foundation"; }
   mv -f "$FOUNDATION_TMP" "$BIN_DIR/mixbay-audio-foundation"
@@ -164,9 +183,21 @@ if [[ -f "$SSL12_SETUP_SRC" ]]; then
   SSL12_TMP="$(mktemp "$BIN_DIR/.mixbay-setup-ssl12.XXXXXX")"
   cat > "$SSL12_TMP" <<'EOF'
 #!/usr/bin/env bash
-exec bash "@SSL12_SETUP@" -y --update --restart-pipewire "$@"
+find_setup() {
+  local actions root cand
+  actions="$HOME/.local/bin/mosquitomarchy-actions"
+  if [[ -e $actions ]]; then
+    root="$(cd "$(dirname "$(readlink -f "$actions")")/../.." 2>/dev/null && pwd || true)"
+    [[ -n $root ]] && cand="$root/code/modules/Apps/douze/setup-douze.sh"
+    [[ -n ${cand:-} && -f $cand ]] && { printf '%s\n' "$cand"; return 0; }
+  fi
+  cand="$HOME/mosquitOmarchy/code/modules/Apps/douze/setup-douze.sh"
+  [[ -f $cand ]] && { printf '%s\n' "$cand"; return 0; }
+  return 1
+}
+setup="$(find_setup)" || { echo "setup-douze.sh not found" >&2; exit 1; }
+exec bash "$setup" -y --update --restart-pipewire "$@"
 EOF
-  sed -i "s|@SSL12_SETUP@|$(sed_escape "$SSL12_SETUP_SRC")|" "$SSL12_TMP"
   chmod +x "$SSL12_TMP"
   mv -f "$SSL12_TMP" "$BIN_DIR/mixbay-setup-ssl12"
   ok "mixbay-setup-ssl12 deployed: $BIN_DIR/mixbay-setup-ssl12"
@@ -227,7 +258,7 @@ if [[ -f "$SCRIPT_DIR/watcher/mixbay-card-watcher" ]]; then
   else
     warn "mixbay-card-watcher deployed but its self-test failed"
   fi
-  UNIT_DIR="$HOME/.config/systemd/user"
+  UNIT_DIR="$XDG_CONF/systemd/user"
   mkdir -p "$UNIT_DIR"
   cat > "$UNIT_DIR/mixbay-card-watcher.service" <<'EOF'
 [Unit]
@@ -251,7 +282,7 @@ EOF
     || warn "could not start mixbay-card-watcher.service — run: systemctl --user enable --now mixbay-card-watcher"
 fi
 
-UNIT_DIR="$HOME/.config/systemd/user"
+UNIT_DIR="$XDG_CONF/systemd/user"
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/mixbay-autostart.service" <<'EOF'
 [Unit]
@@ -280,7 +311,7 @@ if [[ -f "$SCRIPT_DIR/foundation/mixbay-aggregate-guard" ]]; then
   mv -f "$AG_TMP" "$BIN_DIR/mixbay-aggregate-guard"
   ok "mixbay-aggregate-guard deployed: $BIN_DIR/mixbay-aggregate-guard"
 fi
-UNIT_DIR="$HOME/.config/systemd/user"
+UNIT_DIR="$XDG_CONF/systemd/user"
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/mixbay-aggregate.service" <<'EOF'
 [Unit]
@@ -295,11 +326,11 @@ RemainAfterExit=yes
 [Install]
 WantedBy=graphical-session.target
 EOF
-cat > "$UNIT_DIR/mixbay-aggregate-guard.service" <<'EOF'
+cat > "$UNIT_DIR/mixbay-aggregate-guard.service" <<EOF
 [Unit]
 Description=Mixbay aggregate link guard
 After=mixbay-aggregate.service
-ConditionPathExists=%h/.config/mosquitomixbay/aggregate/active.json
+ConditionPathExists=$MIXBAY_CONF/aggregate/active.json
 
 [Service]
 Type=simple
@@ -316,17 +347,11 @@ systemctl --user restart mixbay-aggregate.service mixbay-aggregate-guard.service
   && ok "aggregate services enabled" \
   || warn "aggregate services installed but not started — run: systemctl --user enable --now mixbay-aggregate mixbay-aggregate-guard"
 
-HYPR_CONF="$HOME/.config/hypr/hyprland.lua"
-mkdir -p "$HOME/.config/hypr"
+HYPR_CONF="$XDG_CONF/hypr/hyprland.lua"
+mkdir -p "$XDG_CONF/hypr"
 touch "$HYPR_CONF"
 TUI_W="$(HYPRLAND_CONFIG="$HYPR_CONF" bash "$(dirname "${BASH_SOURCE[0]}")/../../../../lib/hypr-tui.sh" width)"
-if grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$HYPR_CONF"; then
-  if grep -qF -- '-- <<< mosquito-mixbay-tui-setup <<<' "$HYPR_CONF"; then
-    sed -i '/-- >>> mosquito-mixbay-tui-setup >>>/,/-- <<< mosquito-mixbay-tui-setup <<</d' "$HYPR_CONF"
-  else
-    warn "Hyprland block in $HYPR_CONF has no end marker; leaving the file untouched"
-  fi
-fi
+strip_hypr_block "$HYPR_CONF"
 if ! grep -qF -- '-- >>> mosquito-mixbay-tui-setup >>>' "$HYPR_CONF"; then
   cat >>"$HYPR_CONF" <<EOF
 -- >>> mosquito-mixbay-tui-setup >>> float mosquito-mixbay-tui
@@ -350,8 +375,8 @@ else
   ok "audio foundation left for a profile's first connection"
 fi
 
-rm -f "$HOME/.local/share/applications/mosquito-mixbay.desktop"
-command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+rm -f "$DATA_DIR/applications/mosquito-mixbay.desktop"
+command -v update-desktop-database >/dev/null && update-desktop-database "$DATA_DIR/applications" 2>/dev/null || true
 ok "menu: mosquitomixbay lives in Setup ▸ mosquito (no apps .desktop)"
 
 info "mosquitomixbay ready — run: mosquito-mixbay"

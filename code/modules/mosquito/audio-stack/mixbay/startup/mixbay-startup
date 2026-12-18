@@ -3,7 +3,8 @@ set -euo pipefail
 
 HOME_DIR="${HOME}"
 CONF="${XDG_CONFIG_HOME:-$HOME_DIR/.config}"
-UI="$CONF/mosquitomixbay/ui.json"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-$CONF/mosquitomixbay}"
+UI="$MIXBAY_CONF/ui.json"
 AUTOSTART="$CONF/hypr/autostart.lua"
 MONITOR_BLOCKS="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/omarchy/monitors/workspaces"
 BIN="$HOME_DIR/.local/bin/mixbay-startup"
@@ -227,8 +228,8 @@ external(){
 request_card(){
   local file="$1" id="${2:-}" pidfile pid
   [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { printf 'invalid card id: %s\n' "$id" >&2; exit 2; }
-  mkdir -p "$CONF/mosquitomixbay"
-  printf '{"id":"%s"}\n' "$id" > "$CONF/mosquitomixbay/$file"
+  mkdir -p "$MIXBAY_CONF"
+  printf '{"id":"%s"}\n' "$id" > "$MIXBAY_CONF/$file"
   open_mixbay
   pidfile="${XDG_RUNTIME_DIR:-/tmp}/mosquito-mixbay-tui.pid"
   [[ -f $pidfile ]] || exit 0
@@ -258,7 +259,7 @@ default_ui(){
     sel="$(jq -r --arg id "$id" '.default_ui[$id] // empty' "$UI" 2>/dev/null || true)"
   fi
   if [[ -z $sel ]]; then
-    card="$CONF/mosquitomixbay/cards/$id/upstream/card.json"
+    card="$MIXBAY_CONF/cards/$id/upstream/card.json"
     if [[ -f $card ]] && command -v jq >/dev/null 2>&1; then
       sel="$(jq -r '.ui.openers[0].id // empty' "$card" 2>/dev/null || true)"
       if [[ -z $sel && "$(jq -r '.spec.setup // ""' "$card" 2>/dev/null)" == oscmix ]]; then
@@ -291,8 +292,8 @@ use_card(){
 }
 
 levels_guard_stop(){
-  mkdir -p "$CONF/mosquitomixbay"
-  : > "$CONF/mosquitomixbay/levels-guard-off"
+  mkdir -p "$MIXBAY_CONF"
+  : > "$MIXBAY_CONF/levels-guard-off"
 }
 
 levels_guard_repair(){

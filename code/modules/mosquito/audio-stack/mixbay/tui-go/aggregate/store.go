@@ -183,10 +183,13 @@ func SetLock(on bool) error {
 		if err := os.MkdirAll(Dir(), 0o755); err != nil {
 			return err
 		}
+		if err := writeAtomic(lockPath(), []byte("live-mode\n")); err != nil {
+			return err
+		}
 		if err := os.Remove(unlockPath()); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		return os.WriteFile(lockPath(), []byte("live-mode\n"), 0o600)
+		return nil
 	}
 	for _, p := range []string{lockPath(), unlockPath()} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
@@ -204,7 +207,7 @@ func SetUnlocked(on bool) error {
 		if err := os.MkdirAll(Dir(), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(unlockPath(), []byte("session\n"), 0o600)
+		return writeAtomic(unlockPath(), []byte("session\n"))
 	}
 	err := os.Remove(unlockPath())
 	if os.IsNotExist(err) {

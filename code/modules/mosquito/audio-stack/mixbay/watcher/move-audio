@@ -6,7 +6,8 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mosquitomarchy"
 STATE="$STATE_DIR/move-audio-state"
 PREV_DEFAULT="$STATE_DIR/move-previous-default"
 APP="Mixbay"
-UI="${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay/ui.json"
+MIXBAY_CONF="${MIXBAY_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mosquitomixbay}"
+UI="$MIXBAY_CONF/ui.json"
 
 MOVE_MATCH='.[]
   | select(([.name // "",
@@ -62,7 +63,7 @@ parse_pw_value(){ # <key>, reads pw-metadata output on stdin
 }
 
 PW_KEYS=(clock.rate clock.min-rate clock.max-rate clock.force-rate)
-PW_CONF="$HOME/.config/pipewire/pipewire.conf.d/90-mosquitomarchy-pipewire.conf"
+PW_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/pipewire/pipewire.conf.d/90-mosquitomarchy-pipewire.conf"
 PW_CONF_SAVE="$STATE_DIR/move-audio-pipewire.conf"
 PW_CONF_ABSENT="$STATE_DIR/move-audio-pipewire.absent"
 

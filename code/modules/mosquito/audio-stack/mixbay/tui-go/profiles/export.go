@@ -23,8 +23,7 @@ var RedactedKeys = map[string]bool{
 // Export writes the effective card(s) — upstream + user override — as a clean
 func Export(ids []string, dest string) (string, error) {
 	if dest == "" {
-		home, _ := os.UserHomeDir()
-		dest = filepath.Join(home, ".local", "share", "mosquitomixbay", "export-"+time.Now().Format("20060102-150405"))
+		dest = filepath.Join(dataHome(), "mosquitomixbay", "export-"+time.Now().Format("20060102-150405"))
 	}
 	dest, err := filepath.Abs(dest)
 	if err != nil {

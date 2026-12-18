@@ -34,7 +34,7 @@ SH
 chmod +x "$TMP/bin/hyprctl" "$TMP/bin/fakemixer"
 
 STARTUP_TEST_STATE="$TMP" STARTUP_TEST_DISPATCH="$TMP/dispatch.log" \
-HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/runtime" PATH="$TMP/bin:$PATH" \
+HOME="$TMP/home" XDG_RUNTIME_DIR="$TMP/runtime" XDG_CONFIG_HOME="$TMP/home/.config" XDG_STATE_HOME="$TMP/home/.local/state" XDG_DATA_HOME="$TMP/home/.local/share" PATH="$TMP/bin:$PATH" \
   bash "$HERE/startup/mixbay-startup" --external fakemixer
 
 grep -qF 'workspace = "32"' "$TMP/dispatch.log" \

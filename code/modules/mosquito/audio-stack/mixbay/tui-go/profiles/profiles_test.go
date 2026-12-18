@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -574,5 +575,129 @@ func TestSetRepoURLRequiresHTTPS(t *testing.T) {
 	}
 	if got != "https://example.com/mirror" {
 		t.Errorf("SetRepoURL = %q, want it unchanged", got)
+	}
+}
+
+func TestValidateIndexRejectsHiddenIntegrationFiles(t *testing.T) {
+	makeIx := func(file string) Index {
+		return Index{SchemaVersion: SchemaVersion, Integrations: map[string]Integration{
+			"oscmix": {Version: "1", Path: "integrations/oscmix", Files: map[string]string{file: strings.Repeat("a", 64)}},
+		}}
+	}
+	for _, file := range []string{".manifest.json", ".", "..", "sub/file.sh"} {
+		if err := ValidateIndex(makeIx(file)); err == nil {
+			t.Errorf("ValidateIndex accepted integration file %q", file)
+		}
+	}
+	bad := Index{SchemaVersion: SchemaVersion, Cards: []IndexCard{{
+		ID: "evo8", Display: "EVO 8", Vendor: "Audient", Version: "1", Native: true,
+		Path: "cards/evo8/./card.json", SHA256: strings.Repeat("a", 64),
+	}}}
+	if err := ValidateIndex(bad); err == nil {
+		t.Fatal("ValidateIndex accepted a dot path segment")
+	}
+}
+
+func TestEnsureIntegrationIsAllOrNothing(t *testing.T) {
+	testHome(t)
+	good := []byte("#!/usr/bin/env bash\necho ok\n")
+	goodSum := sha256.Sum256(good)
+	ix := Index{SchemaVersion: SchemaVersion, Integrations: map[string]Integration{
+		"oscmix": {Version: "1", Path: "integrations/oscmix", Files: map[string]string{
+			"a-good.sh": hex.EncodeToString(goodSum[:]),
+			"b-bad.sh":  strings.Repeat("0", 64),
+		}},
+	}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/index.json", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(ix)
+	})
+	mux.HandleFunc("/integrations/oscmix/a-good.sh", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(good)
+	})
+	mux.HandleFunc("/integrations/oscmix/b-bad.sh", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("tampered"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("MIXBAY_PROFILES_URL", srv.URL)
+	if _, err := EnsureIntegration(context.Background(), "oscmix"); err == nil {
+		t.Fatal("accepted a bad digest")
+	}
+	dir := IntegrationDir("oscmix")
+	for _, name := range []string{"a-good.sh", "b-bad.sh", ".manifest.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s was left behind after a failed integration install: %v", name, err)
+		}
+	}
+}
+
+func TestDeployCardRollsBackUpstreamWhenMetaWriteFails(t *testing.T) {
+	testHome(t)
+	c := NativeCards()[0]
+	c.Spec.Version = "v1"
+	if err := DeployCard(c); err != nil {
+		t.Fatal(err)
+	}
+	id := c.Spec.ID
+	old, err := os.ReadFile(upstreamFile(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(metaFile(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(metaFile(id), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c2 := c
+	c2.Spec.Version = "v2"
+	if err := DeployCard(c2); err == nil {
+		t.Fatal("deployed card though its metadata could not be written")
+	}
+	got, err := os.ReadFile(upstreamFile(id))
+	if err != nil || !bytes.Equal(got, old) {
+		t.Fatalf("upstream card was not restored: %q, %v", got, err)
+	}
+}
+
+func TestDeployCardPreservesRevision(t *testing.T) {
+	testHome(t)
+	c := NativeCards()[0]
+	id := c.Spec.ID
+	if err := os.MkdirAll(filepath.Dir(upstreamFile(id)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := deployCard(c, IndexCard{ID: id, SHA256: strings.Repeat("a", 64)}, "2026-12-18"); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Version = "v9"
+	if err := DeployCard(c); err != nil {
+		t.Fatal(err)
+	}
+	if got := readMeta(id).Revision; got != "2026-12-18" {
+		t.Fatalf("revision = %q, want preserved 2026-12-18", got)
+	}
+}
+
+func TestFetchRejectsPlainHTTPAndRedirects(t *testing.T) {
+	testHome(t)
+	if _, err := get(context.Background(), "http://example.com/index.json"); err == nil {
+		t.Fatal("get accepted a non-loopback HTTP URL")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://example.com/escaped", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, err := FetchIndexAt(context.Background(), srv.URL); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("redirect to plain HTTP was not refused: %v", err)
+	}
+}
+
+func TestUserUIBackupDirHonorsXDGDataHome(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "share")
+	t.Setenv("XDG_DATA_HOME", data)
+	if got, want := UserUIBackupDir(), filepath.Join(data, "mosquitomixbay", "backups"); got != want {
+		t.Fatalf("UserUIBackupDir = %q, want %q", got, want)
 	}
 }

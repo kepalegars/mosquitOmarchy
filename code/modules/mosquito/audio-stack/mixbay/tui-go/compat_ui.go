@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os/exec"
 	"strings"
 
@@ -30,7 +31,8 @@ type compatNeedsMsg struct {
 }
 
 // compatNeedsCmd asks the onboarding helper what the interface is missing.
-// It exits 1 when nothing is missing, so any error means "no prompt".
+// --needs exits 0 when the interface is ready and 1 with the missing steps on
+// stdout, so only exit code 1 produces a prompt.
 func compatNeedsCmd(dev string) tea.Cmd {
 	return func() tea.Msg {
 		bin, err := exec.LookPath("mosquito-mixbay-compat")
@@ -39,7 +41,10 @@ func compatNeedsCmd(dev string) tea.Cmd {
 		}
 		out, err := exec.Command(bin, "--needs", dev).Output()
 		if err != nil {
-			return compatNeedsMsg{dev: dev}
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+				return compatNeedsMsg{dev: dev}
+			}
 		}
 		var items []string
 		for _, line := range strings.Split(string(out), "\n") {
