@@ -207,7 +207,7 @@ The orchestrator. It offers backup/restore, then installs modules, then reports.
 ./mosquitomarchy-setup.sh --update-repo      # git pull the scripts
 ```
 
-**Backup.** Each is `mosquitomarchy-backups/omarchy-backup-<timestamp>.tar.gz` (next to the repo): Hyprland and
+**Backup.** Each is `mosquitomarchy-backups/mosquitomarchy-backup-<timestamp>.tar.gz` (next to the repo): Hyprland and
 app configs, the Zen profile (extensions, theme and the browser's own settings — browsing
 data is deliberately excluded), package lists, the app selection, and a `RESTORE.md`. With
 `--backup` the archive is then encrypted in place with AES-256 (gpg, file level, no sudo)
@@ -369,13 +369,21 @@ application it installs; it is what "check for updates" acts on.
 
 Each script has its own line in [`VERSIONS`](VERSIONS), read by `module_version()`:
 modules, fixes, tweaks and TUI rows each carry their own real version. The root
-[`VERSION`](VERSION) file is only the manager/TUI version (currently **2.0.5**), injected
-into `mosquitomarchy-tui` at build time; `mosquito-mixbay-tui` takes its version from its
-own `mixbay` line in `VERSIONS`. Rows with no script (stock/created themes) fall back to
-the `default` line in `VERSIONS`.
+[`VERSION`](VERSION) file is only the manager/TUI version (read from the file; kept in
+sync with the `mosquitomarchy` line in `VERSIONS`), injected into `mosquitomarchy-tui` at
+build time; `mosquito-mixbay-tui` takes its version from its own `mixbay` line in
+`VERSIONS`. Rows with no script (stock/created themes) fall back to the `default` line
+in `VERSIONS`.
 
-`VERSIONS` is the single list — nothing else carries a copy of these numbers; bump the
-line when that script changes. The maturity shown follows the script's state: 1.x for a
+`VERSIONS` is the single list — nothing else carries a copy of these numbers. Versions
+bump automatically on commit through `.githooks/commit-msg` (run
+`git config core.hooksPath .githooks` once per clone; `bootstrap.sh` does it too): the
+hook maps staged paths to script ids and bumps only the affected lines. A normal commit
+is a **patch** (`1.0.2` → `1.0.3`); `feat:` / `minor:` bumps **minor**
+(`1.0.2` → `1.1.0`); `major:` / `breaking:` / `feat!:` / `BREAKING CHANGE:` bumps
+**major** (`1.0.2` → `2.0.0`). A `Version-Bump: major|minor|patch` trailer overrides the
+subject. Hand-edit `VERSIONS` only to add a new script id, never to bump existing ones.
+The maturity shown follows the script's state: 1.x for a
 stable, feature-rich installer, 0.9 for one still awaiting real-hardware/user verification
 (live-mode, douze, spektrafilm), 0.0–0.2 for beta or brand-new scripts
 (touchpad is v0.0.2 "MEGA BETA", Ableton Move v0.6, ableton-native 0.2,

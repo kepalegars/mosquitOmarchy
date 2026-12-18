@@ -30,10 +30,6 @@ STATE_DIR="$REAL_HOME/.local/state/caffeine"
 
 MENU_START="// >>> mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
 MENU_END="// <<< mosquitOmarchy - managed by setup-mega-caffeine.sh (mega-caffeine)"
-MENU_LEGACY_START="// >>> Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"
-MENU_LEGACY_END="// <<< Omarchy_Custom_Scripts - managed by setup-battery-management.sh (mega-caffeine)"
-MENU_LEGACY2_START="// >>> Omarchy_Custom_Scripts - managed by battery-management.sh (mega-caffeine)"
-MENU_LEGACY2_END="// <<< Omarchy_Custom_Scripts - managed by battery-management.sh (mega-caffeine)"
 
 if [[ ! -d /usr/share/omarchy ]]; then
   echo "This script is meant for Omarchy." >&2
@@ -149,15 +145,6 @@ $MENU_END
 MC_EOF
 }
 
-migrate_mc_markers() {
-  [[ -f $MENU ]] || return 0
-  if grep -qF "$MENU_LEGACY_START" "$MENU" || grep -qF "$MENU_LEGACY_END" "$MENU" \
-     || grep -qF "$MENU_LEGACY2_START" "$MENU" || grep -qF "$MENU_LEGACY2_END" "$MENU"; then
-    sed -i "s|$MENU_LEGACY_START|$MENU_START|g; s|$MENU_LEGACY_END|$MENU_END|g; s|$MENU_LEGACY2_START|$MENU_START|g; s|$MENU_LEGACY2_END|$MENU_END|g" "$MENU"
-    ok "Mega caffeine menu markers migrated to setup-mega-caffeine.sh"
-  fi
-}
-
 install_mc_menu() {
   mkdir -p "$MENU_DIR"
   local block start_line end_line open_line tmp
@@ -197,7 +184,6 @@ install_mc_menu() {
   fi
 }
 
-migrate_mc_markers
 install_mc_menu
 
 ensure_mega_caffeine_indicator "$REAL_HOME" "$SCRIPT_DIR/omarchy-plugins/mosquito.mega-caffeine" \

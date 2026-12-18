@@ -175,6 +175,49 @@ SH
   export PATH="$_MQ_SHIM_DIR:$PATH"
 }
 
+# The helper holds the polkit authorization, but sudo's own timestamp is never
+# primed on the fingerprint path, so tools that call `sudo` themselves (yay ->
+# sudo pacman) would authenticate a second time. Route those calls through the
+# live helper instead.
+mq_enable_sudo_helper_shim() {
+  [[ -n ${_MQ_HELPER_SHIM_DIR:-} ]] && return 0
+  [[ -n ${_MQ_SHIM_DIR:-} ]] && return 0   # the pkexec shim owns sudo already
+  mq_root_helper_alive || return 1
+  local real lib real_q lib_q
+  real="$(command -v sudo 2>/dev/null)" || return 0
+  [[ -n $real ]] || return 0
+  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/elevate.bash"
+  [[ -r $lib ]] || return 1
+  printf -v real_q '%q' "$real"
+  printf -v lib_q '%q' "$lib"
+  _MQ_HELPER_SHIM_DIR="$(mktemp -d)" || return 1
+  cat > "$_MQ_HELPER_SHIM_DIR/sudo" <<SH
+#!/usr/bin/env bash
+# sudo -> mosquitOmarchy root helper (generated); real sudo: $real
+real=$real_q
+for a in "\$@"; do [[ \$a == -n ]] && exec "\$real" "\$@"; done
+while ((\$#)); do
+  case "\$1" in
+    --) shift; break ;;
+    -v|--validate) exit 0 ;;
+    -k|--reset-timestamp|-K|--remove-timestamp) shift ;;
+    -u|--user) [[ \${2:-} == root ]] || exec "\$real" "\$@"; shift 2 ;;
+    -E|--preserve-env|--preserve-env=*|-S|--stdin|-A|--askpass|-H|--set-home|-b|--background) shift ;;
+    -p|--prompt|-C|--close-from|-g|--group|-h|--host|-r|--role|-t|--type|-U|--other-user|-R|--chroot|-D|--chdir|-T|--command-timeout) exec "\$real" "\$@" ;;
+    -*) exec "\$real" "\$@" ;;
+    *) break ;;
+  esac
+done
+(( \$# )) || exit 0
+exec bash -c 'source "\$1"; shift; mq_root_helper_run "\$@"' _ $lib_q "\$@"
+SH
+  if ! chmod +x "$_MQ_HELPER_SHIM_DIR/sudo"; then
+    rm -rf "$_MQ_HELPER_SHIM_DIR"; _MQ_HELPER_SHIM_DIR=""
+    return 1
+  fi
+  export PATH="$_MQ_HELPER_SHIM_DIR:$PATH"
+}
+
 MQ_ROOT_DIR="${MQ_ROOT_DIR:-}"
 _MQ_ROOT_HELPER="${MQ_ROOT_HELPER:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mq-root-helper.sh}"
 
@@ -289,7 +332,9 @@ mq_sudo_prime() {
     pkill -f "zenity --password --title=mosquitOmarchy" 2>/dev/null || true
   fi
   if mq_polkit_agent_usable && mq_root_helper_start; then
-    MQ_SUDO_PRIMED=1; MQ_PRIME_KIND=helper; export MQ_SUDO_PRIMED MQ_PRIME_KIND; return 0
+    MQ_SUDO_PRIMED=1; MQ_PRIME_KIND=helper; export MQ_SUDO_PRIMED MQ_PRIME_KIND
+    mq_enable_sudo_helper_shim
+    return 0
   fi
   mq_enable_sudo_pkexec_shim
   return 1

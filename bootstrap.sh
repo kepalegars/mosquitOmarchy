@@ -51,6 +51,10 @@ if [[ -z "$SRC" ]]; then
 fi
 cd "$SRC"
 
+if [[ -d "$SRC/.git" && -f "$SRC/.githooks/commit-msg" ]]; then
+  git -C "$SRC" config core.hooksPath .githooks
+fi
+
 if ((INIT_GIT)) && [[ ! -d "$SRC/.git" ]]; then
   msg "Attaching this extracted release to $REPO_URL (branch $BRANCH)"
   command -v git >/dev/null 2>&1 || { err "git is required for --init-git."; exit 1; }

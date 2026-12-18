@@ -27,9 +27,87 @@ while IFS='=' read -r id ver || [[ -n $id ]]; do
   seen[$id]=1
 done < "$ROOT/VERSIONS"
 
+declare -A expected=([default]=1)
 for row in "${MODULES[@]:-}" "${FIXES[@]:-}" "${TWEAKS[@]:-}"; do
   id="${row%%:*}"
+  expected[$id]=1
   [[ -n ${seen[$id]:-} ]] || { echo "no VERSION for $id" >&2; exit 1; }
 done
+while IFS= read -r f; do
+  pkg="$(sed -n 's/^tui_main "\([^"]*\)".*/\1/p' "$f" | head -n1)"
+  [[ -n $pkg ]] || continue
+  expected[$pkg]=1
+  [[ -n ${seen[$pkg]:-} ]] || { echo "no VERSION for TUI $pkg" >&2; exit 1; }
+done < <(tui_scripts)
+for id in "${!seen[@]}"; do
+  [[ -n ${expected[$id]:-} ]] || { echo "dead VERSION id: $id" >&2; exit 1; }
+done
 
-echo 'ok: per-script versions are complete and unique'
+# Mapping covers every module family and shared files.
+[[ $(version_ids_for_path "$ROOT" code/modules/mosquito/audio-stack/apm/x) == audio-plugin-manager ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/mosquito/audio-stack/setup-audio-stack.sh) == audio ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/Fixes/fix-bluetooth.sh) == bluetooth ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/Tweaks/tweak-wine-bg.sh) == wine-bg ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/Tweaks/colors-unifier.py) == colors-unifier ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/TUIs/setup-caligula.sh) == caligula-git ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/TUIs/setup-caligula-menu.sh) == apps ]]
+[[ $(version_ids_for_path "$ROOT" code/modules/Apps/ableton/wires/x) == "ableton-wires-wl ableton-wires-x11" ]]
+[[ $(version_ids_for_path "$ROOT" "code/main tui/update/x") == mosquitomarchy-update ]]
+[[ $(version_ids_for_path "$ROOT" "code/main tui/go/x.go") == mosquitomarchy ]]
+[[ -z $(version_ids_for_path "$ROOT" README.md) ]]
+[[ -z $(version_ids_for_path "$ROOT" code/tests/test-script-versions.sh) ]]
+
+# Semver importance rules.
+[[ $(version_bump_semver 1.0.2 patch) == 1.0.3 ]]
+[[ $(version_bump_semver 1.0.2 minor) == 1.1.0 ]]
+[[ $(version_bump_semver 1.0.2 major) == 2.0.0 ]]
+[[ $(version_bump_level_from_message "APM: fix thing") == patch ]]
+[[ $(version_bump_level_from_message "fix: bug") == patch ]]
+[[ $(version_bump_level_from_message "feat: new screen") == minor ]]
+[[ $(version_bump_level_from_message "minor: small feature") == minor ]]
+[[ $(version_bump_level_from_message "major: rewrite") == major ]]
+[[ $(version_bump_level_from_message "feat!: break") == major ]]
+[[ $(version_bump_level_from_message $'feat: x\n\nBREAKING CHANGE: y') == major ]]
+[[ $(version_bump_level_from_message $'feat: x\n\nVersion-Bump: major') == major ]]
+
+# End-to-end: the commit-msg hook bumps only affected ids and stages the files.
+REPO="$TMP/repo"
+mkdir -p "$REPO/code/lib" "$REPO/.githooks" "$REPO/code/modules/mosquito/audio-stack/apm" \
+  "$REPO/code/main tui/go" "$REPO/code/modules/Fixes" "$REPO/code/modules/Tweaks"
+cp "$ROOT/VERSIONS" "$ROOT/VERSION" "$REPO/"
+cp "$ROOT/code/lib/versioning.bash" "$ROOT/code/lib/bump-versions.sh" "$REPO/code/lib/"
+cp "$ROOT/.githooks/commit-msg" "$REPO/.githooks/"
+git -C "$REPO" init -q
+git -C "$REPO" config user.email test@example.com
+git -C "$REPO" config user.name test
+git -C "$REPO" config core.hooksPath .githooks
+git -C "$REPO" add -A
+git -C "$REPO" commit -q --no-verify -m init
+
+old_apm="$(awk -F= '$1=="audio-plugin-manager"{print $2}' "$REPO/VERSIONS")"
+old_mgr="$(cat "$REPO/VERSION")"
+echo x > "$REPO/code/modules/mosquito/audio-stack/apm/new.sh"
+git -C "$REPO" add code/modules/mosquito/audio-stack/apm/new.sh
+git -C "$REPO" commit -q -m "major: rework APM"
+[[ $(awk -F= '$1=="audio-plugin-manager"{print $2}' "$REPO/VERSIONS") == "$(version_bump_semver "$old_apm" major)" ]]
+[[ $(cat "$REPO/VERSION") == "$old_mgr" ]]
+
+echo y > "$REPO/code/main tui/go/x.go"
+git -C "$REPO" add "code/main tui/go/x.go"
+git -C "$REPO" commit -q -m "fix: tui detail"
+[[ $(cat "$REPO/VERSION") == "$(version_bump_semver "$old_mgr" patch)" ]]
+[[ $(awk -F= '$1=="mosquitomarchy"{print $2}' "$REPO/VERSIONS") == "$(cat "$REPO/VERSION")" ]]
+
+echo z > "$REPO/code/modules/Tweaks/tweak-wine-bg.sh"
+git -C "$REPO" add code/modules/Tweaks/tweak-wine-bg.sh
+git -C "$REPO" commit -q -m "feat: better bg hide"
+old_bg="$(awk -F= '$1=="wine-bg"{print $2}' "$ROOT/VERSIONS")"
+[[ $(awk -F= '$1=="wine-bg"{print $2}' "$REPO/VERSIONS") == "$(version_bump_semver "$old_bg" minor)" ]]
+
+echo w > "$REPO/code/modules/Fixes/fix-bluetooth.sh"
+git -C "$REPO" add code/modules/Fixes/fix-bluetooth.sh
+git -C "$REPO" commit -q -m "Bluetooth: tweak params"
+old_bt="$(awk -F= '$1=="bluetooth"{print $2}' "$ROOT/VERSIONS")"
+[[ $(awk -F= '$1=="bluetooth"{print $2}' "$REPO/VERSIONS") == "$(version_bump_semver "$old_bt" patch)" ]]
+
+echo 'ok: per-script versions are complete, unique and auto-bumped on commit'

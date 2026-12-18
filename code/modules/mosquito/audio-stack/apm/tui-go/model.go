@@ -449,7 +449,7 @@ func plural(n int, one, many string) string {
 }
 
 func quarantineConfirmText(s Status) string {
-	msg := fmt.Sprintf("Permanently delete everything in the quarantine?\n\n%d parked %s in ~/.cache/vst-quarantine and ~/.cache/audio-plugin-manager-quarantine/ will be gone for good — this cannot be undone. Open a file manager on either path to browse them first if you want to keep anything.",
+	msg := fmt.Sprintf("Permanently delete everything in the quarantine?\n\n%d parked %s in ~/.cache/audio-plugin-manager-quarantine/ will be gone for good — this cannot be undone. Open a file manager on that path to browse them first if you want to keep anything.",
 		s.QuarantineEntries, plural(s.QuarantineEntries, "entry", "entries"))
 	if s.QuarantineSnapshots > 0 {
 		msg += fmt.Sprintf("\n\nThis includes %d prefix %s (archives + manifests) parked by the snapshot delete key — emptying the quarantine removes them too.",
@@ -619,7 +619,7 @@ func toggleTarget(on bool) string {
 }
 
 func settingsHelpNote() string {
-	return "Manual quarantine access:\n~/.cache/vst-quarantine\n~/.cache/audio-plugin-manager-quarantine\n\nWine prefix snapshots:\n~/.local/state/audio-plugin-manager/prefix-backups"
+	return "Manual quarantine access:\n~/.cache/audio-plugin-manager-quarantine\n\nWine prefix snapshots:\n~/.local/state/audio-plugin-manager/prefix-backups"
 }
 
 func defaultPrefixFor(s Status) string {

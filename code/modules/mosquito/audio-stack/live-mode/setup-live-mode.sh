@@ -287,76 +287,6 @@ ensure_menu_readable() {
   fi
 }
 
-remove_legacy_unmarked() {
-  [[ -f $MENU ]] || return 1
-  local out
-  out=$(python3 - "$MENU" <<'PY' 2>&1
-import io, re, sys
-
-path = sys.argv[1]
-text = io.open(path, encoding='utf-8').read()
-original = text
-KEYS = ('trigger.music.live-mode-manage', 'trigger.music.live-mode')
-
-
-def cut(text, key):
-    m = re.search(r'"%s"\s*:\s*\{' % re.escape(key), text)
-    if not m:
-        return None
-    start = m.start()
-    depth = 0
-    i = m.end() - 1
-    end = None
-    while i < len(text):
-        if text[i] == '{':
-            depth += 1
-        elif text[i] == '}':
-            depth -= 1
-            if depth == 0:
-                end = i + 1
-                break
-        i += 1
-    if end is None:
-        return None
-    # Swallow the separating comma, whichever side it sits on.
-    j = end
-    while j < len(text) and text[j] in ' \t':
-        j += 1
-    if j < len(text) and text[j] == ',':
-        end = j + 1
-    else:
-        k = start
-        while k > 0 and text[k - 1] in ' \t':
-            k -= 1
-        if k > 0 and text[k - 1] == ',':
-            text = text[:k - 1] + text[k:]
-            start = k - 1
-    # Take the whole line when the object sits alone on it, indentation included.
-    ls = text.rfind('\n', 0, start) + 1
-    head = ls if text[ls:start].strip() == '' else start
-    le = text.find('\n', end)
-    le = len(text) if le == -1 else le + 1
-    tail = le if text[end:le].strip() == '' else end
-    return text[:head] + text[tail:]
-
-
-for key in KEYS:
-    while True:
-        nxt = cut(text, key)
-        if nxt is None:
-            break
-        text = nxt
-
-if text == original:
-    sys.exit(1)
-io.open(path, 'w', encoding='utf-8').write(text)
-sys.stderr.write('legacy live-mode entries removed')
-PY
-  ) || return 1
-  printf '%s' "$out" >/dev/null
-  return 0
-}
-
 menu_block() {
   cat <<MC_EOF
 $MENU_START
@@ -415,14 +345,6 @@ install_menu() {
     tail -n +$((end_line + 1)) "$MENU" >> "$tmp"
     mv "$tmp" "$MENU"
   else
-    if grep -qF '"trigger.music.live-mode"' "$MENU"; then
-      if remove_legacy_unmarked; then
-        ok "Removed the unmarked legacy live-mode entries (they no longer belong in the menu)."
-      else
-        warn "Could not remove the unmarked legacy live-mode entries — fix $MENU manually."
-        return 0
-      fi
-    fi
     open_line=$(grep -n '^{[[:space:]]*$' "$MENU" | head -1 | cut -d: -f1 || true)
     tmp=$(mktemp)
     if [[ -n $open_line ]]; then

@@ -12,8 +12,6 @@ BIN_DIR="$HOME/.local/bin"
 PLUGIN_ID="mosquito.levels-guard"
 PLUGIN_NAME="Mosquito Levels Guard"
 PLUGIN_DIR="$HOME/.config/omarchy/plugins/$PLUGIN_ID"
-OLD_PLUGIN_ID="mosquito.mixbay-audio"
-OLD_PLUGIN_DIR="$HOME/.config/omarchy/plugins/$OLD_PLUGIN_ID"
 AUDIO_UPSTREAM="/usr/share/omarchy/shell/plugins/panels/audio"
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 HYPR_BINDINGS="$HOME/.config/hypr/bindings.lua"
@@ -22,7 +20,6 @@ HELPER_BIN="$BIN_DIR/levels-guard"
 OUTPUT_PIN_SRC="$SCRIPT_DIR/levels-guard-output-pin"
 OUTPUT_PIN_BIN="$BIN_DIR/levels-guard-output-pin"
 OUTPUT_PIN_UNIT="$HOME/.config/systemd/user/levels-guard-output-pin.service"
-OLD_HELPER_BIN="$BIN_DIR/mixbay-native-volume"
 PATCH="$SCRIPT_DIR/levels-guard-plugin/patch.py"
 # shellcheck source=../../../../lib/bar-widget.bash
 source "$SCRIPT_DIR/../../../../lib/bar-widget.bash"
@@ -77,7 +74,7 @@ ensure_bar_widget(){
   local no_restart=0 changed=""
   [[ ${1:-} == --no-restart ]] && no_restart=1
   [[ -f $SHELL_JSON ]] || return 0
-  changed="$(mq_normalize_bar_widget "$SHELL_JSON" "${USER:-$(id -un)}" audio "$PLUGIN_ID" "$OLD_PLUGIN_ID" 2>/dev/null || true)"
+  changed="$(mq_normalize_bar_widget "$SHELL_JSON" "${USER:-$(id -un)}" audio "$PLUGIN_ID" 2>/dev/null || true)"
   bar_widget_present && {
     [[ $changed == changed ]] && (( ! no_restart )) && restart_shell
     return 0
@@ -193,10 +190,10 @@ p = Path(sys.argv[1])
 lines = p.read_text().splitlines(keepends=True)
 out, skip = [], False
 for line in lines:
-    if '-- >>> levels-guard >>>' in line or '-- >>> mixbay-native-volume >>>' in line:
+    if '-- >>> levels-guard >>>' in line:
         skip = True
         continue
-    if '-- <<< levels-guard <<<' in line or '-- <<< mixbay-native-volume <<<' in line:
+    if '-- <<< levels-guard <<<' in line:
         skip = False
         continue
     if not skip:
@@ -262,16 +259,6 @@ remove_output_pin(){
   systemctl --user daemon-reload >/dev/null 2>&1 || true
 }
 
-remove_old_plugin(){
-  [[ -d $OLD_PLUGIN_DIR ]] || return 0
-  if command -v omarchy-plugin-disable >/dev/null 2>&1; then
-    omarchy-plugin-disable "$OLD_PLUGIN_ID" >/dev/null 2>&1 || warn "could not disable $OLD_PLUGIN_ID"
-  fi
-  rm -rf "$OLD_PLUGIN_DIR"
-  rm -rf "$(dirname "$PLUGIN_DIR")"/.mixbay-audio.* 2>/dev/null || true
-  ok "old $OLD_PLUGIN_ID removed"
-}
-
 remove_plugin(){
   [[ -d $PLUGIN_DIR ]] || return 0
   if command -v omarchy-plugin-disable >/dev/null 2>&1; then
@@ -333,7 +320,6 @@ install_plugin(){
   if ! omarchy-plugin-validate "$stage" >/dev/null; then
     rm -rf "$stage"; warn "the patched audio plugin failed Omarchy validation"; return 1
   fi
-  remove_old_plugin
   rm -rf "$PLUGIN_DIR"
   mv "$stage" "$PLUGIN_DIR"
   [[ -f "$HOME/.config/omarchy/shell.json" ]] \
@@ -346,7 +332,7 @@ install_plugin(){
     sleep 0.05
   done
   local shell_json="$SHELL_JSON" user="${USER:-$(id -un)}"
-  mq_normalize_bar_widget "$shell_json" "$user" audio "$PLUGIN_ID" "$OLD_PLUGIN_ID" >/dev/null 2>&1 || true
+  mq_normalize_bar_widget "$shell_json" "$user" audio "$PLUGIN_ID" >/dev/null 2>&1 || true
   omarchy-plugin-enable "$PLUGIN_ID" >/dev/null 2>&1 \
     || { warn "installed but could not enable $PLUGIN_ID"; return 1; }
   ensure_bar_widget --no-restart
@@ -359,7 +345,7 @@ if ((UNINSTALL)); then
   remove_key_block
   remove_output_pin
   remove_plugin || true
-  rm -f "$HELPER_BIN" "$OLD_HELPER_BIN"
+  rm -f "$HELPER_BIN"
   hyprctl reload >/dev/null 2>&1 || true
   ok "Levels Guard removed (ui.json kept)"
   exit 0
@@ -372,7 +358,6 @@ mkdir -p "$BIN_DIR"
 cp "$HELPER_SRC" "$HELPER_BIN"
 chmod +x "$HELPER_BIN"
 bash -n "$HELPER_BIN" || { warn "invalid helper syntax"; exit 1; }
-rm -f "$OLD_HELPER_BIN"
 install_key_block
 ok "media-key guard installed ($HYPR_BINDINGS)"
 install_output_pin || true

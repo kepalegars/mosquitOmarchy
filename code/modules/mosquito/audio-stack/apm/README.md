@@ -49,18 +49,22 @@ Every step is detected and idempotent.
    `VST3_PATH`, `CLAP_PATH`, `LV2_PATH` in `~/.config/environment.d`). Nothing is linked or
    relocated: every host already scans these paths.
 3. **Per-vendor precautions** — applies only what concerns installed plugins
-4. **Audio Plugin Manager** — installs the manager itself
-5. **Wine menu cleanup** — drops the `Uninstall` / `Manual` launcher entries Windows plugin
+4. **Wine menu cleanup** — drops the `Uninstall` / `Manual` launcher entries Windows plugin
    installers publish
+
+The Audio Plugin Manager itself is deployed by
+[`setup-audio-plugin-manager.sh`](#install-the-manager), which reuses steps 1–2 via
+`--packages`.
 
 ```bash
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh              # interactive
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh -y           # defaults
+code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --packages   # steps 1–2 only
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --tweaks     # step 3 only — after each new plugin
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --dry-run
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --vst-sync
 code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --vst-status
-code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --wine-menu   # step 5 only
+code/modules/mosquito/audio-stack/apm/setup-yabridge.sh --wine-menu   # step 4 only
 ```
 
 ### Per-vendor precautions (step 3)
@@ -165,13 +169,19 @@ mosquito-audio-plugin-manager install foo.exe
 mosquito-audio-plugin-manager launch foo.exe
 ```
 
-All the logic lives in `lib-audio-plugin-manager-core.sh`, shared by the TUI and the backend so
-they cannot disagree. The TUI execs in place from a terminal, or opens its own window
+All the logic lives in `lib-audio-plugin-manager-core.sh` and the
+`lib-audio-plugin-manager-*.sh` parts it sources, shared by the TUI and the backend so
+they cannot disagree. Shared paths (prefix, VST roots, state, quarantine) come from
+`apm-paths.bash`, sourced by the core, the setup scripts and the DAW runtime wrappers;
+`VST_STATE_DIR` (or `APM_WINE_PREFIX` / `MOSQUITOMARCHY_VST_PREFIX`) overrides the
+defaults. The TUI execs in place from a terminal, or opens its own window
 (foot, else xterm) when launched from a menu.
 
-A **machine-scoped state log**, `audio-plugin-manager-state.json`, records what was installed,
-its prefix and its move history. Copied to another machine it is ignored and reinitialised; it
-is git-ignored.
+A **machine-scoped state log**, `$XDG_STATE_HOME/audio-plugin-manager/audio-plugin-manager-state.json`
+(default `~/.local/state/audio-plugin-manager/`), records what was installed, its prefix and its
+move history. Older state next to the repo checkout is migrated once on first use. Writes are
+serialized with `flock` on `.state.lock` in the same folder. Copied to another machine the log
+is ignored and reinitialised; it is git-ignored.
 
 Native Windows apps (`iexplore`, `wmplayer`, `wordpad`, `edge`, `webview2`…) and uninstallers are
 never offered as plugins.
@@ -238,7 +248,7 @@ at the last `-` (plugin names themselves may contain `-`), and a missing or unpa
 counted as `unknown plugin`. Only the newest 8 MiB of the log are read, so a huge log does not
 slow the manager down.
 
-The crash count appears beside the plugin in the plugin list and in its `Enter` detail popup.
+The crash count appears beside the plugin in the plugin list and in its `i` detail popup.
 Settings has a row to turn the log on/off (the wrapper reads the preference at launch, so
 already-open DAWs keep their setting) and a row to clear
 `~/.local/state/audio-plugin-manager/yabridge.log`.
@@ -252,7 +262,8 @@ not recorded. The setup/apply step regenerates existing wrappers that lack the e
 **Windows VST, via Wine/yabridge** — installed by running its installer in a prefix. The
 dedicated `~/.wine-vst` is created automatically when nothing is installed yet, or you can
 choose a new `~/.wine-<name>`. Uninstalls **quarantine** rather than delete, into
-`~/.cache/vst-quarantine/`.
+`~/.cache/audio-plugin-manager-quarantine/` (an older `~/.cache/vst-quarantine/` tree is
+still counted and emptied from Settings).
 
 **Native Linux (LV2 / CLAP / native VST3)** — no Wine, no prefix, no bridge. Any host scans a
 fixed set of folders at startup, so install/uninstall/enable-disable only ever means putting a
@@ -309,9 +320,9 @@ Uninstall screen.
   leaves, so a hit inside a closed folder is still visible. `F` or `Esc` closes and restores the
   full tree. The same search works in Uninstall, Launch a standalone executable and the
   Plugin-fixes chooser
-- `Tab` toggles the highlighted plugin, or a whole folder row
+- `Enter` or `Tab` toggles the highlighted plugin, or a whole folder row
 - `←` `→` folds/unfolds the folder the cursor is in
-- `Enter` shows a row's detail; a plugin killed by its yabridge Wine host also shows its crash
+- `i` shows a row's detail; a plugin killed by its yabridge Wine host also shows its crash
   count here (and beside the row), see *Naming the plugin behind a Wine host crash*
 - leaving with changes prompts Save / Discard
 

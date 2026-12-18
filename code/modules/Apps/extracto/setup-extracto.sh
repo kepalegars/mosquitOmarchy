@@ -177,13 +177,6 @@ if [[ $REMOVE == 1 ]]; then
     hyprctl reload >/dev/null 2>&1 || true
     ok "hyprland block removed"
   fi
-  for legacy_script in "$REAL_HOME/.local/share/nautilus/scripts/Extract with password" \
-                       "$REAL_HOME/.local/share/nautilus/scripts/Extract-with-password"; do
-    if [[ -f $legacy_script ]]; then
-      rm -f "$legacy_script"
-      ok "legacy Nautilus script removed ($(basename "$legacy_script"))"
-    fi
-  done
   if [[ -f $FR_PKG_DESKTOP ]] && grep -qE '^(Hidden|NoDisplay)=true' "$FR_PKG_DESKTOP"; then
     rm -f "$FR_PKG_DESKTOP"
     command -v update-desktop-database >/dev/null && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true

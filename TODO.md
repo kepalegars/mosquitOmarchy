@@ -41,7 +41,7 @@ Last reviewed: 2026-11-03.
       settings + licenses, changed plugin root, `yabridgectl sync`, large-library
       opt-in, encrypted archive.
 - [x] **APM — snapshot/restore the wine prefix** (design: `apm/PREFIX-SNAPSHOTS.md`).
-      The only other undo is the plugin quarantine (`~/.cache/vst-quarantine/`),
+      The only other undo is the plugin quarantine (`~/.cache/audio-plugin-manager-quarantine/`),
       which does not cover what a Windows installer or uninstaller changes
       *inside* the prefix: registry, `ProgramData`, `Common Files`, vendor DLLs,
       presets. Scope is filtered (`plugins`, the default) with `full` as the
@@ -78,13 +78,18 @@ Last reviewed: 2026-11-03.
       when searchable, text inputs keep `ctrl+k`. `F`/`shift+F` removed.
       Mixbay EVO preset load picker has its own search (save picker has the
       name field; the EVO card editor and aggregate matrix stay unsearched).
-- [ ] **Audio plugin manager — architecture review** (whole feature): map
-      every boundary (`backend/`, TUI screens, install/uninstall, wine prefix
-      handling, quarantine, backup/restore, state files), look for duplication
-      with `setup-mosquitomarchy.sh` and the VST paths, verify the
-      one-source-of-truth rule for plugin roots and prefixes, check idempotence
-      and rollback, and decide whether the wine tooling belongs in Python
-      (OmaVST reference) or the shell.
+- [x] **Audio plugin manager — architecture review** (whole feature; done
+      2026-12-17/18). Verdict: keep the shell (OmaVST's Python does not apply).
+      Landed: shared `apm-paths.bash` (prefix/VST/state/quarantine/backup paths,
+      `APM_WINE_PREFIX` == `MOSQUITOMARCHY_VST_PREFIX`) sourced by the core,
+      setup scripts, `setup-yabridge`/`setup-audio-plugin-manager` (foundation
+      delegated via `--packages`), `wine-runtime-daw` and
+      `mosquitomarchy-setup.sh`; core split into 6 sourced parts; state moved to
+      XDG state with one-time migration, atomic writes and `flock`; uninstaller
+      runs with the owning `WINEPREFIX` and `apm_wine`; `before_state` upgrades
+      tracked; one quarantine tree (legacy still emptied); exact-key uninstall
+      matching; snapshot retention per prefix; new `actions state-path`,
+      `plugin-dirs`, `installed-plugin-count`; `code/tests/test-apm-refactor.sh`.
 
 ## Audio stack
 
@@ -296,23 +301,22 @@ Last reviewed: 2026-11-03.
         wrappers; a hand-edited launcher loses the variable.
       Reference: OmaVST `backend/crash_watch.py` (128 lines). Tests: tag with
       hyphens, missing/unknown tag, truncated log, log absent.
-- [ ] **APM — real plugin details: version, vendor, size** (idea from OmaVST,
-      not started). `plugin-detail` currently returns only `basename` + path.
-      Add to the `Enter` popup:
+- [x] **APM — real plugin details: version, vendor, size** (idea from OmaVST,
+      done). `plugin-detail` returns `basename`, path, version, vendor, size
+      and mtime:
       - size on disk + mtime (`du`/`stat`, no full rescan);
       - VST3: `Contents/Resources/moduleinfo.json` → `Version` and
-        `Factory Info.Vendor` (`jq`; tolerate JSON5 trailing commas);
+        `Factory Info.Vendor` (tolerates JSON5 trailing commas);
       - Windows VST2/VST3: PE `VERSIONINFO` → `ProductVersion`/`FileVersion`,
-        `CompanyName`, `ProductName`. Prefer a small Go helper over bash: port
-        `_pe_strings` / `_windows_binary` from OmaVST
-        `backend/plugin_manager.py`, which handles the `Contents/x86_64-win`
-        bundle layout, 32-bit-aligned UTF-16LE, and skips the
-        `PACE Anti-Piracy` block so an iLok-wrapped plugin reports *no*
-        version instead of PACE's;
-      - fall back to the vendor already recorded in `known-plugins.tsv`.
-      Do not promise a version for iLok/PACE-wrapped plugins; OmaVST documents
-      the same limit. Tests: loose `.dll` vs `.vst3` bundle, PACE-only binary,
-      moduleinfo with trailing commas, missing file.
+        `CompanyName`, `ProductName`, parsed by the Go TUI's `--plugin-meta`
+        mode (`tui-go/pluginmeta.go`), which handles the
+        `Contents/x86_64-win` bundle layout and skips `PACE Anti-Piracy`
+        blocks so an iLok-wrapped plugin reports *no* version instead of
+        PACE's;
+      - falls back to the vendor recorded in `known-plugins.tsv`.
+      iLok/PACE-wrapped plugins still report no version (documented limit).
+      Tests: `tui-go/pluginmeta_test.go` and
+      `code/tests/test-apm-plugin-detail.sh`.
 - [x] **APM — drop disabled/removed plugins from REAPER's cache** (idea from
       OmaVST, done). APM writes `reaper.ini` paths but leaves stale entries in
       `~/.config/REAPER/reaper-vstplugins64.ini` (and
@@ -400,6 +404,34 @@ and the activation-prompt cases.
       `~/.local/state/omarchy/current/theme/colors.toml`, builds the accents
       and styles from it, and `ThemeWatchCmd` re-applies on theme changes; used
       by the main TUI and by the Mixbay TUI.
+- [ ] **Security audit review of ALL mosquitOmarchy** (machine + repo HEAD +
+      git history). The old audit at `6a759f0` is a stale checklist (324+
+      commits behind), not a valid current audit; re-verify targeted findings
+      and cover what changed since:
+      - re-check C1 live-mode sudoers (`/etc/sudoers.d/live-mode` grants
+        NOPASSWD on the user-owned `~/.local/bin/live-mode-root`, with
+        `env_keep` and `thermal-cap *`): decide documented single-user trust
+        vs. hardening (root-owned helper, narrower grants);
+      - inspect `/etc/sudoers.d/` as root (`sudo visudo -c`) for C2 legacy
+        `battery-management`/ultra-save residue and remove it;
+      - fix C3 `code/modules/mosquito/move-manager/99-ableton-move.rules`
+        and its installed copy `/etc/udev/rules.d/99-ableton-move.rules`:
+        currently inert (`/home/mosquito/...` does not exist) but `RUN+=` on a
+        user-writable path is a privesc pattern; use a root-owned helper or
+        user/systemd mechanism;
+      - audit the new uncommitted `code/lib/elevate.bash` sudo shim and
+        `code/tests/test-elevate-helper-sudo-shim.sh`;
+      - review newer surfaces absent from the old audit: Mixbay release
+        signing/key rotation and profiles-index trust, live-mode sudo hardening
+        (`harden-sudo`), systemd user units/timers, udev rules, polkit/pkexec
+        usage, secrets/tokens in files and env, `mq_sudo`/`run_root` call
+        sites, file permissions, and installers' trust boundaries;
+      - scan the full git history for personal email/paths, Ableton
+        licence-bypass patches, `vcruntime140_1.dll`, large binaries, and other
+        material that must not be public; plan history rewrite/clean root
+        before any public release;
+      - record findings with evidence (`file:line` at current HEAD + machine
+        state), severity, and concrete fixes in a dated audit document.
 - [ ] End-of-session review: list commit candidates, ask before any `git push`,
       tidy the README, confirm remaining `sudo` steps (udev rule + Chromium
       policy for the Move module).

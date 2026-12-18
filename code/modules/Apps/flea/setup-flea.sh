@@ -78,68 +78,6 @@ apply_default() {
   fi
 }
 
-fix_usb_eject() {
-  local ui=/usr/share/flea/ui
-  local dev="$ui/js/Devices.js" qml="$ui/DeviceMounts.qml"
-  [[ -f $dev && -f $qml ]] || { warn "Flea UI not found: USB eject fix skipped"; return 0; }
-  if grep -q 'usbParent' "$dev" 2>/dev/null && grep -q 'MODEL,TRAN' "$qml" 2>/dev/null; then
-    ok "USB eject fix already applied"
-    return 0
-  fi
-  local tmp; tmp="$(mktemp -t flea-usb-eject-XXXXXX.py)" || return 0
-  cat > "$tmp" <<'PY'
-import sys
-from pathlib import Path
-
-dev = Path(sys.argv[1])
-qml = Path(sys.argv[2])
-changed = 0
-
-s = dev.read_text()
-repls = [
-    ("function collectVolumes(nodes, model, out) {",
-     "function collectVolumes(nodes, model, out, usbParent) {"),
-    ("        var own = n.model ? String(n.model) : model",
-     "        var own = n.model ? String(n.model) : model\n"
-     "        // USB SSDs often report rm=false; the disk's TRAN is inherited by its partitions.\n"
-     "        var usb = usbParent === true || String(n.tran || \"\") === \"usb\""),
-    ("            out.push(volumeRow(n, own))",
-     "            out.push(volumeRow(n, own, usb))"),
-    ("        collectVolumes(kids, own, out)",
-     "        collectVolumes(kids, own, out, usb)"),
-    ("function volumeRow(n, model) {",
-     "function volumeRow(n, model, usb) {"),
-    ("             removable: n.rm === true, size: deviceBytes(n.size) }",
-     "             removable: n.rm === true || usb === true, size: deviceBytes(n.size) }"),
-]
-for old, new in repls:
-    if new in s:
-        continue
-    if old not in s:
-        sys.exit("unexpected Flea UI: " + old)
-    s = s.replace(old, new, 1)
-    changed += 1
-if changed:
-    dev.write_text(s)
-
-s = qml.read_text()
-old = '"NAME,PATH,LABEL,MOUNTPOINTS,RM,SIZE,TYPE,MODEL"'
-new = '"NAME,PATH,LABEL,MOUNTPOINTS,RM,SIZE,TYPE,MODEL,TRAN"'
-if new not in s:
-    if old not in s:
-        sys.exit("unexpected Flea UI: " + old)
-    qml.write_text(s.replace(old, new, 1))
-    changed += 1
-sys.exit(0 if changed else 3)
-PY
-  if mq_sudo python3 "$tmp" "$dev" "$qml"; then
-    ok "USB eject fix applied (external SSDs with RM=0 now offer Eject)"
-  else
-    warn "could not apply the USB eject fix to /usr/share/flea/ui"
-  fi
-  rm -f "$tmp"
-}
-
 remove_defaults() {
   command -v flea >/dev/null 2>&1 || { ok "flea not installed"; return 0; }
   if flea --default off; then

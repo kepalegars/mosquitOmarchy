@@ -37,10 +37,6 @@ MENU_DIR="$REAL_HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
 MENU_START="// >>> mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
 MENU_END="// <<< mosquitOmarchy - ableton-move-manager (managed by setup-ableton-move-manager.sh)"
-LEGACY_MENU_START="// >>> Omarchy_Custom_Scripts - ableton-move-converter (managed by setup-ableton-move-manager.sh)"
-LEGACY_MENU_END="// <<< Omarchy_Custom_Scripts - ableton-move-converter (managed by setup-ableton-move-manager.sh)"
-LEGACY_MENU_START2="// >>> Omarchy_Custom_Scripts - managed by setup-move-session.sh"
-LEGACY_MENU_END2="// <<< Omarchy_Custom_Scripts - managed by setup-move-session.sh"
 UDEV_SRC="$SCRIPT_DIR/99-ableton-move.rules"
 UDEV_DST="/etc/udev/rules.d/99-ableton-move.rules"
 CHROMIUM_POLICY_SRC="$SCRIPT_DIR/99-ableton-move-chromium-policy.json"
@@ -58,7 +54,6 @@ chromium_policy_installed(){
   return 1
 }
 SUDOERS_DST="/etc/sudoers.d/mosquito-move-manager-ydotoold"
-LEGACY_DESKTOP="$REAL_HOME/.local/share/applications/move-session.desktop"
 WEBAPP_ICON_SRC="$SCRIPT_DIR/move-manager-icon.png"
 WEBAPP_ICON_DST="$REAL_HOME/.local/share/icons/hicolor/256x256/apps/ableton-move-manager.png"
 MOVE_DIR="$REAL_HOME/Music/Ableton Move Projects"
@@ -383,30 +378,6 @@ EOF
   ok "Hyprland float rule for the Move Manager webapp installed/updated ($CONF)"
 }
 
-remove_legacy_launcher() {
-  if [[ -f $LEGACY_DESKTOP ]]; then
-    rm -f "$LEGACY_DESKTOP"
-    ok "Legacy launcher removed ($LEGACY_DESKTOP)"
-  else
-    ok "No legacy launcher left, nothing to remove."
-  fi
-}
-
-remove_stale_binary() {
-  if [[ -f "$BIN_DIR/move-session" ]]; then
-    rm -f "$BIN_DIR/move-session"
-    ok "Stale legacy binary removed ($BIN_DIR/move-session)"
-  fi
-  if [[ -f "$BIN_DIR/ableton-move-converter" ]]; then
-    rm -f "$BIN_DIR/ableton-move-converter"
-    ok "Stale legacy binary removed ($BIN_DIR/ableton-move-converter, renamed to mosquito-move-manager)"
-  fi
-  if [[ -f "$BIN_DIR/setup-ableton-move-converter.sh" ]]; then
-    rm -f "$BIN_DIR/setup-ableton-move-converter.sh"
-    ok "Stale legacy installer removed ($BIN_DIR/setup-ableton-move-converter.sh)"
-  fi
-}
-
 FIX_JSONC=$(cat << 'PYEOF'
 import json, re, sys, io
 path = sys.argv[1]
@@ -448,180 +419,6 @@ ensure_menu_readable() {
   fi
 }
 
-PURGE_LEGACY=$(cat << 'PYEOF'
-import json, re, sys, io
-path = sys.argv[1]
-raw = io.open(path, encoding='utf-8').read()
-data = re.sub(r'(?m)^[ \t]*//.*$', '', raw)
-data = re.sub(r'/\*.*?\*/', '', data, flags=re.S)
-data = re.sub(r',(\s*[}\]])', r'\1', data)
-tree = json.loads(data)
-
-MANAGED = "trigger.music.ableton-move-converter"
-START_MARKER = sys.argv[2]
-END_MARKER = sys.argv[3]
-
-# Superseded entry points. Only these may be purged.
-PROTECTED_PREFIXES = ("setup.",)
-LEGACY_ACTIONS = (
-    "vst-manager",
-    "vst-install",
-    "vst-converter",
-    "mosquitomarchy-move-converter",
-    "ableton-move-converter",
-    "move-converter",
-)
-# The retired Trigger > Music entries. They normally disappear with this script's
-# own managed block, but a menu written by an older version may carry them
-# WITHOUT markers, in which case nothing else would ever clean them up. Matched
-# by key, since their action (mosquito-move-manager) is the current one and so
-# does not look legacy.
-RETIRED_KEYS = (
-    "trigger.music.ableton-move-converter",
-    # The parent submenu: it was declared by this script solely to hold the entry
-    # above, so removing the entry but leaving "trigger.music" behind would show
-    # an empty Music submenu in the launcher.
-    "trigger.music",
-)
-
-def is_ours(key, value):
-    if key == MANAGED:
-        return False
-    if key.lower() in RETIRED_KEYS:
-        return True
-    k = key.lower()
-    # Never delete a Setup-screen entry. Those belong to the mosquitomarchy TUI
-    # setup ("Setup > mosquito > Move manager"), not to this purge.
-    if k.startswith(PROTECTED_PREFIXES):
-        return False
-    if not isinstance(value, dict):
-        return False
-    # A legacy menu entry is one that still launches a SUPERSEDED binary. The
-    # previous predicate matched on the word "move" appearing in the key or the
-    # value, which also matched the current, perfectly valid
-    # "setup.mosquito.move" entry (its description says "Ableton Move manager"
-    # and its action runs mosquito-move-manager-tui). Running the setup
-    # therefore deleted a menu entry that is supposed to exist, and a user
-    # building from the repo ended up with no Move Manager in Setup. Match the
-    # binary instead of the word.
-    action = str(value.get("action", "")).lower()
-    return any(a in action for a in LEGACY_ACTIONS)
-
-def collect(node, path=()):
-    out = []
-    if isinstance(node, dict):
-        for k, v in node.items():
-            here = path + (k,)
-            if is_ours(k, v):
-                out.append(here)
-            elif isinstance(v, (dict, list)):
-                out.extend(collect(v, here))
-    elif isinstance(node, list):
-        for i, item in enumerate(node):
-            if isinstance(item, (dict, list)):
-                out.extend(collect(item, path + (i,)))
-    return out
-
-victims = collect(tree)
-
-# Remove each victim from the ORIGINAL TEXT, by brace counting, instead of
-# re-serialising the whole file. A json.dumps(indent=2) rewrite drops every
-# comment in omarchy-menu.jsonc -- including the
-# ">>> mosquitOmarchy - mosquitomarchy setup >>>" markers that
-# mosquitomarchy-setup.sh uses to find and replace its own block. Once those
-# markers are gone the next mosquitomarchy-setup run cannot strip its block and
-# appends a second copy of every mosquito entry. Cutting only the offending
-# object leaves the rest of the file, comments included, byte-for-byte intact.
-def cut(text, key):
-    m = re.search(r'"%s"\s*:\s*[\{\[]' % re.escape(key), text)
-    if not m:
-        return None
-    open_ch = text[m.end() - 1]
-    close_ch = '}' if open_ch == '{' else ']'
-    depth = 0
-    i = m.end() - 1
-    end = None
-    while i < len(text):
-        c = text[i]
-        if c == open_ch:
-            depth += 1
-        elif c == close_ch:
-            depth -= 1
-            if depth == 0:
-                end = i + 1
-                break
-        i += 1
-    if end is None:
-        return None
-    # Swallow the separating comma and, if the object was alone on its line,
-    # the whole line and its indentation.
-    while end < len(text) and text[end] in ' \t':
-        end += 1
-    if end < len(text) and text[end] == ',':
-        end += 1
-    else:
-        # last entry in its object: eat a trailing comma BEFORE it instead
-        j = m.start()
-        while j > 0 and text[j - 1] in ' \t':
-            j -= 1
-        if j > 0 and text[j - 1] == ',':
-            m = re.match(r',', text[j - 1:]) and m
-            text = text[:j - 1] + text[j:]
-            j = m.start()
-    ls = text.rfind('\n', 0, m.start()) + 1
-    if text[ls:m.start()].strip() == '':
-        m_start = ls
-    else:
-        m_start = m.start()
-    le = text.find('\n', end)
-    le = len(text) if le == -1 else le + 1
-    if text[end:le].strip() == '':
-        pass
-    else:
-        le = end
-    return text[:m_start] + text[le:]
-
-out = raw
-removed = 0
-# `path` is the FILE path (sys.argv[1]) -- do not shadow it with the loop
-# variable, or the io.open() below is handed a tuple instead of a filename.
-for vpath in victims:
-    for key in reversed(vpath):
-        if not isinstance(key, str):
-            continue
-        new = cut(out, key)
-        if new is not None:
-            out = new
-            removed += 1
-            break
-
-if removed == 0:
-    sys.stderr.write("no legacy converter menu entry to purge — file left untouched\n")
-    sys.exit(0)
-
-io.open(path, 'w', encoding='utf-8').write(out)
-sys.stderr.write("purged %d legacy converter menu entry/ies; every comment and marker left intact\n" % removed)
-
-PYEOF
-)
-
-purge_legacy_entries() {
-  [[ -f $MENU ]] || { ok "No menu file yet, nothing to purge."; return 0; }
-  if [[ ! -r $MENU ]]; then
-    warn "Menu $MENU is root-readable only on this host — legacy purge skipped (run it with: sudo bash $0)"
-    return 1
-  fi
-  cp "$MENU" "$MENU.bak" 2>/dev/null || true
-  local out
-  out=$(python3 -c "$PURGE_LEGACY" "$MENU" "$MENU_START" "$MENU_END" 2>&1) || {
-    rm -f "$MENU.bak"
-    warn "Could not purge legacy entries in $MENU (python said: $out) — fix manually."
-    return 1
-  }
-  ok "$out (backup: $MENU.bak)"
-  ensure_menu_readable
-}
-
 menu_block() {
   cat <<MC_EOF
 $MENU_START
@@ -631,15 +428,9 @@ MC_EOF
 
 menu_block_range() {
   local file="$1" start="" end="" l
-  for m in "$MENU_START" "$LEGACY_MENU_START" "$LEGACY_MENU_START2"; do
-    l=$(grep -nF "$m" "$file" 2>/dev/null | head -1 | cut -d: -f1)
-    if [[ -n $l ]]; then start=$l; break; fi
-  done
+  start=$(grep -nF "$MENU_START" "$file" 2>/dev/null | head -1 | cut -d: -f1)
   [[ -n $start ]] || return 1
-  for m in "$MENU_END" "$LEGACY_MENU_END" "$LEGACY_MENU_END2"; do
-    l=$(grep -nF "$m" "$file" 2>/dev/null | awk -F: -v s="$start" '$1 >= s { print $1; exit }')
-    if [[ -n $l ]]; then end=$l; break; fi
-  done
+  end=$(grep -nF "$MENU_END" "$file" 2>/dev/null | awk -F: -v s="$start" '$1 >= s { print $1; exit }')
   [[ -n $end ]] || return 1
   echo "$start $end"
 }
@@ -903,7 +694,6 @@ else
   fi
   mkdir -p "$BIN_DIR"
   touch_baseline_dirs
-  remove_stale_binary
   deploy_bin "lib-move-manager-core.sh"
   deploy_elevate
   deploy_webapp_browser
@@ -934,9 +724,7 @@ else
   ensure_tui_float_windowrule || true
   ensure_webapp_float_windowrule || true
   configure_tracker_exclusion || true
-  purge_legacy_entries || true
   install_menu
-  remove_legacy_launcher
   install_udev
   install_chromium_policy
   ensure_ydotool_pkg

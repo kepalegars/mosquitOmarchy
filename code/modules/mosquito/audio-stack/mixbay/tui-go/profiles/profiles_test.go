@@ -451,27 +451,6 @@ func TestVersionLess(t *testing.T) {
 	}
 }
 
-func TestLegacyBetaMigration(t *testing.T) {
-	testHome(t)
-	dir := ConfigDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	legacy := `[{"id":"beta-lab","name":"Lab Card","match":"Lab"}]`
-	if err := os.WriteFile(filepath.Join(dir, "beta-devices.json"), []byte(legacy), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateLegacyBeta(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(legacyBetaPath() + ".migrated"); err != nil {
-		t.Fatal("legacy file was not archived")
-	}
-	if _, _, err := Effective("beta-lab"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestImportNativeCardNeedsNoNetwork(t *testing.T) {
 	testHome(t)
 	t.Setenv("MIXBAY_PROFILES_URL", "http://127.0.0.1:1")

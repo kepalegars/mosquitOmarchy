@@ -47,17 +47,29 @@ cmd="${1:-}"
 shift || true
 
 case "$cmd" in
+  state-path)
+    printf '%s\n' "$STATE_FILE"
+    ;;
+
+  plugin-dirs)
+    apm_plugin_dirs_tsv
+    ;;
+
+  installed-plugin-count)
+    jq -r '(.plugins // {}) | length' "$STATE_FILE" 2>/dev/null || echo 0
+    ;;
+
   status-json)
     spf_installed=false
     command -v spf >/dev/null 2>&1 && spf_installed=true
     quarantine_entries=0
-    for qd in "$HOME/.cache/vst-quarantine" "$HOME/.cache/audio-plugin-manager-quarantine"; do
+    qbase="$(apm_quarantine_root)"
+    for qd in "$qbase" "$(apm_legacy_quarantine_root)"; do
       [[ -d $qd ]] || continue
       qc=$(find "$qd" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
       quarantine_entries=$((quarantine_entries + qc))
     done
     quarantine_prefix_snapshots=0
-    qbase="$HOME/.cache/audio-plugin-manager-quarantine"
     [[ -d $qbase ]] && quarantine_prefix_snapshots=$(find "$qbase" -type f -name '*.tar.zst' 2>/dev/null | wc -l)
     state_prefixes="$(apm_state_prefixes | jq -R -s 'split("\n") | map(select(length > 0))')"
     crash_log_file="$(crash_log_path)"
@@ -340,7 +352,48 @@ case "$cmd" in
     esac
     detail_label="$(crash_plugin_name_from_value "$detail_path")"
     detail_crashes="$(crash_count_for_name "$detail_label")"
-    jq -nc --arg text "$(basename "$detail_path")"$'\n\n'"$detail_path"$'\n\n'"Wine host crashes: $detail_crashes" '{text:$text}'
+    detail_version=""
+    detail_vendor=""
+    detail_size=""
+    detail_when=""
+    if [[ -e $detail_path ]]; then
+      detail_bytes=""
+      if [[ -d $detail_path ]]; then
+        detail_bytes="$(du -sb -- "$detail_path" 2>/dev/null | cut -f1)"
+      else
+        detail_bytes="$(stat -Lc %s -- "$detail_path" 2>/dev/null || true)"
+      fi
+      [[ -n $detail_bytes ]] && detail_size="$(prefix_backup_human "$detail_bytes")"
+      detail_mtime="$(stat -Lc %Y -- "$detail_path" 2>/dev/null || true)"
+      [[ -n $detail_mtime ]] && detail_when="$(date -d "@$detail_mtime" '+%Y-%m-%d %H:%M' 2>/dev/null || true)"
+      detail_tui="${APM_TUI_BIN:-}"
+      if [[ -z $detail_tui || ! -x $detail_tui ]]; then
+        detail_tui=""
+        for detail_cand in "$BIN_DIR/mosquito-audio-plugin-manager-tui" \
+                           "$APM_DIR/mosquito-audio-plugin-manager-tui" \
+                           "$APM_DIR/tui-go/audio-plugin-manager-tui" \
+                           "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/tui-go/audio-plugin-manager-tui"; do
+          if [[ -x $detail_cand ]]; then detail_tui="$detail_cand"; break; fi
+        done
+      fi
+      if [[ -n $detail_tui ]]; then
+        detail_meta="$("$detail_tui" --plugin-meta "$detail_path" 2>/dev/null || true)"
+        if [[ -n $detail_meta ]]; then
+          detail_version="$(jq -r '.version // empty' <<<"$detail_meta" 2>/dev/null || true)"
+          detail_vendor="$(jq -r '.vendor // empty' <<<"$detail_meta" 2>/dev/null || true)"
+        fi
+      fi
+    fi
+    if [[ -z $detail_vendor ]]; then
+      detail_vendor="$(vendor_for_known_plugin "$(basename "$detail_path")" 2>/dev/null || true)"
+    fi
+    detail_text="$(basename "$detail_path")"$'\n\n'"$detail_path"
+    [[ -n $detail_version ]] && detail_text+=$'\n'"Version: $detail_version"
+    [[ -n $detail_vendor ]] && detail_text+=$'\n'"Vendor: $detail_vendor"
+    [[ -n $detail_size ]] && detail_text+=$'\n'"Size: $detail_size"
+    [[ -n $detail_when ]] && detail_text+=$'\n'"Modified: $detail_when"
+    detail_text+=$'\n\n'"Wine host crashes: $detail_crashes"
+    jq -nc --arg text "$detail_text" '{text:$text}'
     ;;
 
   readme-text)
@@ -965,6 +1018,7 @@ case "$cmd" in
 
   rekey-files)
     state_init
+    state_lock
     _apm_rk=0
     while IFS= read -r _apm_rk_key; do
       [[ -n $_apm_rk_key ]] || continue
@@ -1011,6 +1065,7 @@ case "$cmd" in
       fi
     done < "${TMPDIR:-/tmp}/apm-rekey-keys.$$"
     rm -f "${TMPDIR:-/tmp}/apm-rekey-keys.$$"
+    state_unlock
     jq -nc --argjson n "$_apm_rk" '{rekeyed:$n}'
     ;;
 

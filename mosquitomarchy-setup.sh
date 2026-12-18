@@ -3,6 +3,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/./code/lib/gui-run.bash"  
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/keybindings.bash"  # kb_*: SUPER keybindings managed block in bindings.lua
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/file-manager-defaults.bash"  # Folio restore when all file-manager modules are gone
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/versioning.bash"  # version_ids_for_path: path -> script id(s) for update checks and version bumps
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/modules/mosquito/audio-stack/apm/apm-paths.bash"  # apm_plugin_dirs_tsv: single source for plugin roots/prefix/state
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/code/lib/go-build-env.bash"
 set -euo pipefail
 
@@ -96,10 +98,6 @@ load_excluded(){
   local m
   while IFS= read -r m || [[ -n $m ]]; do
     [[ -z $m ]] && continue
-    [[ $m == keys ]] && m=keybindings                # renamed module id (old state files)
-    [[ $m == ableton ]] && m=ableton-wires-wl          # renamed module id (old state files)
-    [[ $m == davinci ]] && m=davinci-resolve       # renamed module id (old state files)
-    [[ $m == achraff ]] && m=achraf67              # renamed module id (old state files)
     EXCLUDED+=("$m")
   done < "$EXCLUDED_FILE"
 }
@@ -205,8 +203,8 @@ update_owned_paths_for(){
   declare -A seen=()
   while IFS= read -r p || [[ -n $p ]]; do
     [[ -n $p ]] || continue
-    m="$(module_of_path "$p")"
-    [[ $m == "$want" ]] || continue
+    m="$(version_ids_for_path "$SCRIPT_DIR" "$p")"
+    [[ " $m " == *" $want "* ]] || continue
     if [[ -z ${seen[$p]:-} ]]; then
       seen[$p]=1
       printf '%s\n' "$p"
@@ -677,7 +675,7 @@ PY
 
 st_keybindings(){
   [[ -f "$HOME/.config/hypr/bindings.lua" ]] || { echo missing; return; }
-  grep -qE -- "mosquitOmarchy_Keybindings|Omarchy_Custom_Scripts_Keys" "$HOME/.config/hypr/bindings.lua" \
+  grep -qF -- "mosquitOmarchy_Keybindings" "$HOME/.config/hypr/bindings.lua" \
     && echo ok || echo partial
 }
 st_mosquitomarchy_update(){
@@ -1132,56 +1130,6 @@ handbrake) st_handbrake ;;
   esac
 }
 
-module_of_path(){
-  case "$1" in
-    code/modules/VMs/windows-vm/*) echo windows-vm ;;
-    code/modules/VMs/omarchy-vm/*) echo omarchy-vm ;;
-    code/modules/mosquitomarchy\ tui/update/*) echo mosquitomarchy-update ;;
-    code/modules/Apps/reaper/*)      echo reaper ;;
-    code/modules/Apps/bitwig/*)      echo bitwig ;;
-    code/modules/Apps/ableton/wires/*)   echo ableton-wires-wl ;;
-    code/modules/Apps/ableton/native/*) echo ableton-native ;;
-    code/modules/Apps/guitarpro/*)   echo guitarpro ;;
-    code/modules/Apps/davinci/*)     echo davinci-resolve ;;
-    code/modules/Apps/spektrafilm/*) echo spektrafilm ;;
-    code/modules/Apps/handbrake/*)   echo handbrake ;;
-    code/modules/Apps/signal/*)      echo signal ;;
-    code/modules/Apps/betterbird/*)  echo betterbird ;;
-    code/modules/Apps/whatsapp-native/*) echo whatsapp-native ;;
-    code/modules/Apps/extracto/*)    echo extracto ;;
-    code/modules/Apps/douze/*)       echo douze ;;
-    code/modules/Apps/tidal/*)       echo tidal ;;
-    code/modules/Apps/flea/*)        echo flea ;;
-    code/modules/Apps/keepassxc/*)   echo keepassxc ;;
-    code/modules/Apps/superfile/*)   echo superfile ;;
-    code/modules/Apps/luciole/*)     echo luciole ;;
-    code/modules/Apps/strata/*)      echo strata ;;
-    code/modules/Apps/zen/*)         echo zen ;;
-    code/modules/Apps/*|code/modules/TUIs/*) echo apps ;;
-    code/modules/Plugins/battery-management/*) echo battery-management ;;
-    code/modules/Plugins/omaskpinpass/*)       echo omaskpinpass ;;
-    code/modules/Plugins/omarchy-downloads/*)  echo downloads ;;
-    code/modules/Plugins/better-pip/*)         echo better-pip ;;
-    code/modules/Plugins/reboot-into-windows/*) echo reboot-into-windows ;;
-    code/modules/Plugins/touchpad/*)           echo touchpad ;;
-    code/modules/Themes/*)                     echo achraf67 ;;
-    code/modules/Fixes/fix-ableton-fullscreen.sh) echo ableton-fullscreen ;;
-    code/modules/Fixes/fix-bluetooth.sh)          echo bluetooth ;;
-    code/modules/mosquito/mega-caffeine/*)  echo mega-caffeine ;;
-    code/modules/mosquito/move-manager/*)   echo ableton-move-manager ;;
-    code/modules/mosquito/jamjamjam/*)      echo jamjamjam-plugin ;;
-    code/modules/mosquito/audio-stack/apm/*)          echo audio-plugin-manager ;;
-    code/modules/mosquito/audio-stack/mixbay/*)       echo mixbay ;;
-    code/modules/mosquito/audio-stack/levels-guard/*) echo levels-guard ;;
-    code/modules/mosquito/audio-stack/live-mode/*)    echo live-mode ;;
-    code/modules/mosquito/audio-stack/pipewire/*)     echo pipewire-settings ;;
-    code/modules/mosquito/audio-stack/*)              echo audio ;;
-    code/modules/mosquitomarchy\ tui/*) echo mosquitomarchy ;;
-    code/lib/*) echo mosquitomarchy ;;
-    bootstrap.sh) echo mosquitomarchy ;;
-  esac
-}
-
 status_report(){
   hr; msg "mosquitOmarchy module status"
   load_excluded
@@ -1209,8 +1157,7 @@ BACKUP_GLOB="$BACKUP_DIR/mosquitomarchy-backup-*.tar.gz*"
 BACKUP_DECRYPTED_RE='.*\.tar\.gz(\.gpg)?$'
 latest_backup_file(){
   local f
-  for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* \
-           "$BACKUP_DIR"/omarchy-backup-*.tar.gz*; do
+  for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz*; do
     [[ -f $f ]] && printf '%s\t%s\n' "$(backup_sort_key "$f")" "$f"
   done | sort -r | head -1 | cut -f2-
 }
@@ -1223,28 +1170,28 @@ apm_installed(){
 }
 
 apm_plugin_dirs(){
-  local p="${APM_WINE_PREFIX:-$HOME/.wine-vst}/drive_c/Program Files"
-  printf 'vst\t%s\n'  "$p/Steinberg/VSTPlugins"
-  printf 'vst3\t%s\n' "$p/Common Files/VST3"
-  printf 'clap\t%s\n' "$p/Common Files/CLAP"
-  printf 'vst\t%s\n'  "$HOME/.vst"
-  printf 'vst3\t%s\n' "$HOME/.vst3"
-  printf 'clap\t%s\n' "$HOME/.clap"
-  printf 'lv2\t%s\n'  "$HOME/.lv2"
+  local out
+  if [[ -x $APM_ACTIONS ]] && out="$("$APM_ACTIONS" plugin-dirs 2>/dev/null)" && [[ -n $out ]]; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  apm_plugin_dirs_tsv
 }
 
 apm_state_file(){
-  local c
-  for c in "$HOME/.local/bin/audio-plugin-manager-state.json" \
-           "$SCRIPT_DIR/code/modules/mosquito/audio-stack/apm/audio-plugin-manager-state.json" \
-           "$HOME/mosquitOmarchy/code/modules/mosquito/audio-stack/apm/audio-plugin-manager-state.json"; do
-    [[ -f $c ]] && { printf '%s\n' "$c"; return 0; }
-  done
-  return 1
+  local f
+  [[ -x $APM_ACTIONS ]] || return 1
+  f="$("$APM_ACTIONS" state-path 2>/dev/null)" || return 1
+  [[ -n $f && -f $f ]] || return 1
+  printf '%s\n' "$f"
 }
 
 apm_installed_plugin_count(){
   local f
+  if [[ -x $APM_ACTIONS ]]; then
+    "$APM_ACTIONS" installed-plugin-count 2>/dev/null || echo 0
+    return
+  fi
   f="$(apm_state_file)" || { echo 0; return; }
   jq -r '(.plugins // {}) | length' "$f" 2>/dev/null || echo 0
 }
@@ -1502,7 +1449,7 @@ backup_encrypt(){
     return 0
   fi
   local plain gpgout
-  plain=$(basename "$src")              # omarchy-backup-<ts>.tar.gz
+  plain=$(basename "$src")
   gpgout="$BACKUP_DIR/${plain}.gpg"
   if printf '%s' "$pass" | gpg --batch --yes --symmetric --cipher-algo AES256 \
       --passphrase-fd 0 -o "$gpgout" "$src" 2>/dev/null; then
@@ -1589,7 +1536,6 @@ backup_plugins_archive(){
 restore_plugins(){
   local tmp="$1"
   local arc="$tmp/plugins/plugins.tar.gz"
-  [[ -f "$arc" ]] || arc="$tmp/plugins/plugins-vst.tar.gz"
   [[ -f "$arc" ]] || return 1
 
   local layout=""
@@ -1727,10 +1673,9 @@ backup_keybindings_archive(){
       ok "Keybindings: whole bindings.lua archived"
       ;;
     *)
-      awk -v b="$KB_BEGIN" -v e="$KB_END" \
-          -v lb="$KB_LEGACY_BEGIN" -v le="$KB_LEGACY_END" '
-        $0 ~ b || $0 ~ lb { inb=1; print; next }
-        $0 ~ e || $0 ~ le { print; inb=0; next }
+      awk -v b="$KB_BEGIN" -v e="$KB_END" '
+        $0 ~ b { inb=1; print; next }
+        $0 ~ e { print; inb=0; next }
         inb { print }
       ' "$KB_CONF" > "$tmp/keybindings/custom.lua"
       if [[ -s "$tmp/keybindings/custom.lua" ]]; then
@@ -2139,7 +2084,7 @@ If the backup file ends in .tar.gz.gpg, decrypt it first:
 > \`./mosquitomarchy-setup.sh --restore\` does this and, when the latest-versions
 > option is on, updates the restored cards through MixBay's own CLI.
 EOF
-  if [[ -f "$tmp/plugins/plugins.tar.gz" || -f "$tmp/plugins/plugins-vst.tar.gz" ]]; then
+  if [[ -f "$tmp/plugins/plugins.tar.gz" ]]; then
     cat >> "$tmp/RESTORE.md" <<EOF
 
 ## 4. Plugin folders (full archive)
@@ -2202,7 +2147,6 @@ backup_desc(){
     date="${name%.tar.gz}"
   fi
   date="${date#mosquitomarchy-backup-}"
-  date="${date#omarchy-backup-}"
   date="${date:0:4}-${date:4:2}-${date:6:2} ${date:9:2}:${date:11:2}"
   printf '%s%s' "$date" "$enc"
 }
@@ -2210,15 +2154,13 @@ backup_desc(){
 backup_sort_key(){
   local n; n="$(basename "$1")"
   n="${n#mosquitomarchy-backup-}"
-  n="${n#omarchy-backup-}"
   printf '%s' "${n:0:15}"
 }
 
 list_backups(){
   local -a files=()
   mapfile -t files < <(
-    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* \
-             "$BACKUP_DIR"/omarchy-backup-*.tar.gz*; do
+    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz*; do
       [[ -f $f ]] && printf '%s\t%s\n' "$(backup_sort_key "$f")" "$f"
     done | sort -r | cut -f2-
   )
@@ -2240,8 +2182,7 @@ list_backups(){
 pick_backup(){
   local -a files=()
   mapfile -t files < <(
-    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* \
-             "$BACKUP_DIR"/omarchy-backup-*.tar.gz*; do
+    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz*; do
       [[ -f $f ]] && printf '%s\t%s\n' "$(backup_sort_key "$f")" "$f"
     done | sort -r | cut -f2-
   )
@@ -2498,7 +2439,7 @@ restore_vst_inventory(){
   {
     printf '# Installed plugins from %s\n\n' "$(basename "$backup")"
     printf -- '- Plugin location: the standard system plugin folders\n'
-    if [[ -f "$tmp/plugins/plugins.tar.gz" || -f "$tmp/plugins/plugins-vst.tar.gz" ]]; then
+    if [[ -f "$tmp/plugins/plugins.tar.gz" ]]; then
       printf -- '- Plugin files: included in the backup\n\n'
     else
       printf -- '- Inventory only; plugin files are not in this backup\n\n'
@@ -2799,7 +2740,7 @@ restore_backup(){
 
   if [[ $dep_vst == no ]]; then
     info "VST plugins: skipped (restore option)."
-  elif [[ -f "$tmp/plugins/plugins.tar.gz" || -f "$tmp/plugins/plugins-vst.tar.gz" ]]; then
+  elif [[ -f "$tmp/plugins/plugins.tar.gz" ]]; then
     restore_plugins "$tmp" || restore_failed=1
     if [[ -f "$tmp/plugins/manifest.txt" ]]; then
       restore_vst_inventory "$tmp" "$file" || restore_failed=1
@@ -2956,18 +2897,6 @@ remove_menu_blocks(){
   sed -i -E ':a;N;$!ba;s/,([[:space:]]*)}/\1}/g' "$tmp"
   mv "$tmp" "$MENU"
   ok "Custom blocks removed from omarchy-menu.jsonc"
-}
-
-migrate_legacy_config_markers(){
-  local f
-  for f in "$HYPR_DIR"/*.lua "$MENU"; do
-    [[ -f $f ]] || continue
-    grep -qF 'Omarchy_Custom_Scripts' "$f" 2>/dev/null || continue
-    sed -i -e 's/Omarchy_Custom_Scripts_Keys/mosquitOmarchy_Keybindings/g' \
-           -e 's/Omarchy_Custom_Scripts/mosquitOmarchy/g' "$f" \
-      || { warn "Could not rename legacy markers in ${f##*/}"; continue; }
-    ok "Legacy Omarchy_Custom_Scripts markers renamed in ${f##*/}"
-  done
 }
 
 mosquitomarchy_icon(){
@@ -3150,7 +3079,6 @@ strip_mosquitomarchy_menu_entry(){
 }
 
 install_menu_entry(){
-  migrate_legacy_config_markers
   mkdir -p "$MENU_DIR" 2>/dev/null || { warn "Menu directory not writable: $MENU_DIR"; return 1; }
   ensure_mosquitomarchy_tui || true
   strip_mosquitomarchy_menu_entry
@@ -3277,12 +3205,10 @@ un_audio(){
   rm_unit yabridge-autosync
   ok "yabridge autosync removed"
 
-  rm -f "$BIN_DIR/vst-install" "$BIN_DIR/vst-manager" "$BIN_DIR/vst-manager-native" "$BIN_DIR/vst-manager-tui"
-  rm -f "$BIN_DIR/mosquito-vst-manager" "$BIN_DIR/mosquito-vst-manager-native" "$BIN_DIR/mosquito-vst-manager-tui"
   rm -f "$BIN_DIR/mosquito-audio-plugin-manager" "$BIN_DIR/mosquito-audio-plugin-manager-tui" \
-        "$BIN_DIR/mosquito-audio-plugin-manager-actions" "$BIN_DIR/lib-audio-plugin-manager-core.sh"
-  rm_desktops mosquito-audio-plugin-manager.desktop mosquito-vst-manager.desktop \
-               vst-manager.desktop vst-install.desktop
+        "$BIN_DIR/mosquito-audio-plugin-manager-actions" "$BIN_DIR/lib-audio-plugin-manager-core.sh" \
+        "$BIN_DIR/lib-audio-plugin-manager-"*.sh "$BIN_DIR/apm-paths.bash"
+  rm_desktops mosquito-audio-plugin-manager.desktop
   rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/mosquito-audio-plugin-manager.png"
   omarchy plugin disable mosquito.audio-plugin-manager >/dev/null 2>&1 || true
   rm -rf "$HOME/.config/omarchy/plugins/mosquito.audio-plugin-manager"
@@ -3318,7 +3244,7 @@ un_audio(){
       warn "Deleting local plugins (purge): rm -rf $d"
       rm -rf "$d" 2>/dev/null && ok "$d deleted"
     done
-    rm -rf "$HOME/.config/audio-plugin-manager" "$HOME/.local/state/audio-plugin-manager" \
+    rm -rf "$HOME/.config/audio-plugin-manager" "$HOME/.local/state/audio-plugin-manager" "$(apm_state_dir)" \
       && ok "Audio manager prefs/state removed (purge)"
   else
     warn "Data kept: the plugin folders (${purge_dirs[*]}) and the audio packages. Rerun with --purge to remove everything."
@@ -3375,9 +3301,7 @@ un_ableton_move_converter(){
   bash "$MOVE_CONVERTER_DIR/setup-ableton-move-manager.sh" --uninstall || true
   rm -f "$BIN_DIR"/{mosquito-move-manager,move-bundle-to-midi,move-udev-refresh,move-manager-webapp}
   rm -f "$BIN_DIR"/{mosquito-move-manager-tui,mosquito-move-manager-actions,lib-move-manager-core.sh}
-  rm -f "$BIN_DIR/ableton-move-converter"  # stale pre-rename binary, if still present
   rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/ableton-move-manager.png"
-  rm -f "$HOME/.local/share/applications/move-session.desktop"
   ok "menu entry + binaries + webapp icon removed (mosquito-move-manager[-tui/-actions], move-bundle-to-midi, move-udev-refresh, move-manager-webapp)"
   if (( PURGE )); then
     rm -rf "$HOME/.config/move-session" "$HOME/.local/state/move-session"
@@ -3623,7 +3547,6 @@ un_extracto(){
     bash "$EXTRACTO_DIR/setup-extracto.sh" --remove
   else
     [[ -f "$HYPRLAND" ]] && sed -i "\|extracto-setup >>>|,/extracto-setup <<<|d" "$HYPRLAND" 2>/dev/null && ok "Hyprland block removed" || true
-    rm -f "$HOME/.local/share/nautilus/scripts/Extract with password" "$HOME/.local/share/nautilus/scripts/Extract-with-password" && ok "legacy Nautilus script removed" || true
     rm -f "$HOME/.local/share/applications/org.gnome.FileRoller.desktop" && ok "file-roller entry un-hidden" || true
   fi
   [[ -f "$HYPRLAND" ]] && hyprctl reload >/dev/null 2>&1 || true
@@ -3876,11 +3799,11 @@ un_keepassxc(){
 
 un_keybindings(){
   info "Uninstalling the SUPER keybindings (mosquitOmarchy block)"
-  if [[ -f "$BINDINGS" ]] && grep -qE -- 'mosquitOmarchy_Keybindings|Omarchy_Custom_Scripts_Keys' "$BINDINGS"; then
+  if [[ -f "$BINDINGS" ]] && grep -qF -- 'mosquitOmarchy_Keybindings' "$BINDINGS"; then
     local tmp=$(mktemp)
     awk '
-      /-- >>> mosquitOmarchy_Keybindings/ || /-- >>> Omarchy_Custom_Scripts_Keys/ {skip=1; next}
-      /-- <<< mosquitOmarchy_Keybindings/ || /-- <<< Omarchy_Custom_Scripts_Keys/ {skip=0; next}
+      /-- >>> mosquitOmarchy_Keybindings/ {skip=1; next}
+      /-- <<< mosquitOmarchy_Keybindings/ {skip=0; next}
       !skip {print}
     ' "$BINDINGS" > "$tmp" && mv "$tmp" "$BINDINGS"
     ok "Keybindings block removed from bindings.lua (Omarchy defaults back)"
@@ -4752,7 +4675,6 @@ final_report(){
 }
 
 exec_modules(){
-  migrate_legacy_config_markers
   mq_sudo_prime >/dev/null 2>&1 || true
   local id
   for id in "${SELECTED[@]:-}"; do
@@ -4894,8 +4816,8 @@ launcher_update(){
     [[ $state == ok || $state == partial ]] || continue
     for p in "${changed[@]:-}"; do
       [[ -z $p ]] && continue
-      m="$(module_of_path "$p")"
-      [[ $m == "$id" ]] && { cand[$id]=1; break; }
+      m="$(version_ids_for_path "$SCRIPT_DIR" "$p")"
+      [[ " $m " == *" $id "* ]] && { cand[$id]=1; break; }
     done
   done
 
@@ -5153,7 +5075,6 @@ category_run(){ # catid -> run only the CATEGORY_SELECTED items
 }
 
 main(){
-  migrate_legacy_config_markers
   if [[ -z $MODE && $STATUS_ONLY == 0 && $UNINSTALL_DELEGATE == 0 && $YES == 0 ]]; then
     if [[ ! -t 0 || ! -t 1 ]]; then
       err "Not attached to a terminal — the interactive TUI needs one."

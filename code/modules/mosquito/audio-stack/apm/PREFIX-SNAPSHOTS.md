@@ -1,8 +1,8 @@
 # APM — Wine prefix snapshots
 
 Design for the wine prefix snapshot so a plugin install or uninstall can be
-undone. The plugin quarantine (`~/.cache/vst-quarantine`) only moves the plugin
-binary; it does not cover the registry, `ProgramData`, shared DLLs or presets.
+undone. The plugin quarantine (`~/.cache/audio-plugin-manager-quarantine`) only moves
+the plugin binary; it does not cover the registry, `ProgramData`, shared DLLs or presets.
 A prefix snapshot does.
 
 The first slice (commit `6e305e7`) ships the mechanics: create, list, restore,
@@ -87,8 +87,8 @@ Guards, all logged:
 
 After a successful create:
 
-- keep the newest `BACKUP_KEEP` snapshots (preference, default 3, 1–10);
-- also drop the oldest while the folder exceeds `BACKUP_CAP_GB` (default 20);
+- keep the newest `BACKUP_KEEP` snapshots per prefix (preference, default 3, 1–10);
+- also drop the globally oldest while the folder exceeds `BACKUP_CAP_GB` (default 20);
 - never delete the snapshot just written, and never delete one that is being
   restored;
 - the create log and the list screen both name what was pruned.
@@ -104,8 +104,10 @@ After a successful create:
    move the snapshot's copy in.
 6. Report the moved-aside paths so the user can roll that back too.
 
-A `full` restore keeps today's behaviour: rename the whole prefix aside, put the
-extracted tree back.
+A `full` restore keeps today's behaviour: rename the whole prefix aside to
+`<prefix>.before-restore-<time>` beside it, put the extracted tree back. Those
+whole-prefix copies are not pruned automatically — remove old ones by hand once the
+restore is confirmed.
 
 ## The snapshot log
 

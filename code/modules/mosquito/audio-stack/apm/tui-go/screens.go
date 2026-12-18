@@ -1478,11 +1478,11 @@ func folderHoldsAppliedFix(tree []uninstallTreeItem, folderValue string, applied
 
 func pluginListHelpKeys() []key.Binding {
 	return []key.Binding{
-		key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "toggle")),
+		key.NewBinding(key.WithKeys("enter", "tab"), key.WithHelp("enter/tab", "toggle")),
 		key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort")),
 		key.NewBinding(key.WithKeys("left", "right", "l"), key.WithHelp("←/→/l", "fold/unfold")),
 		key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "window handler")),
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "info")),
+		key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "info")),
 	}
 }
 
@@ -1714,6 +1714,18 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "s" {
 			return m, cycleSortForPage(sortPage(m.top()))
 		}
+		if km, ok := msg.(tea.KeyMsg); ok && km.String() == "i" {
+			sel := m.picker.SelectedValue()
+			if sel == readmeSentinel {
+				m.loading = true
+				return m, fetchText("plugin-list-readme", "readme-text")
+			}
+			if strings.HasPrefix(sel, "vst:") {
+				m.loading = true
+				return m, fetchText("plugin-detail-info", "plugin-detail", sel)
+			}
+			return m, nil
+		}
 		if pl, ok := msg.(pluginListMsg); ok {
 			m.loading = false
 			if pl.err != nil {
@@ -1786,11 +1798,16 @@ func (m model) updateScreen(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.enterCmd()
 			}
 			if res.Value == readmeSentinel {
-				m.loading = true
-				return m, fetchText("plugin-list-readme", "readme-text")
+				return m, nil
 			}
-			m.loading = true
-			return m, fetchText("plugin-detail-info", "plugin-detail", res.Value)
+			rows := pluginItemsAsItems(m.pluginCache)
+			if isSelectableFolder(rows, res.Value) {
+				toggleFolderPlugins(rows, res.Value, m.pluginChecked)
+			} else {
+				m.pluginChecked[res.Value] = !m.pluginChecked[res.Value]
+			}
+			m.rebuildPluginPicker()
+			return m, nil
 		}
 		if tm, ok := msg.(textMsg); ok && (tm.kind == "plugin-list-readme" || tm.kind == "plugin-detail-info") {
 			m.loading = false

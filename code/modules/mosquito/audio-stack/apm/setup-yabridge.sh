@@ -8,12 +8,15 @@ set -euo pipefail
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-YES=0 DRY=0 TWEAKS_ONLY=0 WINE_MENU_ONLY=0
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/apm-paths.bash"
+YES=0 DRY=0 TWEAKS_ONLY=0 WINE_MENU_ONLY=0 PACKAGES_ONLY=0
 VST_MODE=0 VST_SYNC=0 VST_STATUS=0
 while (( $# )); do a="$1"; case "$a" in
   -y|--yes) YES=1 ;;
   --dry-run) DRY=1 ;;
   --tweaks) TWEAKS_ONLY=1 ;;
+  --packages) PACKAGES_ONLY=1 ;;
   --wine-menu) WINE_MENU_ONLY=1 ;;
   --vst-sync) VST_MODE=1; VST_SYNC=1 ;;
   --vst-status) VST_MODE=1; VST_STATUS=1 ;;
@@ -46,10 +49,10 @@ ask(){
 
 pkg_has(){ pacman -Q "$1" &>/dev/null; }
 
-APM_WINE_PREFIX="${APM_WINE_PREFIX:-$HOME/.wine-vst}"
-VST_SRC_VST2="$APM_WINE_PREFIX/drive_c/Program Files/Steinberg/VSTPlugins"
-VST_SRC_VST3="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/VST3"
-VST_SRC_CLAP="$APM_WINE_PREFIX/drive_c/Program Files/Common Files/CLAP"
+APM_WINE_PREFIX="$APM_PATH_WINE_PREFIX"
+VST_SRC_VST2="$APM_PATH_VST2"
+VST_SRC_VST3="$APM_PATH_VST3"
+VST_SRC_CLAP="$APM_PATH_CLAP"
 
 detect_summary(){
   hr; msg "Detected state"
@@ -354,7 +357,11 @@ recap(){
 step_wine_menu(){
   msg "Step — Wine menu cleanup (VST prefixes)"
   local pfx n=0 left
-  for pfx in "$HOME"/.wine-vst*; do
+  local -A seen=()
+  local -a prefixes=("$APM_PATH_WINE_PREFIX" "$HOME"/.wine-vst*)
+  for pfx in "${prefixes[@]}"; do
+    [[ -n $pfx && -z ${seen[$pfx]:-} ]] || continue
+    seen[$pfx]=1
     [[ -d $pfx/drive_c ]] || continue
     if ((DRY)); then
       printf '     [dry-run] sweep stale Wine menu entries in %s\n' "$pfx"
@@ -401,6 +408,11 @@ main(){
   if ((VST_MODE)); then
     ((VST_SYNC)) && vst_sync
     ((VST_STATUS)) && vst_status
+    exit 0
+  fi
+  if ((PACKAGES_ONLY)); then
+    step_packages; hr
+    step_vstdirs; hr
     exit 0
   fi
   detect_summary

@@ -136,14 +136,6 @@ unhide_pkg_spf_desktop() {
   fi
 }
 
-remove_legacy_keybindings() {
-  [[ -f $HYPR_BINDINGS ]] || return 0
-  if grep -q 'superfile-module-keybindings' "$HYPR_BINDINGS"; then
-    sed -i '/-- >>> superfile-module-keybindings >>>/,/-- <<< superfile-module-keybindings <<</d' "$HYPR_BINDINGS"
-    ok "legacy superfile keybinding block removed ($HYPR_BINDINGS)"
-  fi
-}
-
 
 EXEC_OPEN_EXTS=(sh bash zsh)  # plus the bare "" (no extension) key, always added separately below
 
@@ -226,8 +218,6 @@ EOF
 }
 
 remove_exec_open_wrapper() { rm -f "$EXEC_WRAPPER"; }
-
-remove_legacy_editor_preference() { rm -f "$STATE_DIR/editor"; }
 
 write_open_with_exec_mappings() {
   mkdir -p "$SUPERFILE_CONFIG_DIR"
@@ -433,11 +423,6 @@ do_status() {
   echo "  • PDF viewer: $(command -v tdf >/dev/null 2>&1 && grep -q 'superfile-module-tdf-open' "$SUPERFILE_CONFIG" 2>/dev/null && echo 'tdf (terminal)' || echo 'system xdg-open')"
   echo "  • Omarchy theme sync: $([[ -x $THEME_HOOK_FILE ]] && echo "active (hook: $THEME_HOOK_FILE)" || echo "not active")"
   echo "  • superfile theme: $(sed -n 's/^theme *= *"\(.*\)"/\1/p' "$SUPERFILE_CONFIG" 2>/dev/null | head -1 || echo unknown)"
-  if [[ -f $HYPR_BINDINGS ]] && grep -q 'superfile-module-keybindings' "$HYPR_BINDINGS" 2>/dev/null; then
-    echo "  • Legacy keybinding block: present (will be removed by a re-run)"
-  else
-    echo "  • Legacy keybinding block: none"
-  fi
 }
 
 do_remove() {
@@ -448,8 +433,6 @@ do_remove() {
   remove_desktop_entry
   remove_icon
   unhide_pkg_spf_desktop
-  remove_legacy_keybindings
-  remove_legacy_editor_preference
   rm -f "$STATE_DIR/prev-default-fm" "$STATE_DIR/fm-mode"
   rmdir "$STATE_DIR" 2>/dev/null || true
   command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
@@ -467,13 +450,11 @@ install_superfile_pkg
 install_icon
 write_desktop_entry
 hide_pkg_spf_desktop
-remove_legacy_editor_preference
 write_exec_open_wrapper
 write_open_with_exec_mappings
 write_select_hotkeys
 apply_omarchy_theme || warn "Omarchy theme sync failed — superfile keeps its previous theme."
 write_theme_hook
-remove_legacy_keybindings
 command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
 
 echo ""

@@ -143,8 +143,6 @@ code/modules/Apps/guitarpro/guitar-pro-8-licence.md
 # one is ever copied elsewhere by mistake).
 *.kdbx
 *.kdbx.*
-omarchy-backup-*.tar.gz
-omarchy-backup-*.tar.gz.gpg
 # The backups folder itself (created by the bootstrap next to the repo):
 # machine archives must never be committed, the complete release type picks
 # them up from disk instead.

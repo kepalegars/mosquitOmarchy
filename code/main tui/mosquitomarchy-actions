@@ -1114,8 +1114,7 @@ cmd_backups(){
   local f sz name date
   printf '{"backup_dir":%s}\n' "$(json_str "$BACKUP_DIR")"
   mapfile -t files < <(
-    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* \
-             "$BACKUP_DIR"/omarchy-backup-*.tar.gz*; do
+    for f in "$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz*; do
       [[ -f $f ]] && printf '%s\t%s\n' "$(backup_sort_key "$f")" "$f"
     done | sort -r | cut -f2-
   )
@@ -2251,7 +2250,6 @@ cmd_update_modules(){
 }
 
 cmd_uninstall(){
-  migrate_legacy_config_markers
   local -a modules=() catalog=() patches=() fixids=() tweakids=() menuops=() prestock=()
   local -a themekeys=() stockthemes=()
   local id
@@ -2479,7 +2477,7 @@ cmd_backup_manifest(){
   local keybindings=none
   local pkglist=false aurlist=false
   grep -qE '(^|/)config-backup\.tar\.gz$' "$outer" && config=true
-  if grep -qE '(^|/)plugins(/(plugins|plugins-vst)\.tar\.gz)$' "$outer"; then
+  if grep -qE '(^|/)plugins/plugins\.tar\.gz$' "$outer"; then
     vst=true; vst_files=true
   fi
   if grep -qE '(^|/)plugins/manifest\.txt$' "$outer"; then

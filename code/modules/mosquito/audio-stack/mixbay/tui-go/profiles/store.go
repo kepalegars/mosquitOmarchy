@@ -155,7 +155,6 @@ func InstallNative(id string) (Card, bool, error) {
 }
 
 func LocalCards() []Card {
-	_ = MigrateLegacyBeta()
 	EnsureSeeded()
 	entries, err := os.ReadDir(CardsDir())
 	if err != nil {
@@ -385,42 +384,6 @@ func InstallLocalCard(id, name, match string) (Card, error) {
 		Source: "local", InstalledAt: time.Now().UTC(),
 	})
 	return card, err
-}
-
-func legacyBetaPath() string { return filepath.Join(ConfigDir(), "beta-devices.json") }
-
-type legacyBeta struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Match string `json:"match"`
-}
-
-func MigrateLegacyBeta() error {
-	data, err := os.ReadFile(legacyBetaPath())
-	if err != nil {
-		return nil
-	}
-	var list []legacyBeta
-	if json.Unmarshal(data, &list) != nil {
-		return nil
-	}
-	for _, b := range list {
-		if b.ID == "" || b.Name == "" {
-			continue
-		}
-		if _, err := os.Stat(upstreamFile(b.ID)); err == nil {
-			continue
-		}
-		match := b.Match
-		if match == "" {
-			match = b.Name
-		}
-		if _, err := InstallLocalCard(b.ID, b.Name, match); err != nil {
-			return err
-		}
-	}
-	_ = os.Rename(legacyBetaPath(), legacyBetaPath()+".migrated")
-	return nil
 }
 
 func WriteFileAtomic(path string, data []byte) error {

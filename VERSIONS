@@ -4,9 +4,17 @@
 # `VERSION` is NOT a second list: it is the manager/TUI version only, and the
 # fallback for anything with no entry here (stock/created themes).
 #
-# Bump a line when that script changes; do not bump unrelated lines.
-# Versions follow maturity: 1.x = stable/feature-rich, 0.9 = functional but
-# awaiting real-hardware/user verification, 0.0/0.1/0.2 = beta or new.
+# Versions follow semver: X.Y.Z. Stable/feature-rich scripts are 1.x+, 0.9
+# awaits real-hardware/user verification, 0.0-0.2 are beta or new.
+#
+# Bumps are automatic: the .githooks/commit-msg hook (enable once with
+# `git config core.hooksPath .githooks`) maps staged paths to script ids and
+# bumps only the affected lines:
+#   default / fix: / module prefix (APM:, TUI:) -> patch (1.0.2 -> 1.0.3)
+#   feat: / minor:                             -> minor (1.0.2 -> 1.1.0)
+#   major: / breaking: / feat!: / BREAKING CHANGE: -> major (1.0.2 -> 2.0.0)
+# A `Version-Bump: major|minor|patch` trailer overrides the subject.
+# Add a line here when adding a new script id; never hand-bump existing ones.
 
 # manager / watchdog
 mosquitomarchy=2.0.8
@@ -60,7 +68,6 @@ zen=1.1.0
 # fixes
 1px-seam=1.0.0
 ableton-fullscreen=1.0.0
-ableton-wires-scroll=1.0.0
 bluetooth=1.1.0
 chromium-google-api-key=0.9.0
 hyprland-autofocus=1.0.1
@@ -76,6 +83,7 @@ nautilus-audio=0.9.0
 terminal-padding=1.0.0
 tui-theme=1.1.0
 wine-apps=1.0.0
+wine-bg=1.0.0
 wine-menu=1.0.0
 wine-theme=1.0.0
 

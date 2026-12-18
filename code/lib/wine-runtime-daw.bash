@@ -11,8 +11,20 @@ mosquitomarchy_nspa_wine_dir() {
   printf '%s' "${mosquitomarchy_nspa_wine_dir:-}"
 }
 
+_mosquitomarchy_apm_paths="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../modules/mosquito/audio-stack/apm/apm-paths.bash"
+if [[ -f $_mosquitomarchy_apm_paths ]]; then
+  # shellcheck source=/dev/null
+  source "$_mosquitomarchy_apm_paths"
+fi
+unset _mosquitomarchy_apm_paths
+
 mosquitomarchy_vst_prefix() {
-  local p="${MOSQUITOMARCHY_VST_PREFIX:-$HOME/.wine-vst}"
+  local p
+  if declare -F apm_wine_prefix_dir >/dev/null 2>&1; then
+    p="$(apm_wine_prefix_dir)"
+  else
+    p="${MOSQUITOMARCHY_VST_PREFIX:-${APM_WINE_PREFIX:-$HOME/.wine-vst}}"
+  fi
   [[ -d $p/drive_c ]] || return 1
   printf '%s' "$p"
 }

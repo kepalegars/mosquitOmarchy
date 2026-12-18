@@ -12,7 +12,6 @@ WRAPPER_DST="$HOME/.local/bin/caligula-ui"
 ICON_SRC="$SCRIPT_DIR/caligula-logo.png"
 ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/caligula.png"
 DESKTOP_DST="$HOME/.local/share/applications/caligula.desktop"
-DESKTOP_LEGACY="$HOME/.local/share/applications/Caligula.desktop"
 MENU_DIR="$HOME/.config/omarchy/extensions"
 MENU="$MENU_DIR/omarchy-menu.jsonc"
 BLOCK_START="// >>> mosquitOmarchy - caligula (managed by setup-caligula-menu.sh)"
@@ -67,12 +66,6 @@ EOF
   fi
 
   stale_exec="Exec=xdg-terminal-exec"
-  if [[ -f $DESKTOP_LEGACY ]] && grep -Eq "Exec=.*caligula" "$DESKTOP_LEGACY"; then
-    if ! grep -q "caligula-ui" "$DESKTOP_LEGACY"; then
-      warn "Replacing stale $DESKTOP_LEGACY (bare 'caligula' only shows usage, never launches)"
-      rm -f "$DESKTOP_LEGACY"
-    fi
-  fi
   if [[ -f $DESKTOP_DST ]] && ! grep -q "caligula-ui" "$DESKTOP_DST"; then
     warn "Replacing stale $DESKTOP_DST (non-functional Exec)"
     rm -f "$DESKTOP_DST"

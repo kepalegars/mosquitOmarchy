@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash" ]] && source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/go-build-env.bash"  # contained Go caches (no ~/go)
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/elevate.bash"  # mq_sudo: native pkexec prompt when not root
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../lib/wine-menu.bash"  # wine-menu: drop the Start-Menu shortcuts Wine republishes
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/apm-paths.bash"
 
 info()  { echo -e "\033[1;34m==>\033[0m $*"; }
 ok()    { echo -e "\033[1;32m ✓\033[0m $*"; }
 warn()  { echo -e "\033[1;33m !\033[0m $*"; }
 die()   { warn "$*"; exit 1; }
 
-YES=0 UNINSTALL=0
+UNINSTALL=0
 for a in "$@"; do case "$a" in
-  -y|--yes) YES=1 ;;
+  -y|--yes) ;;
   --uninstall|--remove) UNINSTALL=1 ;;
 esac; done
 
@@ -24,6 +24,8 @@ if ((UNINSTALL)); then
         "$BIN_DIR/mosquito-audio-plugin-manager-actions" \
         "$BIN_DIR/mosquito-audio-plugin-manager-tui" \
         "$BIN_DIR/lib-audio-plugin-manager-core.sh" \
+        "$BIN_DIR/lib-audio-plugin-manager-"*.sh \
+        "$BIN_DIR/apm-paths.bash" \
         "$BIN_DIR/mosquito-wine-installer-bg" \
         "$BIN_DIR/known-plugins.tsv"
   rm -f "$APPS_DIR/mosquito-audio-plugin-manager.desktop" \
@@ -43,38 +45,8 @@ DESKTOP="$APPS_DIR/mosquito-audio-plugin-manager.desktop"
 VST_ICON_SRC="$SCRIPT_DIR/audio-plugin-manager-icon.png"
 VST_ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/mosquito-audio-plugin-manager.png"
 
-info "Runtime dependencies (wine, yabridge build tools, Python, winetricks)"
-missing_deps=()
-command -v wine >/dev/null 2>&1 || missing_deps+=("wine-staging")
-for p in yabridgectl meson ninja git jq winetricks \
-         python python-numpy gcc pkgconf \
-         libxcb xcb-util xcb-util-wm xcb-util-cursor xcb-util-keysyms \
-         libxkbcommon tomlplusplus realtime-privileges; do
-  pacman -Q "$p" &>/dev/null || missing_deps+=("$p")
-done
-if ((${#missing_deps[@]})); then
-  mq_sudo -v || die "Password required to install package(s): ${missing_deps[*]}"
-  mq_sudo pacman -S --needed --noconfirm "${missing_deps[@]}" \
-    || die "Installation failed: ${missing_deps[*]}"
-  ok "Installed: ${missing_deps[*]}"
-else
-  ok "Runtime dependencies already present"
-fi
-
-if ! getent group realtime 2>/dev/null | grep -qw "$USER"; then
-  mq_sudo -v || die "Password required to add $USER to the realtime group"
-  mq_sudo gpasswd -a "$USER" realtime || die "Could not add $USER to the realtime group"
-  warn "Added $USER to the realtime group — log out and back in (or reboot) for the memlock limit to apply."
-else
-  ok "realtime group: member (memlock limit applies after login)"
-fi
-
-if pacman -Q yabridge &>/dev/null; then
-  warn "Removing the distro yabridge package (it shadows the fixed build; yabridgectl stays)."
-  mq_sudo -v || die "Password required to remove yabridge"
-  mq_sudo pacman -R --noconfirm yabridge || die "Could not remove yabridge"
-  ok "Removed the distro yabridge package"
-fi
+info "Foundation (wine, yabridge build tools, realtime, VST folders, env vars)"
+bash "$SCRIPT_DIR/setup-yabridge.sh" -y --packages || die "Wine/yabridge foundation setup failed"
 
 deploy_one() {
   local name="$1" src="$SCRIPT_DIR/$1" dst="$BIN_DIR/$1"
@@ -84,7 +56,18 @@ deploy_one() {
   bash -n "$dst" || die "Invalid syntax: $name"
   ok "$name deployed: $dst"
 }
+deploy_one "apm-paths.bash"
 deploy_one "lib-audio-plugin-manager-core.sh"
+for _apm_part in \
+  lib-audio-plugin-manager-state.sh \
+  lib-audio-plugin-manager-scan.sh \
+  lib-audio-plugin-manager-prefix-backup.sh \
+  lib-audio-plugin-manager-yabridge-wine.sh \
+  lib-audio-plugin-manager-quarantine-uninstall.sh \
+  lib-audio-plugin-manager-fixes-prefs.sh; do
+  deploy_one "$_apm_part"
+done
+unset _apm_part
 deploy_one "mosquito-audio-plugin-manager-actions"
 install -m 0755 "$SCRIPT_DIR/../../../../lib/wine-installer-bg.sh" "$BIN_DIR/mosquito-wine-installer-bg" \
   && ok "mosquito-wine-installer-bg deployed: $BIN_DIR/mosquito-wine-installer-bg" \
@@ -194,29 +177,8 @@ EOF
 }
 bootstrap_dir_readme
 
-clean_wine_menu(){
-  local pfx n=0
-  info "Wine menu — removing the installer shortcuts from the VST prefixes"
-  for pfx in "$HOME"/.wine-vst*; do
-    [[ -d $pfx/drive_c ]] || continue
-    mosquitomarchy_wine_menu_sweep "$pfx" >/dev/null
-    n=$((n + 1))
-  done
-  if (( n == 0 )); then
-    ok "no dedicated VST prefix yet — nothing to clean"
-  else
-    ok "VST prefix(es) cleaned: $n"
-  fi
-  local left
-  left="$(mosquitomarchy_wine_menu_report | head -5)"
-  if [[ -n $left ]]; then
-    warn "entries published by prefixes this module does not own (left alone on purpose):"
-    while IFS= read -r _l; do [[ -n $_l ]] && printf '     %s\n' "$_l" >&2; done <<< "$left"
-  else
-    ok "no Wine-published launcher entry left"
-  fi
-}
-clean_wine_menu
+info "Wine menu — removing the installer shortcuts from the VST prefixes"
+bash "$SCRIPT_DIR/setup-yabridge.sh" --wine-menu || warn "Wine menu cleanup reported a problem"
 
 if [[ -x "$BIN_DIR/mosquito-audio-plugin-manager-actions" ]] && command -v yabridgectl >/dev/null 2>&1; then
   info "yabridge — preparing the fixed runtime (first run can take a few minutes)"

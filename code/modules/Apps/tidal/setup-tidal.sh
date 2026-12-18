@@ -125,25 +125,7 @@ def drop_marker(lines):
         out.append(line)
     return out
 
-def drop_legacy_sone(lines):
-    out = []
-    for line in lines:
-        if 'SONE (Tidal)' in line or 'launch = "sone"' in line:
-            while out:
-                prev = out[-1].strip()
-                if prev == 'hl.unbind("SUPER + SHIFT + M")' or (
-                    prev.startswith("#") and "SONE (Tidal)" in prev
-                ):
-                    out.pop()
-                else:
-                    break
-            continue
-        if "use SONE (Tidal) instead" in line:
-            continue
-        out.append(line)
-    return out
-
-lines = drop_legacy_sone(drop_marker(lines))
+lines = drop_marker(lines)
 if action == "install":
     while lines and not lines[-1].strip():
         lines.pop()
@@ -164,8 +146,6 @@ path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8") if path.is_file() else ""
 if "-- >>> tidal-hotkey-bind" in text and 'launch = "tidal-hifi"' in text:
     print("  ok SUPER + SHIFT + M -> TIDAL Hi-Fi")
-elif "SONE (Tidal)" in text:
-    print("  !  legacy SONE hotkey present — rerun --install")
 else:
     print("  !  SUPER + SHIFT + M -> TIDAL hotkey absent — run the install hook once")
 PY

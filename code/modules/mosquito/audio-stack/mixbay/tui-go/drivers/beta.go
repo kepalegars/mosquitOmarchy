@@ -15,7 +15,6 @@ type BetaDevice struct {
 }
 
 func BetaDevices() []BetaDevice {
-	_ = profiles.MigrateLegacyBeta()
 	var out []BetaDevice
 	for _, c := range profiles.LocalCards() {
 		match := ""

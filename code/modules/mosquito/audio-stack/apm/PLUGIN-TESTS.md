@@ -71,7 +71,8 @@ Format:
   wrote them in a `Sonible/` subfolder with OLD archive mtimes — 2024-04-03).
   Both binaries were real: 77 MB each.
 - An uninstall then **moved them to the quarantine** on 2026-09-27 01:17
-  (`~/.cache/vst-quarantine/20260927-0117{20,24}-uninstall/Sonible/`). The shared
+  (`~/.cache/audio-plugin-manager-quarantine/20260927-0117{20,24}-uninstall/Sonible/`,
+  then `~/.cache/vst-quarantine/`). The shared
   folder kept only `sonible_onnxruntime_v1-15-1.dll` and the `.nn` models, which
   is why the manager looked "installed" while the host saw nothing:
   the yabridge entries were dangling symlinks and `yabridgectl status` listed

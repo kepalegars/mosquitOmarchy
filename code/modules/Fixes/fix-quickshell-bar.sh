@@ -102,7 +102,7 @@ done < <(
   local_baks=("$HOME/.config/omarchy"/shell.json.*)
   ((${#local_baks[@]})) && ls -1t "${local_baks[@]}" 2>/dev/null || true
 )
-archives=("$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz* "$BACKUP_DIR"/omarchy-backup-*.tar.gz*)
+archives=("$BACKUP_DIR"/mosquitomarchy-backup-*.tar.gz*)
 if ((${#archives[@]})); then
   while IFS= read -r f; do candidates+=("$f"); done < <(ls -1t "${archives[@]}" 2>/dev/null || true)
 fi

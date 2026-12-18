@@ -3,8 +3,6 @@ KB_CONF="${KB_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/bindings.lua}"
 KB_DEF_DIR="${KB_DEF_DIR:-/usr/share/omarchy/default/hypr/bindings}"
 KB_BEGIN='-- >>> mosquitOmarchy_Keybindings'
 KB_END='-- <<< mosquitOmarchy_Keybindings'
-KB_LEGACY_BEGIN='-- >>> Omarchy_Custom_Scripts_Keys'
-KB_LEGACY_END='-- <<< Omarchy_Custom_Scripts_Keys'
 KB_CHANGED=0
 KB_CONFLICT_WHERE=""
 KB_CONFLICT_OVERRIDABLE=0
@@ -17,11 +15,7 @@ kb_load_ours(){
   KB_CHANGED=0
   [[ -f "$KB_CONF" ]] || return 0
   local block line key label body type cmd
-  local begin="$KB_BEGIN" end="$KB_END"
-  if ! grep -qF -- "$begin" "$KB_CONF" && grep -qF -- "$KB_LEGACY_BEGIN" "$KB_CONF"; then
-    begin="$KB_LEGACY_BEGIN"; end="$KB_LEGACY_END"
-  fi
-  block="$(awk -v b="$begin" -v e="$end" '$0~b{f=1;next} $0~e{f=0} f' "$KB_CONF" 2>/dev/null || true)"
+  block="$(awk -v b="$KB_BEGIN" -v e="$KB_END" '$0~b{f=1;next} $0~e{f=0} f' "$KB_CONF" 2>/dev/null || true)"
   [[ -z "$block" ]] && return 0
   while IFS= read -r line; do
     key="$(printf '%s' "$line" | sed -n 's/^ *o\.bind("\([^"]*\)", *"\([^"]*\)", *\(.*\)$/\1/;T;p')"
@@ -54,7 +48,7 @@ kb_bound_elsewhere(){ # <combo> — sets KB_CONFLICT_WHERE / KB_CONFLICT_OVERRID
   for file in "$(dirname "$KB_CONF")"/*.lua; do
     [[ -f "$file" ]] || continue
     if [[ "$file" == "$KB_CONF" ]]; then
-      line="$(sed -e "/$KB_BEGIN/,/$KB_END/d" -e "/$KB_LEGACY_BEGIN/,/$KB_LEGACY_END/d" \
+      line="$(sed -e "/$KB_BEGIN/,/$KB_END/d" \
         -e '/^[[:space:]]*--/d' "$file" 2>/dev/null \
         | rg -N -i -F "o.bind(\"$combo\"" 2>/dev/null | head -1 || true)"
     else
@@ -66,7 +60,6 @@ kb_bound_elsewhere(){ # <combo> — sets KB_CONFLICT_WHERE / KB_CONFLICT_OVERRID
         local bind_ln begin_ln
         bind_ln="$(grep -n -F "$line" "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)"
         begin_ln="$(grep -n -F -- "$KB_BEGIN" "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)"
-        [[ -n "$begin_ln" ]] || begin_ln="$(grep -n -F -- "$KB_LEGACY_BEGIN" "$file" 2>/dev/null | head -1 | cut -d: -f1 || true)"
         if [[ -n "$bind_ln" && -n "$begin_ln" ]] && ((bind_ln < begin_ln)); then
           KB_CONFLICT_OVERRIDABLE=1
         fi
@@ -128,12 +121,8 @@ kb_write_block(){
 --   omarchy menu keybindings --print
 EOF
   fi
-  local begin="$KB_BEGIN" end="$KB_END"
-  if ! rg -q -e "$begin" "$KB_CONF" 2>/dev/null && rg -q -e "$KB_LEGACY_BEGIN" "$KB_CONF" 2>/dev/null; then
-    begin="$KB_LEGACY_BEGIN"; end="$KB_LEGACY_END"
-  fi
-  if rg -q -e "$begin" "$KB_CONF" 2>/dev/null; then
-    awk -v b="$begin" -v e="$end" -v nb="$KB_BEGIN" -v ne="$KB_END" -v body="$body" '
+  if rg -q -e "$KB_BEGIN" "$KB_CONF" 2>/dev/null; then
+    awk -v b="$KB_BEGIN" -v e="$KB_END" -v nb="$KB_BEGIN" -v ne="$KB_END" -v body="$body" '
       $0 ~ b { inb=1; print nb; print body; next }
       $0 ~ e { inb=0; print ne; next }
       !inb { print }
@@ -196,12 +185,12 @@ kb_remove(){ # combo…
 
 kb_reset(){
   [[ -f "$KB_CONF" ]] || return 0
-  { rg -q -e "$KB_BEGIN" "$KB_CONF" 2>/dev/null || rg -q -e "$KB_LEGACY_BEGIN" "$KB_CONF" 2>/dev/null; } || return 0
+  rg -q -e "$KB_BEGIN" "$KB_CONF" 2>/dev/null || return 0
   local tmp
   tmp="$(mktemp)"
-  awk -v b="$KB_BEGIN" -v e="$KB_END" -v ob="$KB_LEGACY_BEGIN" -v oe="$KB_LEGACY_END" '
-    $0 ~ b || $0 ~ ob { inb=1; next }
-    $0 ~ e || $0 ~ oe { inb=0; next }
+  awk -v b="$KB_BEGIN" -v e="$KB_END" '
+    $0 ~ b { inb=1; next }
+    $0 ~ e { inb=0; next }
     !inb { print }
   ' "$KB_CONF" > "$tmp" && mv "$tmp" "$KB_CONF"
   KB_CHANGED=1
@@ -224,8 +213,7 @@ kb_free_keys(){
     local file
     for file in "$(dirname "$KB_CONF")"/*.lua; do
       [[ -f "$file" ]] || continue
-      sed -e '/^[[:space:]]*--/d' -e "/$KB_BEGIN/,/$KB_END/d" \
-          -e "/$KB_LEGACY_BEGIN/,/$KB_LEGACY_END/d" "$file" 2>/dev/null || true
+      sed -e '/^[[:space:]]*--/d' -e "/$KB_BEGIN/,/$KB_END/d" "$file" 2>/dev/null || true
     done
     cat "$KB_DEF_DIR"/*.lua 2>/dev/null || true
     printf '%s\n' "${KB_OWN_ORDER[@]}"
