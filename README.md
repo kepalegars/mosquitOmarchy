@@ -376,9 +376,10 @@ build time; `mosquito-mixbay-tui` takes its version from its own `mixbay` line i
 in `VERSIONS`.
 
 `VERSIONS` is the single list — nothing else carries a copy of these numbers. Versions
-bump automatically on commit through `.githooks/commit-msg` (run
+bump automatically on commit through `.githooks/post-commit` (run
 `git config core.hooksPath .githooks` once per clone; `bootstrap.sh` does it too): the
-hook maps staged paths to script ids and bumps only the affected lines. A normal commit
+hook maps the committed paths to script ids, bumps only the affected lines and amends
+the commit so the bump lands in the same commit. A normal commit
 is a **patch** (`1.0.2` → `1.0.3`); `feat:` / `minor:` bumps **minor**
 (`1.0.2` → `1.1.0`); `major:` / `breaking:` / `feat!:` / `BREAKING CHANGE:` bumps
 **major** (`1.0.2` → `2.0.0`). A `Version-Bump: major|minor|patch` trailer overrides the

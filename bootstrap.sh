@@ -51,7 +51,7 @@ if [[ -z "$SRC" ]]; then
 fi
 cd "$SRC"
 
-if [[ -d "$SRC/.git" && -f "$SRC/.githooks/commit-msg" ]]; then
+if [[ -d "$SRC/.git" && -f "$SRC/.githooks/post-commit" ]]; then
   git -C "$SRC" config core.hooksPath .githooks
 fi
 

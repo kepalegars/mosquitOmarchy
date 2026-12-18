@@ -70,13 +70,13 @@ done
 [[ $(version_bump_level_from_message $'feat: x\n\nBREAKING CHANGE: y') == major ]]
 [[ $(version_bump_level_from_message $'feat: x\n\nVersion-Bump: major') == major ]]
 
-# End-to-end: the commit-msg hook bumps only affected ids and stages the files.
+# End-to-end: the post-commit hook bumps only affected ids and amends the commit.
 REPO="$TMP/repo"
 mkdir -p "$REPO/code/lib" "$REPO/.githooks" "$REPO/code/modules/mosquito/audio-stack/apm" \
   "$REPO/code/main tui/go" "$REPO/code/modules/Fixes" "$REPO/code/modules/Tweaks"
 cp "$ROOT/VERSIONS" "$ROOT/VERSION" "$REPO/"
 cp "$ROOT/code/lib/versioning.bash" "$ROOT/code/lib/bump-versions.sh" "$REPO/code/lib/"
-cp "$ROOT/.githooks/commit-msg" "$REPO/.githooks/"
+cp "$ROOT/.githooks/post-commit" "$REPO/.githooks/"
 git -C "$REPO" init -q
 git -C "$REPO" config user.email test@example.com
 git -C "$REPO" config user.name test
@@ -90,19 +90,25 @@ echo x > "$REPO/code/modules/mosquito/audio-stack/apm/new.sh"
 git -C "$REPO" add code/modules/mosquito/audio-stack/apm/new.sh
 git -C "$REPO" commit -q -m "major: rework APM"
 [[ $(awk -F= '$1=="audio-plugin-manager"{print $2}' "$REPO/VERSIONS") == "$(version_bump_semver "$old_apm" major)" ]]
+[[ $(git -C "$REPO" show HEAD:VERSIONS | awk -F= '$1=="audio-plugin-manager"{print $2}') == "$(version_bump_semver "$old_apm" major)" ]]
 [[ $(cat "$REPO/VERSION") == "$old_mgr" ]]
+[[ -z $(git -C "$REPO" status --porcelain) ]]
 
 echo y > "$REPO/code/main tui/go/x.go"
 git -C "$REPO" add "code/main tui/go/x.go"
 git -C "$REPO" commit -q -m "fix: tui detail"
 [[ $(cat "$REPO/VERSION") == "$(version_bump_semver "$old_mgr" patch)" ]]
 [[ $(awk -F= '$1=="mosquitomarchy"{print $2}' "$REPO/VERSIONS") == "$(cat "$REPO/VERSION")" ]]
+[[ $(git -C "$REPO" show HEAD:VERSION) == "$(cat "$REPO/VERSION")" ]]
+[[ -z $(git -C "$REPO" status --porcelain) ]]
 
 echo z > "$REPO/code/modules/Tweaks/tweak-wine-bg.sh"
 git -C "$REPO" add code/modules/Tweaks/tweak-wine-bg.sh
 git -C "$REPO" commit -q -m "feat: better bg hide"
 old_bg="$(awk -F= '$1=="wine-bg"{print $2}' "$ROOT/VERSIONS")"
 [[ $(awk -F= '$1=="wine-bg"{print $2}' "$REPO/VERSIONS") == "$(version_bump_semver "$old_bg" minor)" ]]
+[[ $(git -C "$REPO" show HEAD:VERSIONS | awk -F= '$1=="wine-bg"{print $2}') == "$(version_bump_semver "$old_bg" minor)" ]]
+[[ -z $(git -C "$REPO" status --porcelain) ]]
 
 echo w > "$REPO/code/modules/Fixes/fix-bluetooth.sh"
 git -C "$REPO" add code/modules/Fixes/fix-bluetooth.sh

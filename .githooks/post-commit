@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Bump per-script versions after each commit (amends the commit to include them).
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$ROOT/code/lib/bump-versions.sh" "$ROOT"

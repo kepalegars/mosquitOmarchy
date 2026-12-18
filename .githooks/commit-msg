@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-# Auto-bump per-script versions from the staged changes and the commit message.
-set -euo pipefail
-
-ROOT="$(git rev-parse --show-toplevel)"
-# Merge commits must not re-bump modules changed on the merged branch.
-[[ -f "$(git rev-parse --git-path MERGE_HEAD)" ]] && exit 0
-exec bash "$ROOT/code/lib/bump-versions.sh" "$ROOT" "$1"
